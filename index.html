@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Moon in Conflict – Meilenstein 1</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- Top HUD Bar -->
+      <header id="top-bar" class="hud-panel">
+        <div class="hud-group">
+          <div class="brand-badge">
+            <span class="brand-dot" id="brand-dot"></span>
+            <span class="brand-title">MOON IN CONFLICT</span>
+          </div>
+
+          <div class="segmented-control" role="group" aria-label="Schauplatz">
+            <button id="btn-planet-earth" class="seg-btn active" type="button">Erde (Europa)</button>
+            <button id="btn-planet-moon" class="seg-btn" type="button">Mond</button>
+          </div>
+        </div>
+
+        <div class="hud-group">
+          <div class="color-picker" role="group" aria-label="Spielerfarbe">
+            <button class="color-swatch active" data-color="cyan" title="Taktik-Cyan" type="button"></button>
+            <button class="color-swatch" data-color="crimson" title="Signal-Karmesin" type="button"></button>
+            <button class="color-swatch" data-color="amber" title="Solar-Amber" type="button"></button>
+            <button class="color-swatch" data-color="violet" title="Plasma-Violett" type="button"></button>
+          </div>
+
+          <button id="btn-grid-toggle" class="hud-btn active" type="button" title="10×10-Bauraster umschalten">
+            Raster 10×10
+          </button>
+
+          <div class="zoom-controls" role="group" aria-label="Zoom">
+            <button id="btn-zoom-out" class="hud-btn icon-btn" type="button" title="Herauszoomen">−</button>
+            <span id="zoom-label" class="zoom-label">100%</span>
+            <button id="btn-zoom-in" class="hud-btn icon-btn" type="button" title="Hineinzoomen">+</button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Minimap + Quick Jumps (Top Right) -->
+      <aside id="minimap-container" class="hud-panel">
+        <canvas id="minimap-canvas" width="220" height="165"></canvas>
+        <div class="minimap-footer">
+          <button id="btn-jump-hq" class="mini-btn" type="button">HQ</button>
+          <button id="btn-jump-center" class="mini-btn" type="button">Zentrum</button>
+          <button id="btn-jump-enemy" class="mini-btn" type="button">Gegner-HQ</button>
+        </div>
+      </aside>
+
+      <!-- Toast Feedback -->
+      <div id="toast-container" aria-live="polite"></div>
+
+      <!-- Bottom Action Bar -->
+      <footer id="bottom-bar" class="hud-panel">
+        <div id="selection-info" class="selection-info">
+          <div class="selection-title" id="selection-title">Keine Einheit ausgewählt</div>
+          <div class="selection-meta" id="selection-meta">
+            Halten &amp; Ziehen: Karte verschieben · Kurzes Tippen: Auswählen / Bewegen · Doppeltipp: Alle sichtbaren desselben Typs
+          </div>
+        </div>
+
+        <div class="bottom-actions">
+          <button id="btn-select-visible-type" class="hud-btn" type="button" disabled>
+            Alle sichtbaren dieses Typs
+          </button>
+          <button id="btn-deselect" class="hud-btn btn-deselect" type="button" disabled>
+            Auswahl aufheben
+          </button>
+        </div>
+      </footer>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

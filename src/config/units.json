@@ -1,0 +1,23 @@
+{
+  "combatTargetPriority": ["armed_units_and_turrets", "unarmed_units", "unarmed_buildings"],
+  "damageMultipliers": {
+    "rifle_mg": { "light": 1.5, "light_armor": 0.75, "heavy_armor": 0.25, "air": 0.0, "structure": 0.5 },
+    "rocket": { "light": 0.4, "light_armor": 1.25, "heavy_armor": 1.75, "air": 1.25, "structure": 1.0 },
+    "cannon": { "light": 0.5, "light_armor": 1.5, "heavy_armor": 1.25, "air": 0.0, "structure": 1.5 },
+    "flak": { "light": 0.4, "light_armor": 0.4, "heavy_armor": 0.2, "air": 2.0, "structure": 0.2 },
+    "air_ground": { "light": 0.75, "light_armor": 1.0, "heavy_armor": 1.75, "air": 0.0, "structure": 1.5 },
+    "air_air": { "light": 0.0, "light_armor": 0.0, "heavy_armor": 0.0, "air": 2.2, "structure": 0.0 }
+  },
+  "units": {
+    "storm_infantry": { "controllable": true, "domain": "ground", "producer": "barracks", "armor": "light", "cost": 100, "buildTime": 6, "hp": 120, "dps": 14, "weapon": "rifle_mg", "range": 3.0, "sight": 7, "speed": 2.4, "transportSize": 1 },
+    "rocket_squad": { "controllable": true, "domain": "ground", "producer": "barracks", "armor": "light", "cost": 140, "buildTime": 8, "hp": 100, "dps": 24, "weapon": "rocket", "range": 4.3, "sight": 8, "speed": 1.9, "transportSize": 1 },
+    "recon_buggy": { "controllable": true, "domain": "ground", "producer": "factory", "armor": "light_armor", "cost": 220, "buildTime": 10, "hp": 240, "dps": 22, "weapon": "rifle_mg", "range": 3.5, "sight": 10, "speed": 4.2, "transportCapacityInfantry": 4, "transportSize": 3 },
+    "battle_tank": { "controllable": true, "domain": "ground", "producer": "factory", "armor": "heavy_armor", "cost": 500, "buildTime": 18, "hp": 650, "dps": 48, "weapon": "cannon", "range": 4.8, "sight": 8, "speed": 2.5, "transportSize": 6 },
+    "flak_tank": { "controllable": true, "domain": "ground", "producer": "factory", "armor": "light_armor", "cost": 350, "buildTime": 14, "hp": 420, "dps": 32, "weapon": "flak", "range": 5.5, "sight": 10, "speed": 2.7, "transportSize": 3 },
+    "gunship": { "controllable": true, "domain": "air", "producer": "airfield", "armor": "air", "cost": 450, "buildTime": 18, "hp": 320, "dps": 34, "weapon": "air_ground", "range": 4.2, "sight": 9, "speed": 3.8, "vtolHover": true },
+    "interceptor": { "controllable": true, "domain": "air", "producer": "airfield", "armor": "air", "cost": 380, "buildTime": 15, "hp": 260, "dps": 30, "weapon": "air_air", "range": 5.0, "sight": 12, "speed": 5.6, "vtolHover": true },
+    "tactical_dropship": { "controllable": true, "domain": "air", "producer": "airfield", "armor": "air", "cost": 350, "buildTime": 16, "hp": 450, "dps": 0, "weapon": null, "range": 0.0, "sight": 8, "speed": 3.5, "vtolHover": true, "transportCapacitySlots": 6 },
+    "orbital_transporter": { "controllable": true, "domain": "air", "producer": "spaceport", "armor": "air", "cost": 750, "buildTime": 30, "hp": 900, "dps": 0, "weapon": null, "range": 0.0, "sight": 10, "speed": 3.2, "vtolHover": true, "orbitTransitSec": 15, "cargoUnits": 4, "cargoHe3": 150, "moonHqKitCost": 1000, "moonHqDeploySec": 10, "consumeOnMoonHqDeploy": false },
+    "ore_harvester": { "controllable": false, "autonomous": true, "domain": "ground", "producer": "metal_refinery", "armor": "light_armor", "initialFreeWithRefinery": true, "respawnCost": 100, "respawnTimeSec": 12, "hp": 400, "dps": 0, "weapon": null, "range": 0.0, "sight": 6, "speed": 2.5, "unloadTimeSec": 1.0, "autoSearchRadiusTiles": 35 }
+  }
+}

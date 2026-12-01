@@ -1,0 +1,80 @@
+{
+  "map": {
+    "gridCols": 200,
+    "gridRows": 150,
+    "tileSizePx": 44,
+    "hqEdgeMargin": 30,
+    "pointSymmetry180": true,
+    "minGroundCorridors": 3,
+    "mountainFreeBorderAroundCenterNoBuild": 12,
+    "defaultEarthContinent": "europa",
+    "fogOfWar": {
+      "mode": "two_stage",
+      "terrainAlwaysVisibleDimmed": true,
+      "enemyVisibleOnlyInSight": true
+    },
+    "zones": {
+      "shape": "grid_square_aabb",
+      "allowZoneOverlap": false,
+      "allowEdgeAdjacency": true,
+      "radarInsideHqCreatesOutpostZone": false,
+      "hqBuildZone": { "buildingId": "hq", "marginTiles": 19, "squareSize": 41 },
+      "radarOutpostZone": {
+        "buildingId": "radar",
+        "planets": ["earth"],
+        "marginTiles": 5,
+        "squareSize": 12,
+        "allowedBuildings": ["metal_refinery"],
+        "requiresFriendlyUnitRadiusOutsideHq": 12
+      },
+      "centerNoBuildZone": {
+        "planets": ["earth"],
+        "depositTiles": [[99, 74], [100, 74], [99, 75], [100, 75]],
+        "marginTiles": 9,
+        "squareSize": 20,
+        "bounds": { "minX": 90, "maxX": 109, "minY": 65, "maxY": 84 },
+        "blocksAllBuildings": true
+      }
+    },
+    "spawns": {
+      "1v1": {
+        "teamLeft": [{ "slot": 1, "corner": "bottom_left", "hqCenter": [30, 119] }],
+        "teamRight": [{ "slot": 2, "corner": "top_right", "hqCenter": [169, 30] }]
+      },
+      "2v2_future": {
+        "teamLeft": [
+          { "slot": 1, "corner": "bottom_left", "hqCenter": [30, 119] },
+          { "slot": 2, "corner": "top_left", "hqCenter": [30, 30] }
+        ],
+        "teamRight": [
+          { "slot": 3, "corner": "top_right", "hqCenter": [169, 30] },
+          { "slot": 4, "corner": "bottom_right", "hqCenter": [169, 119] }
+        ]
+      }
+    }
+  },
+  "economy": {
+    "metalScope": "global",
+    "energyScope": "per_planet",
+    "startMetal": 1000,
+    "startHe3": 0,
+    "lowPowerPenaltyMult": 0.5,
+    "oreDepositsEarth": {
+      "footprint": [2, 2],
+      "infinite": true,
+      "maxActiveHarvestersPerDeposit": 1,
+      "queueIfOccupied": true,
+      "tiers": {
+        "tier1_start": { "countPerPlayer": 1, "distanceFromHqRange": [28, 32], "guaranteedWithinRadiusFromHq": 40, "outsideHqBuildZone": true, "payloadMetal": 180, "harvestTimeSec": 4 },
+        "tier2_mid": { "countPerPlayer": 1, "payloadMetal": 260, "harvestTimeSec": 6 },
+        "tier3_center": { "countGlobal": 1, "tiles": [[99, 74], [100, 74], [99, 75], [100, 75]], "payloadMetal": 600, "harvestTimeSec": 10 }
+      }
+    },
+    "he3Boost": {
+      "consumePerSec": 1.5,
+      "reactorEnergyMult": 1.25,
+      "turretFireRateMult": 1.30,
+      "turretDamageReduction": 0.25
+    }
+  }
+}
