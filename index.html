@@ -6,13 +6,13 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <title>Moon in Conflict – Meilenstein 1</title>
+    <title>Moon in Conflict – Meilenstein 2</title>
   </head>
   <body>
     <div id="app">
       <canvas id="game-canvas"></canvas>
 
-      <!-- Top HUD Bar -->
+      <!-- Top HUD Bar (Resources + Tools) -->
       <header id="top-bar" class="hud-panel">
         <div class="hud-group">
           <div class="brand-badge">
@@ -20,9 +20,18 @@
             <span class="brand-title">MOON IN CONFLICT</span>
           </div>
 
-          <div class="segmented-control" role="group" aria-label="Schauplatz">
-            <button id="btn-planet-earth" class="seg-btn active" type="button">Erde (Europa)</button>
-            <button id="btn-planet-moon" class="seg-btn" type="button">Mond</button>
+          <div class="resource-strip" aria-label="Ressourcen">
+            <div class="res-pill res-metal" title="Globales Metall">
+              <span class="res-label">METALL</span>
+              <span id="res-metal-value" class="res-value">1.000</span>
+              <span id="res-metal-rate" class="res-sub">+5/s</span>
+            </div>
+            <div id="res-energy-pill" class="res-pill res-energy" title="Lokales Erd-Stromnetz">
+              <span class="res-label">ENERGIE</span>
+              <span id="res-energy-balance" class="res-value">+30</span>
+              <span id="res-energy-detail" class="res-sub">30 / 0</span>
+              <span id="res-low-power-badge" class="low-power-badge hidden">-50%</span>
+            </div>
           </div>
         </div>
 
@@ -35,7 +44,7 @@
           </div>
 
           <button id="btn-grid-toggle" class="hud-btn active" type="button" title="10×10-Bauraster umschalten">
-            Raster 10×10
+            Raster
           </button>
 
           <div class="zoom-controls" role="group" aria-label="Zoom">
@@ -46,31 +55,58 @@
         </div>
       </header>
 
+      <!-- Collapsible Mobile-Friendly Build Menu (Left Edge) -->
+      <aside id="build-menu" class="hud-panel">
+        <button id="btn-build-menu-toggle" class="build-menu-header" type="button">
+          <span>BAUMENÜ (ERDE)</span>
+          <span id="build-menu-chevron">▾</span>
+        </button>
+        <div id="build-menu-list" class="build-menu-list"></div>
+      </aside>
+
       <!-- Minimap + Quick Jumps (Top Right) -->
       <aside id="minimap-container" class="hud-panel">
         <canvas id="minimap-canvas" width="220" height="165"></canvas>
         <div class="minimap-footer">
           <button id="btn-jump-hq" class="mini-btn" type="button">HQ</button>
           <button id="btn-jump-center" class="mini-btn" type="button">Zentrum</button>
-          <button id="btn-jump-enemy" class="mini-btn" type="button">Gegner-HQ</button>
+          <button id="btn-jump-enemy" class="mini-btn" type="button">Bot-HQ</button>
         </div>
       </aside>
+
+      <!-- Fixed Placement Confirmation Bar (Conflict-Free with Touch Panning) -->
+      <div id="placement-bar" class="hud-panel hidden">
+        <div class="placement-status">
+          <div id="placement-title" class="placement-title">Gebäude platzieren</div>
+          <div id="placement-reason" class="placement-reason">Kurzes Tippen setzt Position · Ziehen verschiebt Karte</div>
+        </div>
+        <div class="placement-buttons">
+          <button id="btn-placement-confirm" class="hud-btn btn-confirm" type="button" disabled>
+            Bauen
+          </button>
+          <button id="btn-placement-cancel" class="hud-btn btn-deselect" type="button">
+            Abbrechen
+          </button>
+        </div>
+      </div>
 
       <!-- Toast Feedback -->
       <div id="toast-container" aria-live="polite"></div>
 
-      <!-- Bottom Action Bar -->
+      <!-- Bottom Action Bar (Selection, Unit Production, Refinery Toggle, Sell, Deselect) -->
       <footer id="bottom-bar" class="hud-panel">
         <div id="selection-info" class="selection-info">
-          <div class="selection-title" id="selection-title">Keine Einheit ausgewählt</div>
+          <div class="selection-title" id="selection-title">Keine Auswahl</div>
           <div class="selection-meta" id="selection-meta">
-            Halten &amp; Ziehen: Karte verschieben · Kurzes Tippen: Auswählen / Bewegen · Doppeltipp: Alle sichtbaren desselben Typs
+            Baumenü links öffnen · Halten &amp; Ziehen verschiebt die Karte · Kurzes Tippen wählt Gebäude &amp; Einheiten
           </div>
         </div>
 
+        <div id="context-actions" class="context-actions hidden"></div>
+
         <div class="bottom-actions">
           <button id="btn-select-visible-type" class="hud-btn" type="button" disabled>
-            Alle sichtbaren dieses Typs
+            Alle sichtbaren
           </button>
           <button id="btn-deselect" class="hud-btn btn-deselect" type="button" disabled>
             Auswahl aufheben

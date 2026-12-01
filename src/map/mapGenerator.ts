@@ -51,14 +51,17 @@ function createDeposit(
   id: string,
   tier: OreTier,
   topLeft: TileCoord,
-  payloadMetal: number
+  payloadMetal: number,
+  harvestTimeSec: number
 ): OreDeposit {
   return {
     id,
     tier,
     topLeft,
     tiles: makeFootprint2x2(topLeft),
-    payloadMetal
+    payloadMetal,
+    harvestTimeSec,
+    occupiedByHarvesterId: null
   };
 }
 
@@ -148,11 +151,41 @@ export function generateGameMap(): GameMapData {
   const centerTopLeft: TileCoord = { tx: centerTilesCfg[0][0], ty: centerTilesCfg[0][1] };
 
   const oreDeposits: OreDeposit[] = [
-    createDeposit('ore_t1_player', 'tier1_start', tier1PlayerTopLeft, tiers.tier1_start.payloadMetal),
-    createDeposit('ore_t1_opponent', 'tier1_start', tier1OpponentTopLeft, tiers.tier1_start.payloadMetal),
-    createDeposit('ore_t2_player', 'tier2_mid', tier2PlayerTopLeft, tiers.tier2_mid.payloadMetal),
-    createDeposit('ore_t2_opponent', 'tier2_mid', tier2OpponentTopLeft, tiers.tier2_mid.payloadMetal),
-    createDeposit('ore_t3_center', 'tier3_center', centerTopLeft, tiers.tier3_center.payloadMetal)
+    createDeposit(
+      'ore_t1_player',
+      'tier1_start',
+      tier1PlayerTopLeft,
+      tiers.tier1_start.payloadMetal,
+      tiers.tier1_start.harvestTimeSec
+    ),
+    createDeposit(
+      'ore_t1_opponent',
+      'tier1_start',
+      tier1OpponentTopLeft,
+      tiers.tier1_start.payloadMetal,
+      tiers.tier1_start.harvestTimeSec
+    ),
+    createDeposit(
+      'ore_t2_player',
+      'tier2_mid',
+      tier2PlayerTopLeft,
+      tiers.tier2_mid.payloadMetal,
+      tiers.tier2_mid.harvestTimeSec
+    ),
+    createDeposit(
+      'ore_t2_opponent',
+      'tier2_mid',
+      tier2OpponentTopLeft,
+      tiers.tier2_mid.payloadMetal,
+      tiers.tier2_mid.harvestTimeSec
+    ),
+    createDeposit(
+      'ore_t3_center',
+      'tier3_center',
+      centerTopLeft,
+      tiers.tier3_center.payloadMetal,
+      tiers.tier3_center.harvestTimeSec
+    )
   ];
 
   // 4. Mond ³He-Regolith-Adern (punktsymmetrisch für Mond-Vorschau)

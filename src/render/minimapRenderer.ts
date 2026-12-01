@@ -1,13 +1,13 @@
 import type { Camera2D } from '../camera/camera';
 import { PLANET_THEMES, TACTICAL_COLORS, type TeamColorPreset } from '../config/themes';
 import { isZoneActiveOnPlanet } from '../map/zones';
-import type { GameMapData, PlanetId, UnitEntity } from '../types/game';
+import type { BuildingEntity, GameMapData, PlanetId, UnitEntity } from '../types/game';
 
 /**
  * Interaktive Minimap (oben rechts) gemäß docs/04 Abschnitt 3.1:
  * - Gecachter Offscreen-Terrain-Layer (schnell auf Smartphones).
- * - Zeigt Berge, 3-Stufen-Erzquellen / ³He-Adern, Bau- & Sperrzonen, HQs, Einheiten und weißen Kamera-Rahmen.
- * - Tippen oder Ziehen springt sofort zur entsprechenden Kartenposition.
+ * - Zeigt Berge, 3-Stufen-Erzquellen, Bau- & Sperrzonen (inkl. Radar-Außenposten),
+ *   Gebäude, Einheiten und den weißen Rahmen des aktuellen Kamera-Ausschnitts.
  */
 export class MinimapRenderer {
   private readonly canvas: HTMLCanvasElement;
@@ -39,6 +39,7 @@ export class MinimapRenderer {
     planet: PlanetId,
     playerColor: TeamColorPreset,
     opponentColor: TeamColorPreset,
+    buildings: BuildingEntity[],
     units: UnitEntity[]
   ): void {
     const key = `${planet}:${playerColor.id}:${opponentColor.id}`;
@@ -52,9 +53,36 @@ export class MinimapRenderer {
     const h = this.canvas.height;
     const scaleX = w / this.map.worldWidth;
     const scaleY = h / this.map.worldHeight;
+    const sx = w / this.map.cols;
+    const sy = h / this.map.rows;
 
     ctx.clearRect(0, 0, w, h);
     ctx.drawImage(this.staticCache, 0, 0);
+
+    // Dynamische Radar-Außenposten-Zonen (12×12)
+    for (const zone of this.map.zones) {
+      if (zone.kind !== 'radar_outpost' || !isZoneActiveOnPlanet(zone, planet)) continue;
+      const c = zone.owner === 'player' ? playerColor : opponentColor;
+      ctx.strokeStyle = c.glow;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(
+        zone.bounds.minX * sx,
+        zone.bounds.minY * sy,
+        (zone.bounds.maxX - zone.bounds.minX + 1) * sx,
+        (zone.bounds.maxY - zone.bounds.minY + 1) * sy
+      );
+    }
+
+    // Alle Gebäude (HQs & gebaute Strukturen)
+    for (const b of buildings) {
+      const c = b.owner === 'player' ? playerColor : opponentColor;
+      ctx.fillStyle = b.status === 'constructing' ? c.glow : c.primary;
+      const bx = b.footprint.minX * sx;
+      const by = b.footprint.minY * sy;
+      const bw = Math.max(2.5, b.widthTiles * sx + 0.8);
+      const bh = Math.max(2.5, b.heightTiles * sy + 0.8);
+      ctx.fillRect(bx, by, bw, bh);
+    }
 
     // Einheiten als klare Punkte in Teamfarbe
     for (const unit of units) {
@@ -62,9 +90,13 @@ export class MinimapRenderer {
       const mx = unit.x * scaleX;
       const my = unit.y * scaleY;
 
-      ctx.fillStyle = unit.selected ? '#FFFFFF' : color.highlight;
+      ctx.fillStyle = unit.selected
+        ? '#FFFFFF'
+        : unit.type === 'ore_harvester'
+          ? '#FBBF24'
+          : color.highlight;
       ctx.beginPath();
-      ctx.arc(mx, my, unit.selected ? 3.2 : 2.3, 0, Math.PI * 2);
+      ctx.arc(mx, my, unit.selected ? 3.0 : 2.1, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -95,17 +127,16 @@ export class MinimapRenderer {
     ctx.fillStyle = theme.minimapBg;
     ctx.fillRect(0, 0, w, h);
 
-    // Terrain-Varianten & Berge
     const cols = this.map.cols;
     const rows = this.map.rows;
-    const blocked = this.map.blocked;
+    const mountain = this.map.mountainLevel;
     const variant = this.map.terrainVariant;
 
     for (let ty = 0; ty < rows; ty++) {
       const rowOffset = ty * cols;
       for (let tx = 0; tx < cols; tx++) {
         const idx = rowOffset + tx;
-        if (blocked[idx] === 1) {
+        if (mountain[idx] > 0) {
           ctx.fillStyle = theme.minimapMountain;
           ctx.fillRect(tx * sx, ty * sy, Math.ceil(sx), Math.ceil(sy));
         } else if (variant[idx] === 1) {
@@ -115,9 +146,9 @@ export class MinimapRenderer {
       }
     }
 
-    // Bau- & Sperrzonen
+    // Statische HQ-Zonen & Zentrums-Sperrzone
     for (const zone of this.map.zones) {
-      if (!isZoneActiveOnPlanet(zone, planet)) continue;
+      if (zone.kind === 'radar_outpost' || !isZoneActiveOnPlanet(zone, planet)) continue;
       const zx = zone.bounds.minX * sx;
       const zy = zone.bounds.minY * sy;
       const zw = (zone.bounds.maxX - zone.bounds.minX + 1) * sx;
@@ -137,7 +168,7 @@ export class MinimapRenderer {
       }
     }
 
-    // Erzquellen bzw. ³He-Adern
+    // Erzquellen
     if (planet === 'earth') {
       for (const dep of this.map.oreDeposits) {
         ctx.fillStyle =
@@ -148,18 +179,6 @@ export class MinimapRenderer {
               : TACTICAL_COLORS.oreTier1;
         ctx.fillRect(dep.topLeft.tx * sx - 1, dep.topLeft.ty * sy - 1, sx * 2 + 2, sy * 2 + 2);
       }
-    } else {
-      ctx.fillStyle = TACTICAL_COLORS.he3Glow;
-      for (const vein of this.map.he3Veins) {
-        ctx.fillRect(vein.topLeft.tx * sx - 1, vein.topLeft.ty * sy - 1, sx * 2 + 2, sy * 2 + 2);
-      }
-    }
-
-    // HQs
-    for (const hq of this.map.hqs) {
-      const c = hq.owner === 'player' ? playerColor : opponentColor;
-      ctx.fillStyle = c.primary;
-      ctx.fillRect(hq.footprint.minX * sx - 1, hq.footprint.minY * sy - 1, sx * 3 + 2, sy * 3 + 2);
     }
   }
 

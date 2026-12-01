@@ -1,5 +1,5 @@
 import { MAP_ECONOMY_CONFIG } from '../config';
-import type { GridAABB, MapZone, OwnerId, PlanetId } from '../types/game';
+import type { GridAABB, MapZone, OwnerId, PlanetId, TileCoord } from '../types/game';
 
 /**
  * Prüft gemäß docs/06 Abschnitt 2.1 (AABB-Prüfformel), ob zwei Raster-Zonen
@@ -17,6 +17,37 @@ export function isTileInAABB(tx: number, ty: number, bounds: GridAABB): boolean 
 }
 
 /**
+ * Prüft, ob eine komplette Grundfläche vollständig innerhalb einer AABB-Zone liegt.
+ */
+export function isFootprintInsideAABB(footprint: GridAABB, container: GridAABB): boolean {
+  return (
+    footprint.minX >= container.minX &&
+    footprint.maxX <= container.maxX &&
+    footprint.minY >= container.minY &&
+    footprint.maxY <= container.maxY
+  );
+}
+
+/**
+ * Prüft, ob eine Grundfläche vollständig innerhalb der Kartenbegrenzung liegt.
+ */
+export function isAABBInMapBounds(bounds: GridAABB, cols: number, rows: number): boolean {
+  return bounds.minX >= 0 && bounds.maxX < cols && bounds.minY >= 0 && bounds.maxY < rows;
+}
+
+/**
+ * Berechnet die Grundflächen-AABB aus topLeft und Breite/Höhe in Feldern.
+ */
+export function makeFootprintAABB(topLeft: TileCoord, width: number, height: number): GridAABB {
+  return {
+    minX: topLeft.tx,
+    maxX: topLeft.tx + width - 1,
+    minY: topLeft.ty,
+    maxY: topLeft.ty + height - 1
+  };
+}
+
+/**
  * Erzeugt ein symmetrisches HQ-Bauquadrat (41×41) um ein 3×3-HQ-Zentrum.
  */
 export function createHqBuildZone(
@@ -26,7 +57,6 @@ export function createHqBuildZone(
   centerY: number
 ): MapZone {
   const margin = MAP_ECONOMY_CONFIG.map.zones.hqBuildZone.marginTiles;
-  // 3x3 HQ footprint extends +-1 tile around centerTile, plus 19 margin tiles = 20 tiles each side -> 41x41
   const halfFootprint = 1;
   const extent = halfFootprint + margin;
   return {
@@ -40,6 +70,41 @@ export function createHqBuildZone(
       maxY: centerY + extent
     },
     planets: ['earth', 'moon']
+  };
+}
+
+/**
+ * Berechnet die 12×12 Außenposten-Bauzone (5 Felder Baurand) um eine 2×2 Radar-Station.
+ */
+export function computeRadarOutpostBounds(radarTopLeft: TileCoord): GridAABB {
+  const margin = MAP_ECONOMY_CONFIG.map.zones.radarOutpostZone.marginTiles;
+  return {
+    minX: radarTopLeft.tx - margin,
+    maxX: radarTopLeft.tx + 1 + margin,
+    minY: radarTopLeft.ty - margin,
+    maxY: radarTopLeft.ty + 1 + margin
+  };
+}
+
+/**
+ * Erzeugt eine 12×12 Radar-Außenposten-Zone (nur Erde, ausschließlich für Metall-Raffinerien).
+ */
+export function createRadarOutpostZone(
+  id: string,
+  owner: OwnerId,
+  sourceBuildingId: number,
+  radarTopLeft: TileCoord,
+  pending: boolean
+): MapZone {
+  const cfg = MAP_ECONOMY_CONFIG.map.zones.radarOutpostZone;
+  return {
+    id,
+    kind: 'radar_outpost',
+    owner,
+    sourceBuildingId,
+    bounds: computeRadarOutpostBounds(radarTopLeft),
+    planets: cfg.planets as PlanetId[],
+    pending
   };
 }
 

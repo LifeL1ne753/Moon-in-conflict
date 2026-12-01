@@ -1,4 +1,4 @@
-import type { UnitTypeId } from '../config';
+import type { BuildingTypeId, UnitTypeId } from '../config';
 
 export type PlanetId = 'earth' | 'moon';
 export type TeamColorId = 'cyan' | 'crimson' | 'amber' | 'violet';
@@ -22,14 +22,17 @@ export interface GridAABB {
   maxY: number;
 }
 
-export type ZoneKind = 'hq_build' | 'center_no_build';
+export type ZoneKind = 'hq_build' | 'radar_outpost' | 'center_no_build';
 
 export interface MapZone {
   id: string;
   kind: ZoneKind;
   owner?: OwnerId;
+  sourceBuildingId?: number;
   bounds: GridAABB;
   planets: PlanetId[];
+  /** True while the source radar is still constructing (blocks overlap, but does not allow refinery yet) */
+  pending?: boolean;
 }
 
 export interface HqPlacement {
@@ -46,6 +49,9 @@ export interface OreDeposit {
   topLeft: TileCoord;
   tiles: TileCoord[];
   payloadMetal: number;
+  harvestTimeSec: number;
+  /** ID des aktuell abbauenden Erzsammlers (max. 1 aktiver Sammler pro Quelle) */
+  occupiedByHarvesterId: number | null;
 }
 
 export interface MoonCrater {
@@ -66,7 +72,7 @@ export interface GameMapData {
   tileSize: number;
   worldWidth: number;
   worldHeight: number;
-  /** 0 = passable, 1 = impassable mountain, 2 = impassable HQ structure */
+  /** 0 = passable, 1 = impassable mountain, 2 = impassable completed building */
   blocked: Uint8Array;
   /** Visual terrain variation per tile (0..3) */
   terrainVariant: Uint8Array;
@@ -77,6 +83,28 @@ export interface GameMapData {
   oreDeposits: OreDeposit[];
   he3Veins: He3Vein[];
   craters: MoonCrater[];
+}
+
+export type HarvesterState =
+  | 'SEEK_ORE'
+  | 'MOVE_TO_ORE'
+  | 'WAIT_FOR_SLOT'
+  | 'HARVEST'
+  | 'RETURN_TO_REFINERY'
+  | 'UNLOAD';
+
+export interface HarvesterData {
+  homeRefineryId: number;
+  state: HarvesterState;
+  targetDepositId: string | null;
+  targetRefineryId: number | null;
+  harvestTimer: number;
+  unloadTimer: number;
+  cargoMetal: number;
+  /** 0..1 visuelle Füllung der Ladefläche */
+  cargoRatio: number;
+  pathPending: boolean;
+  retryCooldown: number;
 }
 
 export interface UnitEntity {
@@ -97,6 +125,81 @@ export interface UnitEntity {
   path: Vec2[];
   /** Visual bobbing phase for VTOL air units */
   hoverPhase: number;
+  /** Nur für autonome Erzsammler gesetzt */
+  harvester?: HarvesterData;
+}
+
+export type BuildingStatus = 'constructing' | 'completed';
+
+export interface ProductionQueueItem {
+  id: number;
+  unitType: UnitTypeId;
+  totalTimeSec: number;
+  elapsedSec: number;
+  cost: number;
+}
+
+export interface BuildingEntity {
+  id: number;
+  type: BuildingTypeId;
+  owner: OwnerId;
+  topLeft: TileCoord;
+  widthTiles: number;
+  heightTiles: number;
+  footprint: GridAABB;
+  hp: number;
+  maxHp: number;
+  status: BuildingStatus;
+  buildProgressSec: number;
+  buildTimeSec: number;
+  /** Zugeordnete Bauzone (HQ-Bauzone oder Radar-Außenposten-Zone) */
+  zoneId?: string;
+  /** Ob ein Radar außerhalb der HQ-Zone platziert wurde und eine 12×12-Zone erzeugt */
+  isOutpostRadar?: boolean;
+  /** Produktions-Warteschlange (Kaserne, Fabrik, Flugfeld) */
+  productionQueue: ProductionQueueItem[];
+  /** Sammelpunkt in Weltkoordinaten (px) */
+  rallyPoint: Vec2 | null;
+  /** Metall-Raffinerie: zugehöriger Erzsammler & Auto-Respawn-Steuerung */
+  harvesterId: number | null;
+  autoRespawnEnabled: boolean;
+  harvesterRespawnTimer: number;
+  harvesterRespawnActive: boolean;
+  /** Gebäude-Abriss / Verkauf (3 s Countdown -> 50 % Rückerstattung) */
+  sellingRemainingSec: number | null;
+}
+
+export interface PlayerEconomy {
+  owner: OwnerId;
+  metal: number;
+  passiveMetalPerSec: number;
+  energyProduced: number;
+  energyConsumed: number;
+  energyBalance: number;
+  isLowPower: boolean;
+  speedMultiplier: number;
+  /** Glättungswert für geliefertes Erz (Metall/s Anzeige) */
+  recentOreMetalPerSec: number;
+}
+
+export interface PlacementValidationResult {
+  valid: boolean;
+  reason: string;
+  footprint: GridAABB;
+  isInsideOwnHqZone: boolean;
+  createsOutpostZone: boolean;
+  outpostZoneBounds: GridAABB | null;
+  nearestOreInRadius: {
+    deposit: OreDeposit;
+    distanceTiles: number;
+    occupied: boolean;
+  } | null;
+}
+
+export interface PlacementPreviewState {
+  buildingType: BuildingTypeId;
+  topLeft: TileCoord;
+  validation: PlacementValidationResult;
 }
 
 export interface TargetFeedback {
@@ -105,4 +208,13 @@ export interface TargetFeedback {
   createdAt: number;
   durationMs: number;
   kind: 'valid' | 'blocked';
+}
+
+export interface FloatingText {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  createdAt: number;
+  durationMs: number;
 }

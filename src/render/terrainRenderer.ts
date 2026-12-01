@@ -6,8 +6,16 @@ import {
   type TeamColorPreset
 } from '../config/themes';
 import { isZoneActiveOnPlanet } from '../map/zones';
-import type { GameMapData, MapZone, PlanetId } from '../types/game';
+import type {
+  BuildingEntity,
+  FloatingText,
+  GameMapData,
+  PlacementPreviewState,
+  PlanetId
+} from '../types/game';
+import { drawHe3Vein, drawOreDeposit } from './depositRenderer';
 import { StructureRenderer } from './structureRenderer';
+import { ZoneRenderer } from './zoneRenderer';
 
 export interface TerrainRenderOptions {
   planet: PlanetId;
@@ -15,15 +23,22 @@ export interface TerrainRenderOptions {
   playerColor: TeamColorPreset;
   opponentColor: TeamColorPreset;
   timeSec: number;
+  nowMs: number;
+  buildings: BuildingEntity[];
+  selectedBuildingId: number | null;
+  placementPreview: PlacementPreviewState | null;
+  floatingTexts: FloatingText[];
+  playerLowPower: boolean;
+  opponentLowPower: boolean;
 }
 
 /**
- * Viewport-gecullter 90°-Top-Down-Renderer für Terrain, Krater, Berge,
- * Bau- & Sperrzonen und das 10×10-Bauraster.
+ * Viewport-gecullter 90°-Top-Down-Renderer für Terrain, Berge, Zonen,
+ * Erzquellen, Gebäude, Platzierungsvorschau und 10×10-Bauraster.
  */
 export class TerrainRenderer {
   private readonly structureRenderer = new StructureRenderer();
-  private noBuildPattern: CanvasPattern | null = null;
+  private readonly zoneRenderer = new ZoneRenderer();
 
   render(
     ctx: CanvasRenderingContext2D,
@@ -32,8 +47,6 @@ export class TerrainRenderer {
     options: TerrainRenderOptions
   ): void {
     const theme = PLANET_THEMES[options.planet];
-    this.ensureNoBuildPattern(ctx);
-
     const bounds = camera.getVisibleWorldBounds();
     const ts = map.tileSize;
     const minCol = Math.max(0, Math.floor(bounds.left / ts));
@@ -41,30 +54,28 @@ export class TerrainRenderer {
     const minRow = Math.max(0, Math.floor(bounds.top / ts));
     const maxRow = Math.min(map.rows - 1, Math.ceil(bounds.bottom / ts));
 
-    // 1. Hintergrundfläche innerhalb der Karte
     ctx.fillStyle = theme.groundBase;
     ctx.fillRect(0, 0, map.worldWidth, map.worldHeight);
 
-    // 2. Boden-Variationen (Viewport-Culling)
     this.drawTerrainPatches(ctx, map, theme, minCol, maxCol, minRow, maxRow);
 
-    // 3. Mondkrater (nur auf dem Mond)
-    if (options.planet === 'moon') {
-      this.drawMoonCraters(ctx, map, theme, bounds);
-    }
-
-    // 4. Ein-/ausblendbares 10×10-Bauraster
-    if (options.showGrid) {
+    if (options.showGrid || options.placementPreview !== null) {
       this.drawBuildGrid(ctx, map, theme, camera.zoom, minCol, maxCol, minRow, maxRow);
     }
 
-    // 5. Bau- & Sperrzonen (41×41 HQ-Zonen & 20×20 Zentrums-Sperrzone)
     for (const zone of map.zones) {
       if (!isZoneActiveOnPlanet(zone, options.planet)) continue;
-      this.drawZone(ctx, zone, ts, theme, options.playerColor, options.opponentColor, camera.zoom);
+      this.zoneRenderer.drawZone(
+        ctx,
+        zone,
+        ts,
+        theme,
+        options.playerColor,
+        options.opponentColor,
+        camera.zoom
+      );
     }
 
-    // 6. Ressourcenquellen (Erde: 3-Stufen-Erz; Mond: ³He-Adern)
     if (options.planet === 'earth') {
       for (const dep of map.oreDeposits) {
         if (
@@ -75,7 +86,7 @@ export class TerrainRenderer {
         ) {
           continue;
         }
-        this.structureRenderer.drawOreDeposit(ctx, dep, ts, options.timeSec);
+        drawOreDeposit(ctx, dep, ts, options.timeSec);
       }
     } else {
       for (const vein of map.he3Veins) {
@@ -87,20 +98,50 @@ export class TerrainRenderer {
         ) {
           continue;
         }
-        this.structureRenderer.drawHe3Vein(ctx, vein, ts, options.timeSec);
+        drawHe3Vein(ctx, vein, ts, options.timeSec);
       }
     }
 
-    // 7. Unpassierbare Berge (Viewport-Culling)
     this.drawMountains(ctx, map, theme, minCol, maxCol, minRow, maxRow);
 
-    // 8. Start-HQs (3×3 in strikter 90°-Draufsicht)
-    for (const hq of map.hqs) {
-      const color = hq.owner === 'player' ? options.playerColor : options.opponentColor;
-      this.structureRenderer.drawHq(ctx, hq, ts, theme, color, options.timeSec);
+    for (const b of options.buildings) {
+      const selected = b.id === options.selectedBuildingId;
+      if (
+        !selected &&
+        (b.footprint.maxX < minCol ||
+          b.footprint.minX > maxCol ||
+          b.footprint.maxY < minRow ||
+          b.footprint.minY > maxRow)
+      ) {
+        continue;
+      }
+      const color = b.owner === 'player' ? options.playerColor : options.opponentColor;
+      const isLowPower = b.owner === 'player' ? options.playerLowPower : options.opponentLowPower;
+      this.structureRenderer.drawBuilding(
+        ctx,
+        b,
+        ts,
+        theme,
+        color,
+        options.timeSec,
+        selected,
+        isLowPower
+      );
     }
 
-    // 9. Kartenrand-Begrenzung
+    if (options.placementPreview) {
+      this.structureRenderer.renderPlacementPreview(
+        ctx,
+        options.placementPreview,
+        ts,
+        options.playerColor,
+        options.timeSec,
+        camera.zoom
+      );
+    }
+
+    this.drawFloatingTexts(ctx, options.floatingTexts, options.nowMs);
+
     ctx.save();
     ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
     ctx.lineWidth = Math.max(2, 3 / camera.zoom);
@@ -140,39 +181,6 @@ export class TerrainRenderer {
         }
       }
     }
-  }
-
-  private drawMoonCraters(
-    ctx: CanvasRenderingContext2D,
-    map: GameMapData,
-    theme: PlanetTheme,
-    bounds: { left: number; top: number; right: number; bottom: number }
-  ): void {
-    ctx.save();
-    for (const crater of map.craters) {
-      if (
-        crater.x + crater.radius < bounds.left ||
-        crater.x - crater.radius > bounds.right ||
-        crater.y + crater.radius < bounds.top ||
-        crater.y - crater.radius > bounds.bottom
-      ) {
-        continue;
-      }
-      ctx.beginPath();
-      ctx.arc(crater.x, crater.y, crater.radius, 0, Math.PI * 2);
-      ctx.fillStyle = theme.craterFill;
-      ctx.fill();
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = theme.craterRim;
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.arc(crater.x, crater.y, crater.radius * 0.72, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.22)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    }
-    ctx.restore();
   }
 
   private drawBuildGrid(
@@ -246,68 +254,6 @@ export class TerrainRenderer {
     ctx.restore();
   }
 
-  private drawZone(
-    ctx: CanvasRenderingContext2D,
-    zone: MapZone,
-    ts: number,
-    theme: PlanetTheme,
-    playerColor: TeamColorPreset,
-    opponentColor: TeamColorPreset,
-    zoom: number
-  ): void {
-    const x = zone.bounds.minX * ts;
-    const y = zone.bounds.minY * ts;
-    const w = (zone.bounds.maxX - zone.bounds.minX + 1) * ts;
-    const h = (zone.bounds.maxY - zone.bounds.minY + 1) * ts;
-
-    ctx.save();
-    if (zone.kind === 'hq_build') {
-      const color = zone.owner === 'player' ? playerColor : opponentColor;
-      const [r, g, b] = color.rgb;
-      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${theme.isLightTerrain ? 0.08 : 0.07})`;
-      ctx.fillRect(x, y, w, h);
-
-      ctx.strokeStyle = color.glow;
-      ctx.lineWidth = Math.max(2.5, 3 / zoom);
-      ctx.setLineDash([14, 9]);
-      ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
-      ctx.setLineDash([]);
-
-      ctx.fillStyle = 'rgba(11, 15, 23, 0.72)';
-      ctx.fillRect(x + 8, y + 8, 178, 22);
-      ctx.strokeStyle = color.primary;
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(x + 8, y + 8, 178, 22);
-
-      ctx.fillStyle = color.highlight;
-      ctx.font = '700 12px ui-monospace, monospace';
-      ctx.textBaseline = 'middle';
-      const sideLabel = zone.owner === 'player' ? 'EIGENE HQ-ZONE' : 'GEGNER HQ-ZONE';
-      ctx.fillText(`${sideLabel} 41×41`, x + 15, y + 19);
-    } else if (zone.kind === 'center_no_build') {
-      ctx.fillStyle = this.noBuildPattern ?? theme.zoneNoBuildFill;
-      ctx.fillRect(x, y, w, h);
-
-      ctx.strokeStyle = theme.zoneNoBuildStroke;
-      ctx.lineWidth = Math.max(2.5, 3 / zoom);
-      ctx.setLineDash([10, 8]);
-      ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
-      ctx.setLineDash([]);
-
-      ctx.fillStyle = 'rgba(11, 15, 23, 0.78)';
-      ctx.fillRect(x + 8, y + 8, 178, 22);
-      ctx.strokeStyle = TACTICAL_COLORS.blockedRed;
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(x + 8, y + 8, 178, 22);
-
-      ctx.fillStyle = '#FF5C6C';
-      ctx.font = '700 12px ui-monospace, monospace';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('SPERRZONE 20×20', x + 15, y + 19);
-    }
-    ctx.restore();
-  }
-
   private drawMountains(
     ctx: CanvasRenderingContext2D,
     map: GameMapData,
@@ -332,7 +278,6 @@ export class TerrainRenderer {
 
         ctx.fillStyle = TACTICAL_COLORS.outline;
         ctx.fillRect(x - 1, y - 1, ts + 2, ts + 2);
-
         ctx.fillStyle = theme.mountainBase;
         ctx.fillRect(x + 1, y + 1, ts - 2, ts - 2);
 
@@ -355,22 +300,29 @@ export class TerrainRenderer {
     ctx.restore();
   }
 
-  private ensureNoBuildPattern(ctx: CanvasRenderingContext2D): void {
-    if (this.noBuildPattern) return;
-    const nCanvas = document.createElement('canvas');
-    nCanvas.width = 24;
-    nCanvas.height = 24;
-    const nCtx = nCanvas.getContext('2d')!;
-    nCtx.fillStyle = 'rgba(230, 57, 70, 0.06)';
-    nCtx.fillRect(0, 0, 24, 24);
-    nCtx.strokeStyle = 'rgba(230, 57, 70, 0.24)';
-    nCtx.lineWidth = 2;
-    nCtx.beginPath();
-    nCtx.moveTo(-4, 24);
-    nCtx.lineTo(24, -4);
-    nCtx.moveTo(8, 28);
-    nCtx.lineTo(28, 8);
-    nCtx.stroke();
-    this.noBuildPattern = ctx.createPattern(nCanvas, 'repeat');
+  private drawFloatingTexts(
+    ctx: CanvasRenderingContext2D,
+    texts: FloatingText[],
+    nowMs: number
+  ): void {
+    if (texts.length === 0) return;
+    ctx.save();
+    ctx.font = '800 13px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    for (const ft of texts) {
+      const age = nowMs - ft.createdAt;
+      if (age < 0 || age > ft.durationMs) continue;
+      const t = age / ft.durationMs;
+      const y = ft.y - t * 34;
+
+      ctx.globalAlpha = 1 - t * 0.85;
+      ctx.fillStyle = '#0B0F17';
+      ctx.fillText(ft.text, ft.x + 1.5, y + 1.5);
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, ft.x, y);
+    }
+    ctx.restore();
   }
 }

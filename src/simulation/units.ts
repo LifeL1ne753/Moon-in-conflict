@@ -1,48 +1,13 @@
 import { getUnitDefinition, type UnitTypeId } from '../config';
+import { isTileInAABB } from '../map/zones';
 import type { AStarPathfinder } from '../pathfinding/astar';
-import type { GameMapData, OwnerId, UnitEntity, Vec2 } from '../types/game';
+import type { GameMapData, GridAABB, OwnerId, UnitEntity, Vec2 } from '../types/game';
 
 let nextUnitId = 1;
 
 export interface MoveCommandResult {
   movedCount: number;
   blockedGroundCount: number;
-}
-
-/**
- * Erzeugt die Test-Einheiten (4 Einheiten-Typen: Infanterie, Buggy, Kampfpanzer, Kampfdrohne;
- * je 2 Exemplare, damit Doppeltipp-Gruppenauswahl und Formations-Spreizung direkt testbar sind).
- */
-export function createInitialTestUnits(map: GameMapData): UnitEntity[] {
-  const playerHq = map.hqs.find((h) => h.owner === 'player')!;
-  const ts = map.tileSize;
-  const cx = playerHq.centerTile.tx;
-  const cy = playerHq.centerTile.ty;
-
-  const specs: Array<{ type: UnitTypeId; offsetX: number; offsetY: number }> = [
-    // Infanterie (2×)
-    { type: 'storm_infantry', offsetX: 5.5, offsetY: -3.5 },
-    { type: 'storm_infantry', offsetX: 7.0, offsetY: -2.5 },
-    // Aufklärungs-Buggy (2×)
-    { type: 'recon_buggy', offsetX: 6.5, offsetY: 1.0 },
-    { type: 'recon_buggy', offsetX: 8.5, offsetY: 2.0 },
-    // Kampfpanzer (2×)
-    { type: 'battle_tank', offsetX: 5.5, offsetY: 5.0 },
-    { type: 'battle_tank', offsetX: 8.0, offsetY: 5.5 },
-    // Kampfdrohne / Gunship (2×)
-    { type: 'gunship', offsetX: 2.5, offsetY: -6.5 },
-    { type: 'gunship', offsetX: 5.5, offsetY: -6.5 }
-  ];
-
-  return specs.map((spec, idx) =>
-    createUnit(
-      spec.type,
-      'player',
-      (cx + spec.offsetX) * ts,
-      (cy + spec.offsetY) * ts,
-      -Math.PI / 4 + idx * 0.12
-    )
-  );
 }
 
 export function createUnit(
@@ -70,7 +35,7 @@ export function createUnit(
 }
 
 /**
- * Erteilt allen ausgewählten Einheiten einen Bewegungsbefehl inklusive Formations-Spreizung:
+ * Erteilt allen ausgewählten steuerbaren Einheiten einen Bewegungsbefehl inklusive Formations-Spreizung:
  * - Bodeneinheiten nutzen Min-Heap A* (Frame-budgetiert) um Berge/Gebäude herum.
  * - Lufteinheiten (VTOL) fliegen auf direkter Luftlinie über Berge hinweg.
  */
@@ -157,6 +122,64 @@ export function issueMoveOrder(
 }
 
 /**
+ * Wenn ein Gebäude fertiggestellt wird und das A*-Raster aktualisiert wird,
+ * werden Bodeneinheiten und Erzsammler auf betroffenen Routen sofort neu geroutet
+ * (und Einheiten, die noch auf der Grundfläche stehen, sanft an den Rand versetzt).
+ */
+export function rerouteUnitsBlockedByFootprint(
+  units: UnitEntity[],
+  footprint: GridAABB,
+  map: GameMapData,
+  pathfinder: AStarPathfinder
+): void {
+  const expanded: GridAABB = {
+    minX: footprint.minX - 1,
+    maxX: footprint.maxX + 1,
+    minY: footprint.minY - 1,
+    maxY: footprint.maxY + 1
+  };
+
+  for (const unit of units) {
+    const def = getUnitDefinition(unit.type);
+    if (def.domain === 'air') continue;
+
+    // Steht Einheit direkt auf dem neuen Gebäude -> auf nächstes freies Feld schieben
+    const curTile = pathfinder.worldToTile(unit.x, unit.y);
+    if (isTileInAABB(curTile.tx, curTile.ty, footprint)) {
+      const safe = findNearestPassableWorldPoint(
+        { x: unit.x, y: unit.y },
+        { x: unit.x, y: unit.y },
+        pathfinder,
+        map
+      );
+      unit.x = safe.x;
+      unit.y = safe.y;
+    }
+
+    if (unit.path.length === 0) continue;
+
+    // Prüfen, ob ein Wegpunkt nahe oder auf der neuen Grundfläche liegt -> A* neu anstoßen
+    const touchesNewBuilding = unit.path.some((wp) => {
+      const t = pathfinder.worldToTile(wp.x, wp.y);
+      return isTileInAABB(t.tx, t.ty, expanded);
+    });
+
+    const finalGoal = unit.path[unit.path.length - 1];
+    if (touchesNewBuilding || !pathfinder.isTilePassable(curTile.tx, curTile.ty)) {
+      const safeGoal = findNearestPassableWorldPoint(finalGoal, finalGoal, pathfinder, map);
+      pathfinder.enqueueRequest({
+        unitId: unit.id,
+        startWorld: { x: unit.x, y: unit.y },
+        goalWorld: safeGoal,
+        onComplete: (_id, path) => {
+          unit.path = path && path.length > 0 ? path : [];
+        }
+      });
+    }
+  }
+}
+
+/**
  * Aktualisiert Position, Ausrichtung und VTOL-Schwebephase aller Einheiten.
  */
 export function updateUnits(units: UnitEntity[], dtSec: number, tileSize: number): void {
@@ -213,7 +236,7 @@ function computeFormationOffsets(count: number, spacingPx: number): Vec2[] {
   return offsets;
 }
 
-function findNearestPassableWorldPoint(
+export function findNearestPassableWorldPoint(
   desired: Vec2,
   fallback: Vec2,
   pathfinder: AStarPathfinder,
@@ -224,7 +247,7 @@ function findNearestPassableWorldPoint(
     return desired;
   }
 
-  for (let radius = 1; radius <= 3; radius++) {
+  for (let radius = 1; radius <= 5; radius++) {
     for (let dy = -radius; dy <= radius; dy++) {
       for (let dx = -radius; dx <= radius; dx++) {
         const nx = tile.tx + dx;
@@ -242,7 +265,7 @@ function findNearestPassableWorldPoint(
   return fallback;
 }
 
-function rotateToward(current: number, target: number, maxStep: number): number {
+export function rotateToward(current: number, target: number, maxStep: number): number {
   let diff = target - current;
   while (diff > Math.PI) diff -= Math.PI * 2;
   while (diff < -Math.PI) diff += Math.PI * 2;

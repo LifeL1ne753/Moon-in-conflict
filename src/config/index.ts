@@ -1,6 +1,7 @@
 import unitsRaw from './units.json';
 import buildingsRaw from './buildings.json';
 import mapEconomyRaw from './map_economy.json';
+import type { PlanetId } from '../types/game';
 
 export type UnitTypeId = keyof typeof unitsRaw.units;
 export type BuildingTypeId = keyof typeof buildingsRaw.buildings;
@@ -23,6 +24,42 @@ export interface UnitDefinition {
   transportCapacityInfantry?: number;
   transportCapacitySlots?: number;
   vtolHover?: boolean;
+  initialFreeWithRefinery?: boolean;
+  respawnCost?: number;
+  respawnTimeSec?: number;
+  unloadTimeSec?: number;
+  autoSearchRadiusTiles?: number;
+}
+
+export interface BuildingDefinition {
+  size: [number, number];
+  planets: PlanetId[];
+  buildableOnEarth?: boolean;
+  cost?: number;
+  buildTime?: number;
+  hp: number;
+  energy: number;
+  energyIdle?: number;
+  sight: number;
+  passiveMetalPerSec?: number;
+  sellable: boolean;
+  requires?: BuildingTypeId[];
+  definesBuildZone?: boolean;
+  buildZoneSquareSize?: number;
+  buildZoneMargin?: number;
+  canPlaceOutsideHqOnEarth?: boolean;
+  outsideHqRequiresFriendlyUnitRadius?: number;
+  outpostZoneSquareSize?: number;
+  outpostZoneMargin?: number;
+  outpostAllowedBuildings?: BuildingTypeId[];
+  radarInsideHqCreatesOutpostZone?: boolean;
+  allowedInOutpostZone?: boolean;
+  spawnsHarvester?: UnitTypeId;
+  harvesterAutoRespawnDefault?: boolean;
+  dps?: number;
+  weapon?: string;
+  range?: number;
+  moonExpansionFeature?: boolean;
 }
 
 export const UNITS_CONFIG = unitsRaw;
@@ -42,6 +79,19 @@ export const UNIT_DISPLAY_NAMES: Record<UnitTypeId, string> = {
   ore_harvester: 'Erzsammler'
 };
 
+export const UNIT_SHORT_NAMES: Record<UnitTypeId, string> = {
+  storm_infantry: 'Sturminf.',
+  rocket_squad: 'Raketentrupp',
+  recon_buggy: 'Buggy',
+  battle_tank: 'Kampfpanzer',
+  flak_tank: 'Flak-Panzer',
+  gunship: 'Gunship',
+  interceptor: 'Abfangjäger',
+  tactical_dropship: 'Dropship',
+  orbital_transporter: 'Orbital-Tr.',
+  ore_harvester: 'Erzsammler'
+};
+
 export const UNIT_COUNTER_HINTS: Record<UnitTypeId, string> = {
   storm_infantry: 'Stark vs. Infanterie · Schwach vs. Buggy / Gunship',
   rocket_squad: 'Stark vs. Panzer & Luft · Schwach vs. Sturminfanterie',
@@ -55,6 +105,70 @@ export const UNIT_COUNTER_HINTS: Record<UnitTypeId, string> = {
   ore_harvester: 'Autonomer Sammler (nicht manuell steuerbar)'
 };
 
+export const BUILDING_DISPLAY_NAMES: Record<BuildingTypeId, string> = {
+  hq: 'Hauptquartier (HQ)',
+  reactor: 'Reaktor / Kraftwerk',
+  metal_refinery: 'Metall-Raffinerie',
+  barracks: 'Kaserne',
+  factory: 'Fahrzeugfabrik',
+  airfield: 'Luftwaffenstützpunkt',
+  turret_ground: 'Geschützturm (Boden)',
+  turret_aa: 'Geschützturm (Anti-Luft)',
+  radar: 'Radar-Station',
+  spaceport: 'Raumhafen',
+  he3_extractor: '³He-Extraktor',
+  fusion_reactor: 'Fusionsreaktor'
+};
+
+export const BUILDING_SHORT_NAMES: Record<BuildingTypeId, string> = {
+  hq: 'HQ',
+  reactor: 'Reaktor',
+  metal_refinery: 'Raffinerie',
+  barracks: 'Kaserne',
+  factory: 'Fabrik',
+  airfield: 'Flugfeld',
+  turret_ground: 'Boden-Turm',
+  turret_aa: 'Flak-Turm',
+  radar: 'Radar',
+  spaceport: 'Raumhafen',
+  he3_extractor: '³He-Extr.',
+  fusion_reactor: 'Fusionsreakt.'
+};
+
+/** Reihenfolge aller auf der Erde baubaren Gebäude aus src/config/buildings.json */
+export const EARTH_BUILDABLE_BUILDINGS: BuildingTypeId[] = [
+  'reactor',
+  'metal_refinery',
+  'barracks',
+  'turret_ground',
+  'turret_aa',
+  'radar',
+  'factory',
+  'airfield',
+  'spaceport',
+  'fusion_reactor'
+];
+
+export const PRODUCTION_BUILDINGS: BuildingTypeId[] = ['barracks', 'factory', 'airfield'];
+
 export function getUnitDefinition(type: UnitTypeId): UnitDefinition {
   return UNITS_CONFIG.units[type] as UnitDefinition;
+}
+
+export function getBuildingDefinition(type: BuildingTypeId): BuildingDefinition {
+  return BUILDINGS_CONFIG.buildings[type] as BuildingDefinition;
+}
+
+/**
+ * Gibt alle regulären Erd-Einheiten zurück, die ein Produktionsgebäude herstellen kann.
+ */
+export function getProducibleUnitsForBuilding(buildingType: BuildingTypeId): UnitTypeId[] {
+  if (!PRODUCTION_BUILDINGS.includes(buildingType)) {
+    return [];
+  }
+  const allUnits = Object.keys(UNITS_CONFIG.units) as UnitTypeId[];
+  return allUnits.filter((unitId) => {
+    const def = getUnitDefinition(unitId);
+    return def.controllable && def.producer === buildingType;
+  });
 }

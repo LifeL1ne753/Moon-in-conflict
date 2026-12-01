@@ -1,0 +1,287 @@
+/* Build Menu (Left Edge) */
+#build-menu {
+  top: 68px;
+  left: 10px;
+  width: 196px;
+  max-height: calc(100vh - 182px);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+#build-menu.collapsed {
+  width: auto;
+}
+
+#build-menu.collapsed .build-menu-list {
+  display: none;
+}
+
+.build-menu-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 11px;
+  border: none;
+  border-bottom: 1px solid var(--hud-border);
+  background: rgba(11, 15, 23, 0.72);
+  color: #f8fafc;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.build-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.build-card {
+  width: 100%;
+  text-align: left;
+  padding: 7px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(30, 41, 59, 0.78);
+  color: var(--hud-text);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.build-card:hover:not(:disabled) {
+  border-color: var(--team-glow);
+  background: rgba(51, 65, 85, 0.9);
+}
+
+.build-card.active {
+  border-color: var(--team-highlight);
+  background: rgba(0, 180, 216, 0.18);
+  box-shadow: inset 0 0 0 1px var(--team-highlight);
+}
+
+.build-card.locked {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.build-card.unaffordable .stat-cost {
+  color: #fca5a5;
+}
+
+.build-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+}
+
+.build-card-name {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.build-card-size {
+  font-size: 10px;
+  color: var(--hud-muted);
+  font-family: ui-monospace, monospace;
+}
+
+.build-card-stats {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-cost {
+  color: #fde68a;
+  font-weight: 700;
+}
+
+.stat-energy-pos {
+  color: #4ade80;
+  font-weight: 600;
+}
+
+.stat-energy-neg {
+  color: #93c5fd;
+}
+
+.stat-time {
+  color: var(--hud-muted);
+}
+
+.build-card-lock {
+  font-size: 10px;
+  color: #fca5a5;
+  margin-top: 1px;
+}
+
+/* Fixed Placement Confirmation Bar */
+#placement-bar {
+  left: 50%;
+  bottom: 92px;
+  transform: translateX(-50%);
+  width: min(640px, calc(100vw - 24px));
+  padding: 9px 12px;
+  border-radius: 12px;
+  border-color: var(--team-primary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  z-index: 15;
+}
+
+.placement-status {
+  min-width: 0;
+  flex: 1;
+}
+
+.placement-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.placement-reason {
+  font-size: 11px;
+  margin-top: 2px;
+  color: var(--hud-muted);
+}
+
+.placement-reason.reason-valid {
+  color: #86efac;
+}
+
+.placement-reason.reason-invalid {
+  color: #fca5a5;
+}
+
+.placement-buttons {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.btn-confirm {
+  background: rgba(34, 197, 94, 0.25);
+  border-color: rgba(34, 197, 94, 0.85);
+  color: #dcfce7;
+  font-weight: 800;
+  padding: 9px 16px;
+}
+
+.btn-confirm:hover:not(:disabled) {
+  background: rgba(34, 197, 94, 0.42);
+  border-color: #4ade80;
+}
+
+/* Context Actions (Unit Production, Refinery Toggle, Building Sell) */
+.context-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.prod-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.prod-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 5px 9px;
+  gap: 1px;
+}
+
+.prod-name {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.prod-cost {
+  font-size: 10px;
+  color: #fde68a;
+}
+
+.queue-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.queue-pill {
+  border: 1px solid var(--hud-border);
+  background: rgba(11, 15, 23, 0.85);
+  color: var(--hud-text);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 4px 7px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.queue-pill.queue-active {
+  border-color: var(--team-highlight);
+  color: var(--team-highlight);
+}
+
+.btn-respawn-on {
+  background: rgba(34, 197, 94, 0.2);
+  border-color: rgba(34, 197, 94, 0.78);
+  color: #bbf7d0;
+}
+
+.btn-respawn-off {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.75);
+  color: #fde68a;
+}
+
+.btn-sell {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+}
+
+.btn-sell-active {
+  background: rgba(230, 57, 70, 0.35);
+  border-color: #ff5c6c;
+  color: #ffffff;
+}
+
+@media (max-width: 820px) {
+  #build-menu {
+    top: 98px;
+    width: 174px;
+    max-height: calc(100vh - 240px);
+  }
+
+  #placement-bar {
+    bottom: 118px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .placement-buttons .hud-btn {
+    flex: 1;
+  }
+}
