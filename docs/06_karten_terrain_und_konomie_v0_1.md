@@ -1,0 +1,177 @@
+# Moon in Conflict – 06: Kartenstruktur, Terrain-Generierung & Ökonomie (V0_1)
+
+> **Dokumenten-Status:** Vollständig abgeglichene und mathematisch verifizierte Fassung `V0_1` (Kartengröße `$200 \times 150$`, `$41 \times 41$` HQ-Zone, `$12 \times 12$` Radar-Außenposten, `$20 \times 20$` Zentrums-Sperrzone, strikte Nicht-Überschneidung, 3-Stufen-Erzsammler, 2-Stufen-Fog-of-War, getrennte Planeten-Stromnetze)
+
+---
+
+## 1. Kartenstruktur, Dimensionen & HQ-Startpositionen
+
+* **Karten-Setup:** Pro Match existiert auf der **Erde** eine große, zusammenhängende 2D-Karte ohne Ladezeiten (in der Mond-Ausbaustufe ergänzt durch eine gleich große, zusammenhängende 2D-Mondkarte).
+* **Verbindliche Kartengröße:** **`$200 \times 150$` Felder** (`$30.000$` Rasterfelder pro Himmelskörper; 0-basierte Koordinaten `$x \in [0, 199]$`, `$y \in [0, 149]$`, `$y = 0$` oben; bei `$44\text{ px/Feld}$` entspricht dies `$8.800 \times 6.600\text{ px}$`).
+* **Standard-HQ-Positionierung (`$30$` Felder Randabstand):**
+  * Jedes Start-HQ (`$3 \times 3$`) wird mit seinem Mittelpunkt exakt **`$30$` Felder** von den beiden nächstgelegenen Kartenkanten entfernt platziert (`$10$` freie Pufferfelder hinter dem `$41 \times 41$`-Bauquadrat).
+  * **`1v1` & `1vComputer` (V1):**
+    * **Spieler 1 (Team Links):** Links unten bei `(30, 119)` *(Bauzone `x ∈ [10, 50]`, `y ∈ [99, 139]`)*
+    * **Spieler 2 / Computer (Team Rechts):** Rechts oben bei `(169, 30)` *(Bauzone `x ∈ [149, 189]`, `y ∈ [10, 50]`)*
+  * **`2v2` (`V2+` – Team Links gegen Team Rechts):**
+    * **Team Links:** Links unten `(30, 119)` und Links oben `(30, 30)`
+    * **Team Rechts:** Rechts oben `(169, 30)` und Rechts unten `(169, 119)`
+* **Kontinent-Auswahl durch den Host:** Der Sitzungshost wählt vor dem Start den Erdkontinent (V1: **Europa**).
+
+---
+
+## 2. Bauzonen, Zentrums-Sperrzone & strikte Nicht-Überschneidungsregel
+
+Alle Bau- und Sperrzonen sind als **achsenparallele Raster-Quadrate (AABB)** definiert:
+
+| Zonen-Typ | Auslöser | Größe (Felder) | Randabstand | Erlaubte Gebäude |
+| :--- | :--- | :---: | :---: | :--- |
+| **HQ-Bauzone** | Hauptquartier (`$3 \times 3$`) | **`$41 \times 41$`** | `$19$` Felder in alle 4 Richtungen | Alle freigeschalteten Gebäude *(kein 2. Erd-HQ)* |
+| **Radar-Außenposten-Zone** *(nur Erde)* | Radar-Station (`$2 \times 2$`) außerhalb HQ-Zone *(eigene Einheit `$\le 12$` Felder)* | **`$12 \times 12$`** | `$5$` Felder in alle 4 Richtungen (`$140$` freie Felder) | **Ausschließlich `metal_refinery`** *(keine Türme!)* |
+| **Zentrums-Sperrzone** *(nur Erde)* | Feste Karte-Mitte rund um `$2 \times 2$` Zentrumsquelle `x ∈ [99, 100]`, `y ∈ [74, 75]` | **`$20 \times 20$`** *(`x ∈ [90, 109]`, `y ∈ [65, 84]`)* | `$9$` Felder in alle 4 Richtungen | **Keine** (absolutes Bauverbot) |
+
+### 2.1 Verbindliche Nicht-Überschneidungsregel (Kante an Kante)
+1. **Keine Überlappung (`allowZoneOverlap: false`):** Bauzonen und Sperrzonen (sowohl HQ-Zonen, eigene/feindliche Radar-Außenposten als auch die `$20 \times 20$` Zentrums-Sperrzone) dürfen sich um **kein einziges Rasterfeld** überschneiden.
+2. **Bündiges Aneinanderliegen (`allowEdgeAdjacency: true`):** Zonen dürfen exakt **Kante an Kante** aneinander liegen (z. B. `A.maxX === B.minX - 1`).
+3. **Ausnahme Hauptbasis:** Eine Radar-Station **innerhalb** der eigenen `$41 \times 41$` HQ-Bauzone erzeugt **keine** zusätzliche Außenposten-Bauzone.
+4. **AABB-Prüfformel:** Zwei Zonen `$A$` und `$B$` (inklusive Rastergrenzen `[minX, maxX]`, `[minY, maxY]`) überschneiden sich genau dann nicht, wenn gilt: `A.maxX < B.minX || A.minX > B.maxX || A.maxY < B.minY || A.minY > B.maxY`.
+
+### 2.2 Exakter Sichtweiten-Nachweis an der Kartenmitte (Radar `$18$` Felder)
+Liegt eine `$12 \times 12$` Radar-Außenposten-Zone bündig westlich an der `$20 \times 20$` Zentrums-Sperrzone (`x ∈ [90, 109]`), belegt sie `x ∈ [78, 89]`:
+* Die `$2 \times 2$` **Radar-Station** steht zentriert auf `x ∈ [83, 84]`, `y ∈ [74, 75]` (geometrischer Mittelpunkt `(84,0; 75,0)`).
+* Mit ihrer **`$18$`-Felder-Sichtweite** deckt sie nach Osten bis exakt `x = 102,0` auf:
+  * **Zentrumsquelle (`x ∈ [99, 100]`):** Feld `99` (`$15,5$` Felder) und Feld `100` (`$16,5$` Felder) sind **vollständig aufgedeckt**.
+  * **Genau `$1$` weiteres Feld dahinter (`x = 101`):** Mittelpunkt `(101,5; 74,5)` liegt exakt **`$17,51 \le 18,0$` Felder** entfernt und wird **ebenfalls selbst vom Radar aufgedeckt** (`x = 102` bei `$18,51$` Feldern liegt außerhalb).
+* Die `$2 \times 2$` **Metall-Raffinerie** ganz vorn an der Außenposten-Kante (`x ∈ [88, 89]`) hat einen sauberen Sammler-Fahrweg von **`$d = 10$` Feldern** bis zur Zentrumsquelle.
+
+---
+
+## 3. Terrain-Generierung, Symmetrie & 2-Stufen-Fog-of-War
+
+* **Strikte `$180^\circ$`-Punktsymmetrie:** Alle unpassierbaren Bergketten, Stufe-1-Startquellen und Stufe-2-Mittelquellen werden exakt punktsymmetrisch zum Kartenmittelpunkt `(100,0; 75,0)` gespiegelt (`x' = 199 - x`, `y' = 149 - y`), damit beide Spieler identische Laufwege und Einkommensraten haben.
+* **Unpassierbare Berge & Mehrwege-Pflicht:**
+  * Bodentruppen und Erzsammler umfahren Berge per A*; alle 4 VTOL-Lufteinheiten überfliegen Berge direkt.
+  * Zwischen den Startbasen bleiben garantiert **mindestens 3 breite Bodenkorridore** frei (Nord-Pass, Zentral-Korridor, Süd-Flanke).
+  * **Garantierte bergfreie Flächen:** Alle `$41 \times 41$` HQ-Bauzonen, das Umfeld aller Stufe-1- und Stufe-2-Erzquellen sowie ein mindestens **`$12$` Felder tiefer bergfreier Gürtel an allen 4 Außenkanten der `$20 \times 20$` Zentrums-Sperrzone** (damit Radar-Außenposten dort zuverlässig platziert werden können).
+* **2-Stufen-Fog-of-War:**
+  * **Stufe 1 (Terrain-Schleier):** Das gesamte Terrain (Berge, Erzquellen, Zentrums-Sperrzone) ist ab Matchbeginn abgedunkelt sichtbar – keine Orientierungslosigkeit auf kleinen Smartphone-Bildschirmen.
+  * **Stufe 2 (Aktive Aufklärung):** Gegnerische Einheiten und Gebäude sind **nur** innerhalb der Sichtkreise eigener Gebäude, Kampfeinheiten und **Erzsammler (`$6$` Felder Sicht)** sichtbar.
+
+---
+
+## 4. Das 3-Ressourcen-System, 3-Stufen-Erzabbau & Wirtschaft
+
+### 4.1 Übersicht der 3 Ressourcen & Netze
+
+| Ressource | Geltungsbereich | Gewinnung | Verwendung | Besonderheit |
+| :--- | :---: | :--- | :--- | :--- |
+| **1. Metall** | **Global** *(Erde & Mond gemeinsam)* | Passiv über HQ (`$+5/\text{s}$`) + **Metall-Raffinerien mit autonomen Erzsammlern** (nur Erde) | Bau aller Gebäude, Einheiten & Sammler-Respawns | Startbestand: **`$1.000$` Metall**. |
+| **2. Energie** | **Getrennt pro Planet** *(Erd-Netz vs. Mond-Netz)* | HQ (`$+30$`), **Kraftwerke/Reaktoren** (`$+50$`), **Fusionsreaktor** (`$+120$` aktiv, nur Erde) | Versorgt Produktionsgebäude, Radar, Raumhafen & Türme des jeweiligen Planeten | **Lokale Low-Power-Strafe (`< 0`):** Auf dem betroffenen Planeten sinken Bau-, Produktions-, Sammler-Respawn-Geschwindigkeit & Turm-Feuerrate um **`$-50\ \%$`**; Radar-Aufklärung schaltet ab (`$12 \times 12$`-Bauzone bleibt bestehen). |
+| **3. Helium-3 ($^3\text{He}$)** *(Mond-Ausbaustufe)* | Mond-Abbau $\rightarrow$ Erd-Verbrauch | Exklusiv auf dem **Mond** über **$^3\text{He}$-Extraktoren** (`$+2,0/\text{s}$`) | Rücktransport zur Erde und Verbrauch im **Fusionsreaktor** (`$-1,5/\text{s}$`) | Startbestand: **`$0$`**. Aktiviert den Erd-Fusionsboost. |
+
+### 4.2 Das 3-Stufen-Erzquellensystem & autonome Erzsammler (Erde)
+Alle Metall-Erzquellen auf der Erde sind **`$2 \times 2$` Rasterfelder** groß (unbebaubar, von allen angrenzenden Kacheln anfahrbar) und **unendlich ergiebig**.
+
+* **Autonomer Erzsammler:** Jede Metall-Raffinerie besitzt genau **1 eigenen Erzsammler** (`$400$` HP, `Leicht-Gepanzert`, `$2,5\text{ Felder/s}$`, **`$6$` Felder Sichtweite**, Entladezeit `$1\text{ s}$`). Er sucht automatisch die nächste Erzquelle im **`$35$`-Felder-Radius**.
+* **Maximal `$1$` aktiver Sammler pro Erzquelle (global):** Fährt ein weiterer eigener oder feindlicher Sammler dieselbe Quelle an, wartet er am Rand in einer Warteposition, bis der Slot frei ist (oder der gegnerische Sammler zerstört wird).
+* **Zerstörung & Respawn:** Wird der Sammler zerstört, baut seine Raffinerie ihn in **`$12\text{ s}$`** (`$24\text{ s}$` bei Energiemangel) für **`$100$` Metall** automatisch neu. Bei `< 100` Metall pausiert der Timer ohne Negativkonto; per Button **`Auto-Respawn: AN / AUS`** lässt sich der Neubau jederzeit stoppen.
+
+| Quellen-Stufe | Lage & Symmetrie | Sperrzone | Metall / Ladung (`$L$`) | Abbauzeit (`$t_{\text{Abbau}}$`) | Einkommen ab Hauptbasis | Einkommen ab Radar-Außenposten | Amortisation Außenposten (`$650$` Metall) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Stufe 1: Startquelle** *(je 1 pro Spieler)* | Punktsymmetrisch **`$28\text{–}32$` Felder** vom HQ (`$8\text{–}12$` Felder außerhalb `$41 \times 41$`, garantiert im `$40$`-Radius) | Keine | **`$180$` Metall** | `$4\text{ s}$` | **`$13,8\text{ Metall/s}$`** *(`$d = 10$`)* | — *(nicht nötig)* | — |
+| **Stufe 2: Mittelquelle** *(je 1 pro Spieler)* | Punktsymmetrisch zwischen Startquelle & Kartenmitte | Keine | **`$260$` Metall** | `$6\text{ s}$` | **`$8,4\text{ Metall/s}$`** *(`$d = 30$`)* | **`$22,0\text{ Metall/s}$`** *(`$d = 6$`)* | **`$29,5\text{ s}$`** *(inkl. Reaktor `$37,7\text{ s}$`)* |
+| **Stufe 3: Zentrumsquelle** *(1× umkämpft)* | Exakte Kartenmitte `x ∈ [99, 100]`, `y ∈ [74, 75]` | **`$20 \times 20$` Felder** *(`$9$` Rand)* | **`$600$` Metall** | `$10\text{ s}$` | *außerhalb `$35$`-Suchradius* | **`$31,6\text{ Metall/s}$`** *(`$d = 10$`)* | **`$20,6\text{ s}$`** *(inkl. Reaktor `$26,3\text{ s}$`)* |
+
+*(Rechenweg Stufe 3 bei `$d = 10$`: `$\text{Zyklus} = \frac{2 \cdot 10}{2,5} + 10 + 1 = 19,0\text{ s}$` $\rightarrow$ `$\frac{600}{19,0} = \mathbf{31,6\text{ Metall/s}}$` – exakt **`$2,29\times$`** Startquelle und **`$+44\ \%$`** über der Mittelquelle.)*
+
+### 4.3 Mond-Ökonomie & $^3\text{He}$-Logistik *(Mond-Ausbaustufe)*
+* **Klare Planeten-Trennung:** Auf dem **Mond** gibt es **keine** Metall-Raffinerien und **keine** Radar-Außenposten; die Mond-Wirtschaft läuft ausschließlich über **Mond-HQs (`$41 \times 41$` Bauzone)** und direkt auf $^3\text{He}$-Adern gebaute **$^3\text{He}$-Extraktoren**.
+* **Mond-Landung:** Ein leerer **Orbital-Transporter (`$750$` Metall)** lädt am Erd-Raumhafen einen **Mond-HQ-Bausatz (`$1.000$` Metall)**, fliegt in `$15\text{ s}$` zum Mond und entfaltet dort in `$10\text{ s}$` das Mond-HQ (Transporter bleibt danach leer weiter nutzbar).
+* **Rücktransport & Fusionsboost (Erde):** Frachtkatapulte schießen alle `$30\text{ s}$` automatisch `$60\ ^3\text{He}$` zur Erde (oder manuell `$150\ ^3\text{He}$` per Orbital-Transporter). Ein aktiver **Fusionsreaktor** (`$-1,5\ ^3\text{He}/\text{s}$`) liefert auf der Erde **`$+120$` Energie**, **`$+25\ \%$`** Reaktor-Output, **`$+30\ \%$`** Turm-Feuerrate und **`$+25\ \%$`** Turm-Schadensreduktion.
+
+---
+
+## 5. Maschinenlesbare Karten-, Zonen- & Ökonomie-Konfiguration (JSON)
+
+```json
+{
+  "map": {
+    "gridCols": 200,
+    "gridRows": 150,
+    "tileSizePx": 44,
+    "hqEdgeMargin": 30,
+    "pointSymmetry180": true,
+    "minGroundCorridors": 3,
+    "mountainFreeBorderAroundCenterNoBuild": 12,
+    "defaultEarthContinent": "europa",
+    "fogOfWar": {
+      "mode": "two_stage",
+      "terrainAlwaysVisibleDimmed": true,
+      "enemyVisibleOnlyInSight": true
+    },
+    "zones": {
+      "shape": "grid_square_aabb",
+      "allowZoneOverlap": false,
+      "allowEdgeAdjacency": true,
+      "radarInsideHqCreatesOutpostZone": false,
+      "hqBuildZone": { "buildingId": "hq", "marginTiles": 19, "squareSize": 41 },
+      "radarOutpostZone": {
+        "buildingId": "radar",
+        "planets": ["earth"],
+        "marginTiles": 5,
+        "squareSize": 12,
+        "allowedBuildings": ["metal_refinery"],
+        "requiresFriendlyUnitRadiusOutsideHq": 12
+      },
+      "centerNoBuildZone": {
+        "planets": ["earth"],
+        "depositTiles": [[99, 74], [100, 74], [99, 75], [100, 75]],
+        "marginTiles": 9,
+        "squareSize": 20,
+        "bounds": { "minX": 90, "maxX": 109, "minY": 65, "maxY": 84 },
+        "blocksAllBuildings": true
+      }
+    },
+    "spawns": {
+      "1v1": {
+        "teamLeft": [{ "slot": 1, "corner": "bottom_left", "hqCenter": [30, 119] }],
+        "teamRight": [{ "slot": 2, "corner": "top_right", "hqCenter": [169, 30] }]
+      },
+      "2v2_future": {
+        "teamLeft": [
+          { "slot": 1, "corner": "bottom_left", "hqCenter": [30, 119] },
+          { "slot": 2, "corner": "top_left", "hqCenter": [30, 30] }
+        ],
+        "teamRight": [
+          { "slot": 3, "corner": "top_right", "hqCenter": [169, 30] },
+          { "slot": 4, "corner": "bottom_right", "hqCenter": [169, 119] }
+        ]
+      }
+    }
+  },
+  "economy": {
+    "metalScope": "global",
+    "energyScope": "per_planet",
+    "startMetal": 1000,
+    "startHe3": 0,
+    "lowPowerPenaltyMult": 0.5,
+    "oreDepositsEarth": {
+      "footprint": [2, 2],
+      "infinite": true,
+      "maxActiveHarvestersPerDeposit": 1,
+      "queueIfOccupied": true,
+      "tiers": {
+        "tier1_start": { "countPerPlayer": 1, "distanceFromHqRange": [28, 32], "guaranteedWithinRadiusFromHq": 40, "outsideHqBuildZone": true, "payloadMetal": 180, "harvestTimeSec": 4 },
+        "tier2_mid": { "countPerPlayer": 1, "payloadMetal": 260, "harvestTimeSec": 6 },
+        "tier3_center": { "countGlobal": 1, "tiles": [[99, 74], [100, 74], [99, 75], [100, 75]], "payloadMetal": 600, "harvestTimeSec": 10 }
+      }
+    },
+    "he3Boost": {
+      "consumePerSec": 1.5,
+      "reactorEnergyMult": 1.25,
+      "turretFireRateMult": 1.30,
+      "turretDamageReduction": 0.25
+    }
+  }
+}
+```

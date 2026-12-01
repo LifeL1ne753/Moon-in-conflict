@@ -1,0 +1,101 @@
+# Moon in Conflict – 07: Technik-Architektur, Multiplayer & KI-Roadmap (V0_1)
+
+> **Dokumenten-Status:** Vollständig abgeglichene Fassung `V0_1` (inklusive AABB-Zonen-Validator, autonomer Erzsammler-Logik, 2-Stufen-Fog-of-War, getrennten Planeten-Stromnetzen, `1v1`- & `1vComputer`-Architektur sowie modularer Trennung von Erd-V1 und Mond-Ausbaustufe)
+
+---
+
+## 1. Festgelegter Tech-Stack (Browsergame / Web-App)
+
+Da das Spiel auf **Android, iOS und PC** ohne App-Store-Hürden laufen und von einem KI-Coding-Agenten (**Gemini 4 Neon**) ohne eigene Programmierkenntnisse erstellt werden soll, ist ein reiner **TypeScript/HTML5-Web-Stack** die praktikabelste Wahl:
+
+| Schicht | Technologie | Begründung |
+| :--- | :--- | :--- |
+| **2D-Schlachtfeld & UI** | **HTML5 Canvas** (+ Tailwind CSS / HTML-HUD) | Maximale Performance für `$90^\circ$`-Top-Down-Vektor-/Canvas-Grafiken; direkter Code-Zugriff für KI-Agenten; bereits durch die Exposés erprobt. |
+| **3D-Orbit-Ansicht** *(Mond-Ausbaustufe)* | **Three.js** | Leichtgewichtig für drehbare 3D-Globen (Erde & Mond) mit taktischen Markern; erst erforderlich, sobald der Mond-Schauplatz aktiviert wird. |
+| **Programmiersprache** | **TypeScript** | Typensicherheit reduziert KI-Folgefehler bei komplexen Spielzuständen (Einheiten, Gebäude, Zonen, Pakete). |
+| **Multiplayer-Backend** | **WebSockets** mit autoritativem Server (**Colyseus** oder **PartyKit**) | Verhindert Desyncs zwischen Smartphone & PC und umgeht Mobilfunk-NAT-Probleme von WebRTC/Peer-to-Peer. |
+| **Entwicklungsumgebung (IDE)** | **Google Antigravity** *(Empfehlung)* oder **Cursor** | Native Unterstützung für **Gemini 4 Neon** (in Antigravity ideal im *Orchestrator-Modus* mit integriertem Browser-Test). |
+
+---
+
+## 2. Simulations-Engine, Multiplayer-Architektur & `1vComputer`-Bot
+
+### 2.1 Autoritativer Server & Gemeinsame Simulations-Engine
+* Die gesamte Spiellogik (`shared/simulation/`) wird sauber vom Netzwerk getrennt geschrieben. Dadurch nutzt der **lokale `1vComputer`-Modus** exakt dieselbe Simulations-Engine im Browser wie der **autoritative WebSocket-Server im `1v1`-Online-Modus**.
+* **Datenmodell-Grundregeln:**
+  * Globales `metal` pro Spieler; separates `energyNet` pro Planet (`earth`, `moon`).
+  * **AABB-Zonen-Validator:** Prüft bei jedem `placeBuilding`-Befehl in `O(n)` gegen alle aktiven HQ- (`$41 \times 41$`), Radar-Außenposten- (`$12 \times 12$`) und Sperrzonen (`$20 \times 20$`), dass keine Überschneidung vorliegt (`allowEdgeAdjacency: true`) und außerhalb der HQ-Zone eine eigene Einheit im `$12$`-Felder-Radius steht.
+  * **Autonome Erzsammler-State-Machine:** Jede `metal_refinery` steuert ihren Sammler über klare Zustände (`SEEK_ORE -> MOVE_TO_ORE -> WAIT_FOR_SLOT -> HARVEST -> RETURN_TO_REFINERY -> UNLOAD` sowie `RESPAWNING` unter Beachtung von `autoRespawnEnabled` und `metal >= 100`).
+  * **Server-seitiger 2-Stufen-Fog-of-War:** Der Server (bzw. lokale Simulator) berechnet pro Spieler eine Sichtbarkeits-Maske aus allen eigenen Gebäuden, Kampfeinheiten **und Erzsammlern** und überträgt im Online-Multiplayer nur aufgeklärte gegnerische Objekte an den jeweiligen Client (gleichzeitig Schutz gegen Map-Hacks).
+  * **Befehlssatz:** `selectAndMove`, `attackTarget`, `placeBuilding`, `sellBuilding`, `trainUnit`, `toggleHarvesterRespawn` *(sowie ab Mond-Ausbaustufe `launchOrbital`, `deployMoonHq`)*.
+
+### 2.2 Lobby & Raum-Beitritt (V1: `1v1` & `1vComputer`)
+* **Kein Account-Zwang:** Der Host erstellt einen `1v1`-Raum und erhält einen **4- bis 6-stelligen Raum-Code** (oder direkten Einladungslink) – oder startet direkt lokal ein **`1vComputer`**-Testmatch.
+* **Lobby-Synchronisation:** Host wählt Kontinent (*Europa*); beide Teilnehmer wählen exklusiv je 1 der 4 Farb-Presets.
+* **Vorbereitung auf `2v2` (`V2+`):** Datenstrukturen für `teamId` (`teamLeft` / `teamRight`) und die 4 Eck-Spawns aus Dokument `06` werden von Anfang an angelegt, in der V1-Lobby aber auf `1v1` begrenzt.
+
+### 2.3 Architektur des einfachen `1vComputer`-Bots (V1-Testmodus)
+* **Zustandsmaschine (Finite State Machine)** mit Entscheidungstaktung alle **`$1,0\text{–}2,0\text{ s}$`** (minimaler CPU-Aufwand):
+* **Feste Build-Order in der `$41 \times 41$` Bauzone (Rechts oben):**
+  1. Metall-Raffinerie am Südwest-Rand der HQ-Bauzone Richtung Startquelle bauen.
+  2. Bei Energie `< 20` automatisch ein Kraftwerk bauen.
+  3. Kaserne $\rightarrow$ 1–2 Verteidigungstürme Richtung Mitte $\rightarrow$ Fahrzeugfabrik $\rightarrow$ Flugfeld & Radar.
+  4. Optional ab Spielminute `4`: Trupp zur Stufe-2-Mittelquelle senden und dort einen Radar-Außenposten + Raffinerie errichten.
+* **Einfaches Angriffsverhalten:** Produziert gemischte Wellen (Sturminfanterie, Raketentrupp, Buggy, Kampfpanzer, Gunship) und schickt sie ab fester Gruppengröße (`5` Einheiten) über A*-Wegfindung in Richtung Kartenmitte bzw. Spieler-HQ. Bei Angriff auf eigene Basis/Außenposten kehren freie Truppen zur Verteidigung zurück.
+
+### 2.4 Technische Umsetzung der Disconnect-Regel
+* Verliert ein WebSocket-Client im `1v1` die Verbindung, setzt der Server den Raumstatus für maximal **`$120\text{ s}$`** auf `PAUSED_RECONNECT` (mit sichtbarem Countdown).
+* **Reconnect innerhalb von `$120\text{ s}$`:** Client erhält kompletten Zustands-Snapshot und spielt nahtlos weiter.
+* **Nach `$120\text{ s}$` im `1v1` (V1):** Server beendet das Match sofort mit Sieg für den verbundenen Gegner.
+* **Vorgemerkt für `2v2` (`V2+`):** Temporäre Übergabe der `ownerId`-Steuerungsrechte (`delegatedControllerId`) an den Teamkollegen bis zum Reconnect.
+
+---
+
+## 3. Performance- & Mobile-Pflichtanforderungen (`$200 \times 150$` Karte)
+
+1. **Hochleistungs-A* mit Min-Heap & TypedArrays:** Binärer Min-Heap + flache `Int32Array` / `Float32Array`-Puffer (keine JS-Objekte pro Feld), um Garbage-Collection-Ruckler auf Smartphones bei `$30.000$` Feldern zu verhindern.
+2. **Gruppen-Pathfinding & Frame-Budget:** Bei gleichzeitigen Gruppenbefehlen (Doppeltipp) werden Pfadberechnungen auf maximal **`2–3` Einheiten pro Frame** verteilt (`60 FPS` bleiben stabil).
+3. **Effizienter 2-Stufen-Fog-of-War:** Speicherung als kompaktes **`Uint8Array(30000)`** (`0` = abgedunkelt, `1` = aktiv sichtbar), das nur alle **`$150\text{–}200\text{ ms}$`** aktualisiert und per kleinem Offscreen-Canvas weich skaliert über das Viewport gelegt wird (minimaler GPU-/CPU-Aufwand auf Handys).
+4. **Viewport-Culling:** Das 2D-Canvas zeichnet ausschließlich Rasterfelder, Gebäude, Berge, Erzquellen und Einheiten innerhalb des aktuell sichtbaren Kamera-Ausschnitts.
+5. **On-Demand 3D-Rendering (sobald Mond/Orbit aktiv):** `Three.js` rendert nur bei geöffneter 3D-Orbit-Ansicht.
+6. **DPR-Begrenzung:** `window.devicePixelRatio` wird auf maximal `2` gedeckelt.
+
+---
+
+## 4. Empfohlene Projektstruktur & Hosting für Freunde
+
+### 4.1 Lokaler Projektordner für Gemini 4 Neon
+```text
+moon-in-conflict/
+├── docs/
+│   ├── 01_Spielkonzept_und_Rahmenbedingungen_V0_1.md
+│   ├── 02_Truppenauflistung_und_Werte_V0_1.md
+│   ├── 03_Gebaeudeauflistung_und_Details_V0_1.md
+│   ├── 04_Bedienung_und_Steuerung_V0_1.md
+│   ├── 05_Grafisches_Design_und_Darstellung_V0_1.md
+│   ├── 06_Karten_Terrain_und_Oekonomie_V0_1.md
+│   ├── 07_Technik_Multiplayer_und_Roadmap_V0_1.md
+│   └── reference_html/ (Grafisches Exposé & Kampfgebiete-/Steuerungs-Prototypen)
+├── shared/ (Gemeinsame Simulations-Engine, JSON-Konfig, A*-Pathfinding, Zonen-Validator, Fog-of-War & Bot)
+├── client/ (Frontend: HTML5 Canvas, Touch-UI, optional Three.js)
+└── server/ (Multiplayer-Backend: Colyseus oder PartyKit für 1v1)
+```
+
+### 4.2 Kostenfreies / günstiges Hosting für Spieltests
+* **Frontend (Browserspiel):** Über GitHub an **Vercel**, **Netlify** oder **Cloudflare Pages** anbinden (sofort per HTTPS-Link auf iOS, Android & PC spielbar).
+* **Multiplayer-Server:** **PartyKit** (Cloudflare-Infrastruktur) oder **Render** / **Fly.io** (für Colyseus/Node.js).
+
+---
+
+## 5. Modularer 4-Meilenstein-Bauplan (Earth-V1 zuerst, Mond als saubere Erweiterung)
+
+Durch die klare Trennung von Erde und Mond ist das Spiel bereits nach **Meilenstein 1, 2 & 3A** eine **vollständige, runde Version 1**, mit der du direkt online mit Freunden spielen kannst – der Mond-Schauplatz lässt sich ohne Umbau bestehender Systeme anschließend als **V1.5 / V2** ergänzen:
+
+1. **Meilenstein 1 – Spielbarer Kern & `1vComputer` (Erde):**
+   * Einlesen der JSON-Konfiguration (`02`, `03`, `06`), `$200 \times 150$` punktsymmetrische Erdkarte (*Europa*) mit Bergen, 3 Korridoren, 3-Stufen-Erzquellen (`$2 \times 2$`), `$41 \times 41$` HQ-Zone, `$12 \times 12$` Radar-Außenposten, `$20 \times 20$` Zentrums-Sperrzone (AABB-Nicht-Überschneidung), 2-Stufen-Fog-of-War, Minimap, kompletter Touch-/Maus-Steuerung (`04`), Gebäude-Abriss (`50 %`), autonomem Erzsammler (inkl. `Auto-Respawn`-Toggle), Kerngebäuden, ersten Kampfeinheiten sowie dem **einfachen `1vComputer`-Skript-Bot**.
+2. **Meilenstein 2 – Alle Erd-Inhalte & `1v1` Online-Multiplayer:**
+   * Vervollständigung aller **8 Erd-Kampfeinheiten** (inkl. Buggy-Infanterietransport, Dropship, VTOL-Schwebe, Zielpriorität) und **9 Erd-Gebäude**, Anbindung des autoritativen WebSocket-Servers (Colyseus/PartyKit), Raum-Code-Lobby (`1v1`), exklusive 4-Farben-Wahl, Server-Fog-of-War und 2-Minuten-Disconnect-Regel.
+3. **Meilenstein 3 – Mobile-Feinschliff & Online-Release von `V1` (Earth-Edition):**
+   * Praxistest auf echten Android- und iOS-Smartphones (Touch-Hitboxen, `$30.000$`-Feld-A*- & Fog-of-War-Performance, Tageslicht-Kontrast), Balancing-Feinschliff und Deployment auf Vercel/Cloudflare + PartyKit/Render für `1v1`-Matches mit Freunden.
+4. **Meilenstein 4 (`V1.5` / `V2` Erweiterung) – Mond-Schauplatz, $^3\text{He}$, 3D-Orbit & `2v2`:**
+   * Aktivierung der `$200 \times 150$` Mondkarte mit eigenem Stromnetz, Raumhafen, Orbital-Transporter, Mond-HQ-Bausatz, $^3\text{He}$-Extraktor/Katapult, Fusionsreaktor-Boost, Planeten-Umschalter mit Alert-System, On-Demand `Three.js` 3D-Orbit-Ansicht sowie Freischaltung des vorbereiteten **`2v2`-Team-Modus** (Team Links vs. Team Rechts).
