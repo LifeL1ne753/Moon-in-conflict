@@ -7,81 +7,123 @@ import {
   type BuildingTypeId,
   type UnitTypeId
 } from '../config';
-import { generateGameMap } from '../map/mapGenerator';
-import { AStarPathfinder } from '../pathfinding/astar';
 import type {
   BuildingEntity,
-  FloatingText,
-  GameMapData,
+  MatchResult,
+  MatchStats,
+  OrbitalTransitMission,
   OwnerId,
   PlacementPreviewState,
+  PlanetAlert,
+  PlanetId,
   PlayerEconomy,
-  TargetFeedback,
   TileCoord,
   UnitEntity,
   Vec2
 } from '../types/game';
 import { SkirmishBotAI } from './botAi';
 import { validateBuildingPlacement } from './buildingPlacement';
+import { placeBuilding, resetBuildingIdCounters } from './buildings';
+import { createPlayerEconomy, recalculateEconomyStats } from './economy';
+import { recomputeFogOfWar } from './fogOfWar';
 import {
-  cancelQueuedUnit,
-  createInitialHqBuildings,
-  enqueueUnitProduction,
-  placeBuilding,
-  startOrCancelSellBuilding,
-  updateBuildings
-} from './buildings';
+  createInitialMatchStats,
+  createPlanetWorld,
+  hasNoEarthHq,
+  type PlanetWorldState
+} from './matchState';
 import {
-  createPlayerEconomy,
-  recalculateEconomyStats,
-  updateEconomy
-} from './economy';
-import { spawnHarvesterForRefinery, updateHarvesters } from './harvester';
-import { issueMoveOrder, updateUnits } from './units';
+  cmdAttackEnemyBuilding,
+  cmdAttackEnemyUnit,
+  cmdBoardTransport,
+  cmdCancelQueue,
+  cmdDeployMoonHq,
+  cmdEnqueueUnit,
+  cmdIssueMove,
+  cmdLaunchOrbital,
+  cmdLoadHe3Orbital,
+  cmdLoadMoonHqKit,
+  cmdLoadNearby,
+  cmdSetRallyPoint,
+  cmdToggleHarvesterRespawn,
+  cmdToggleSellBuilding,
+  cmdUnloadTransport
+} from './sessionCommands';
+import { runSessionStep } from './sessionStep';
+import { resetUnitIdCounter } from './units';
 
 export type ToastNotifier = (message: string, variant?: 'info' | 'danger') => void;
 
+const FOG_UPDATE_INTERVAL_SEC = 0.18;
+
 /**
- * Kapselt den kompletten Spielzustand & alle Spielerbefehle für Meilenstein 2
- * (Basisbau, Wirtschaft, Sammler, Einheitenproduktion und lokaler 1vComputer-Bot).
+ * Zentrale Simulations-Session für Meilenstein 3:
+ * Verwaltet beide Planeten (Erde & Mond), Auswahl, Platzierung und Fog of War.
  */
 export class GameSession {
-  readonly map: GameMapData;
-  readonly pathfinder: AStarPathfinder;
-  readonly buildings: BuildingEntity[];
-  readonly units: UnitEntity[] = [];
+  readonly planets: Record<PlanetId, PlanetWorldState>;
   readonly economies: Record<OwnerId, PlayerEconomy>;
-  readonly feedbacks: TargetFeedback[] = [];
-  readonly floatingTexts: FloatingText[] = [];
-  private readonly botAi = new SkirmishBotAI();
-  private readonly notify: ToastNotifier;
+  readonly orbitalMissions: OrbitalTransitMission[] = [];
+  readonly planetAlerts: Record<PlanetId, PlanetAlert | null> = { earth: null, moon: null };
+  readonly stats: MatchStats;
+  readonly notify: ToastNotifier;
 
+  private readonly botAi = new SkirmishBotAI();
+
+  activePlanet: PlanetId = 'earth';
   selectedBuildingId: number | null = null;
   placementType: BuildingTypeId | null = null;
   placementTile: TileCoord | null = null;
+  unloadModeTransportId: number | null = null;
+  matchResult: MatchResult | null = null;
+
   private simTimeSec = 0;
+  private fogAccumulatorSec = FOG_UPDATE_INTERVAL_SEC;
 
   constructor(notify: ToastNotifier) {
     this.notify = notify;
-    this.map = generateGameMap();
-    this.pathfinder = new AStarPathfinder(this.map);
-    this.buildings = createInitialHqBuildings(this.map);
+    resetBuildingIdCounters();
+    resetUnitIdCounter();
+
+    this.planets = {
+      earth: createPlanetWorld('earth'),
+      moon: createPlanetWorld('moon')
+    };
     this.economies = {
       player: createPlayerEconomy('player'),
       opponent: createPlayerEconomy('opponent')
     };
-    recalculateEconomyStats(this.economies.player, this.buildings);
-    recalculateEconomyStats(this.economies.opponent, this.buildings);
+    this.stats = createInitialMatchStats();
+    this.syncEconomy('player');
+    this.syncEconomy('opponent');
+    this.refreshAllFog();
+  }
+
+  getActiveWorld(): PlanetWorldState {
+    return this.planets[this.activePlanet];
+  }
+
+  switchPlanet(planet: PlanetId): void {
+    if (this.activePlanet === planet) return;
+    this.cancelPlacement();
+    this.unloadModeTransportId = null;
+    this.selectedBuildingId = null;
+    this.clearUnitSelection(this.planets[this.activePlanet].units);
+    this.activePlanet = planet;
+    this.planetAlerts[planet] = null;
   }
 
   getSelectedUnits(): UnitEntity[] {
-    return this.units.filter((u) => u.selected);
+    return this.getActiveWorld().units.filter((u) => u.selected);
   }
 
   getSelectedBuilding(): BuildingEntity | null {
-    return this.selectedBuildingId !== null
-      ? this.buildings.find((b) => b.id === this.selectedBuildingId && b.owner === 'player') ?? null
-      : null;
+    if (this.selectedBuildingId === null) return null;
+    return (
+      this.getActiveWorld().buildings.find(
+        (b) => b.id === this.selectedBuildingId && b.owner === 'player'
+      ) ?? null
+    );
   }
 
   isProductionBuildingSelected(): boolean {
@@ -89,8 +131,8 @@ export class GameSession {
     return b !== null && b.status === 'completed' && getProducibleUnitsForBuilding(b.type).length > 0;
   }
 
-  clearUnitSelection(): void {
-    for (const u of this.units) u.selected = false;
+  clearUnitSelection(units = this.getActiveWorld().units): void {
+    for (const u of units) u.selected = false;
   }
 
   cancelPlacement(): void {
@@ -103,27 +145,28 @@ export class GameSession {
       this.cancelPlacement();
       return;
     }
+    this.unloadModeTransportId = null;
     this.clearUnitSelection();
     this.selectedBuildingId = null;
   }
 
   selectSingleUnit(target: UnitEntity): void {
     this.selectedBuildingId = null;
-    for (const u of this.units) u.selected = u.id === target.id;
+    this.unloadModeTransportId = null;
+    for (const u of this.getActiveWorld().units) u.selected = u.id === target.id;
   }
 
   selectBuilding(building: BuildingEntity): void {
     this.clearUnitSelection();
+    this.unloadModeTransportId = null;
     this.selectedBuildingId = building.id;
   }
 
-  selectAllVisibleOfType(
-    type: UnitTypeId,
-    isVisible: (wx: number, wy: number) => boolean
-  ): void {
+  selectAllVisibleOfType(type: UnitTypeId, isVisible: (wx: number, wy: number) => boolean): void {
     this.selectedBuildingId = null;
+    this.unloadModeTransportId = null;
     let count = 0;
-    for (const u of this.units) {
+    for (const u of this.getActiveWorld().units) {
       const def = getUnitDefinition(u.type);
       const match = u.owner === 'player' && def.controllable && u.type === type && isVisible(u.x, u.y);
       u.selected = match;
@@ -135,12 +178,13 @@ export class GameSession {
   }
 
   snapWorldToPlacementTile(worldPos: Vec2, type: BuildingTypeId): TileCoord {
+    const { map } = this.getActiveWorld();
     const [w, h] = getBuildingDefinition(type).size;
-    const rawX = Math.floor(worldPos.x / this.map.tileSize - (w - 1) * 0.5);
-    const rawY = Math.floor(worldPos.y / this.map.tileSize - (h - 1) * 0.5);
+    const rawX = Math.floor(worldPos.x / map.tileSize - (w - 1) * 0.5);
+    const rawY = Math.floor(worldPos.y / map.tileSize - (h - 1) * 0.5);
     return {
-      tx: Math.max(0, Math.min(this.map.cols - w, rawX)),
-      ty: Math.max(0, Math.min(this.map.rows - h, rawY))
+      tx: Math.max(0, Math.min(map.cols - w, rawX)),
+      ty: Math.max(0, Math.min(map.rows - h, rawY))
     };
   }
 
@@ -151,6 +195,7 @@ export class GameSession {
     }
     this.clearUnitSelection();
     this.selectedBuildingId = null;
+    this.unloadModeTransportId = null;
     this.placementType = type;
     this.placementTile = this.snapWorldToPlacementTile(cameraWorldCenter, type);
   }
@@ -162,14 +207,15 @@ export class GameSession {
 
   confirmPlacement(): void {
     if (!this.placementType || !this.placementTile) return;
+    const world = this.getActiveWorld();
     const type = this.placementType;
     const result = placeBuilding(
       'player',
       type,
       this.placementTile,
-      this.map,
-      this.buildings,
-      this.units,
+      world.map,
+      world.buildings,
+      world.units,
       this.economies.player
     );
     if (!result.building) {
@@ -183,160 +229,112 @@ export class GameSession {
 
   getPlacementPreview(): PlacementPreviewState | null {
     if (!this.placementType || !this.placementTile) return null;
+    const world = this.getActiveWorld();
     return {
+      planet: world.planet,
       buildingType: this.placementType,
       topLeft: this.placementTile,
       validation: validateBuildingPlacement(
         'player',
         this.placementType,
         this.placementTile,
-        this.map,
-        this.buildings,
-        this.units,
+        world.map,
+        world.buildings,
+        world.units,
         this.economies.player,
         true
       )
     };
   }
 
-  setRallyPoint(worldPos: Vec2, nowMs: number): void {
-    const selected = this.getSelectedBuilding();
-    if (!selected || selected.status !== 'completed') return;
-    const tile = this.pathfinder.worldToTile(worldPos.x, worldPos.y);
+  setRallyPoint(worldPos: Vec2, nowMs: number): void { cmdSetRallyPoint(this, worldPos, nowMs); }
+  issueMove(worldPos: Vec2, nowMs: number): void { cmdIssueMove(this, worldPos, nowMs); }
+  issueAttackEnemyUnit(enemy: UnitEntity, nowMs: number): void { cmdAttackEnemyUnit(this, enemy, nowMs); }
+  issueAttackEnemyBuilding(enemy: BuildingEntity, nowMs: number): void { cmdAttackEnemyBuilding(this, enemy, nowMs); }
+  issueBoardFriendlyTransport(t: UnitEntity, nowMs: number): boolean { return cmdBoardTransport(this, t, nowMs); }
+  loadNearbyForTransport(id: number): void { cmdLoadNearby(this, id); }
+  unloadTransport(id: number): void { cmdUnloadTransport(this, id); }
+  loadMoonHqKit(id: number): void { cmdLoadMoonHqKit(this, id); }
+  loadHe3IntoOrbital(id: number): void { cmdLoadHe3Orbital(this, id); }
+  launchOrbital(id: number): void { cmdLaunchOrbital(this, id); }
+  deployMoonHq(id: number): void { cmdDeployMoonHq(this, id); }
+  enqueueUnit(buildingId: number, unitType: UnitTypeId): void { cmdEnqueueUnit(this, buildingId, unitType); }
+  cancelQueue(buildingId: number, queueIndex: number): void { cmdCancelQueue(this, buildingId, queueIndex); }
+  toggleHarvesterRespawn(buildingId: number): void { cmdToggleHarvesterRespawn(this, buildingId); }
+  toggleSellBuilding(buildingId: number): void { cmdToggleSellBuilding(this, buildingId); }
 
-    if (selected.type !== 'airfield' && !this.pathfinder.isTilePassable(tile.tx, tile.ty)) {
-      this.feedbacks.push({ x: worldPos.x, y: worldPos.y, createdAt: nowMs, durationMs: 650, kind: 'blocked' });
-      this.notify('Sammelpunkt blockiert (Berg / Gebäude)', 'danger');
-      return;
-    }
-
-    selected.rallyPoint = { x: worldPos.x, y: worldPos.y };
-    this.feedbacks.push({ x: worldPos.x, y: worldPos.y, createdAt: nowMs, durationMs: 550, kind: 'valid' });
-    this.notify(`Sammelpunkt für ${BUILDING_DISPLAY_NAMES[selected.type]} gesetzt`, 'info');
-  }
-
-  issueMove(worldPos: Vec2, nowMs: number): void {
-    const selected = this.getSelectedUnits();
-    if (selected.length === 0) return;
-    const result = issueMoveOrder(selected, worldPos, this.map, this.pathfinder);
-
-    if (result.blockedGroundCount > 0 && result.movedCount === 0) {
-      this.feedbacks.push({ x: worldPos.x, y: worldPos.y, createdAt: nowMs, durationMs: 650, kind: 'blocked' });
-      this.notify('Blockiertes Feld (Berg / Gebäude) – Bodentruppen bleiben stehen', 'danger');
-      return;
-    }
-    if (result.movedCount > 0) {
-      this.feedbacks.push({ x: worldPos.x, y: worldPos.y, createdAt: nowMs, durationMs: 550, kind: 'valid' });
-    }
-    if (result.blockedGroundCount > 0) {
-      this.notify('Lufteinheiten fliegen zum Ziel – Bodentruppen können Feld nicht betreten', 'danger');
-    }
-  }
-
-  enqueueUnit(buildingId: number, unitType: UnitTypeId): void {
-    const b = this.buildings.find((item) => item.id === buildingId && item.owner === 'player');
-    if (!b) return;
-    const res = enqueueUnitProduction(b, unitType, this.economies.player);
-    if (!res.ok) this.notify(res.reason, 'danger');
-  }
-
-  cancelQueue(buildingId: number, queueIndex: number): void {
-    const b = this.buildings.find((item) => item.id === buildingId && item.owner === 'player');
-    if (b && cancelQueuedUnit(b, queueIndex, this.economies.player)) {
-      this.notify('Produktion abgebrochen (100 % Metall erstattet)', 'info');
-    }
-  }
-
-  toggleHarvesterRespawn(buildingId: number): void {
-    const b = this.buildings.find((item) => item.id === buildingId && item.owner === 'player');
-    if (!b || b.type !== 'metal_refinery') return;
-    b.autoRespawnEnabled = !b.autoRespawnEnabled;
-    this.notify(
-      b.autoRespawnEnabled
-        ? 'Sammler Auto-Respawn aktiviert (100 Metall)'
-        : 'Sammler Auto-Respawn pausiert',
-      'info'
-    );
-  }
-
-  toggleSellBuilding(buildingId: number): void {
-    const b = this.buildings.find((item) => item.id === buildingId && item.owner === 'player');
-    if (!b) return;
-    const state = startOrCancelSellBuilding(b);
-    if (state === 'started') {
-      this.notify('Abriss gestartet (3 s zum Abbrechen · +50 % Metall)', 'info');
-    } else if (state === 'cancelled') {
-      this.notify('Gebäude-Abriss abgebrochen', 'info');
-    }
+  isEnemyMoonHqRevealedToPlayer(): boolean {
+    return hasNoEarthHq('opponent', this.planets.earth.buildings);
   }
 
   step(dtSec: number, nowMs: number): void {
+    if (this.matchResult) return;
     this.simTimeSec += dtSec;
+    this.stats.durationSec = this.simTimeSec;
 
-    updateEconomy(this.economies.player, dtSec, this.simTimeSec);
-    updateEconomy(this.economies.opponent, dtSec, this.simTimeSec);
-
-    updateBuildings(dtSec, this.map, this.buildings, this.units, this.economies, this.pathfinder, {
-      onBuildingCompleted: (b) => {
-        if (b.type === 'metal_refinery') {
-          spawnHarvesterForRefinery(b, this.map, this.units);
-        }
-        if (b.owner === 'player') {
-          this.notify(`Fertiggestellt: ${BUILDING_DISPLAY_NAMES[b.type]}`, 'info');
-        }
+    this.matchResult = runSessionStep(
+      {
+        planets: this.planets,
+        economies: this.economies,
+        orbitalMissions: this.orbitalMissions,
+        planetAlerts: this.planetAlerts,
+        stats: this.stats,
+        botAi: this.botAi,
+        activePlanet: this.activePlanet,
+        selectedBuildingId: this.selectedBuildingId,
+        unloadModeTransportId: this.unloadModeTransportId,
+        clearSelectedBuilding: () => {
+          this.selectedBuildingId = null;
+        },
+        clearUnloadMode: () => {
+          this.unloadModeTransportId = null;
+        },
+        syncEconomy: (owner) => this.syncEconomy(owner),
+        notify: this.notify
       },
-      onBuildingSold: (b, refund) => {
-        if (this.selectedBuildingId === b.id) this.selectedBuildingId = null;
-        if (b.owner === 'player') {
-          this.notify(`${BUILDING_DISPLAY_NAMES[b.type]} abgerissen (+${refund} Metall)`, 'info');
-        }
-      }
-    });
-
-    updateHarvesters(
       dtSec,
       this.simTimeSec,
-      this.map,
-      this.buildings,
-      this.units,
-      this.economies,
-      this.pathfinder,
-      (refinery, amount, owner) => {
-        const rx = (refinery.footprint.minX + refinery.footprint.maxX + 1) * 0.5 * this.map.tileSize;
-        const ry = refinery.footprint.minY * this.map.tileSize - 6;
-        this.floatingTexts.push({
-          x: rx,
-          y: ry,
-          text: `+${amount} M`,
-          color: owner === 'player' ? '#FDE68A' : '#FCA5A5',
-          createdAt: nowMs,
-          durationMs: 1400
-        });
-      }
+      nowMs
     );
 
-    this.botAi.update(
-      dtSec,
-      this.simTimeSec,
-      this.map,
-      this.buildings,
-      this.units,
-      this.economies.opponent,
-      this.pathfinder
-    );
-
-    this.pathfinder.processFrameBudget();
-    updateUnits(this.units, dtSec, this.map.tileSize);
-
-    for (let i = this.feedbacks.length - 1; i >= 0; i--) {
-      if (nowMs - this.feedbacks[i].createdAt > this.feedbacks[i].durationMs) {
-        this.feedbacks.splice(i, 1);
-      }
+    this.fogAccumulatorSec += dtSec;
+    if (this.fogAccumulatorSec >= FOG_UPDATE_INTERVAL_SEC) {
+      this.fogAccumulatorSec = 0;
+      this.refreshAllFog();
     }
-    for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
-      if (nowMs - this.floatingTexts[i].createdAt > this.floatingTexts[i].durationMs) {
-        this.floatingTexts.splice(i, 1);
-      }
+  }
+
+  private syncEconomy(owner: OwnerId): void {
+    recalculateEconomyStats(
+      this.economies[owner],
+      this.planets.earth.buildings,
+      this.planets.moon.buildings
+    );
+  }
+
+  private refreshAllFog(): void {
+    const revealEnemyMoonToPlayer = hasNoEarthHq('opponent', this.planets.earth.buildings);
+    const revealPlayerMoonToEnemy = hasNoEarthHq('player', this.planets.earth.buildings);
+
+    for (const world of [this.planets.earth, this.planets.moon]) {
+      recomputeFogOfWar(
+        world.fog.player,
+        'player',
+        world.map,
+        world.buildings,
+        world.units,
+        this.economies.player.planets[world.planet].isLowPower,
+        revealEnemyMoonToPlayer
+      );
+      recomputeFogOfWar(
+        world.fog.opponent,
+        'opponent',
+        world.map,
+        world.buildings,
+        world.units,
+        this.economies.opponent.planets[world.planet].isLowPower,
+        revealPlayerMoonToEnemy
+      );
     }
   }
 }

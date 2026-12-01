@@ -17,6 +17,7 @@ import type {
   BuildingEntity,
   GameMapData,
   GridAABB,
+  He3Vein,
   OreDeposit,
   OwnerId,
   PlacementValidationResult,
@@ -31,8 +32,7 @@ export interface TechCheckResult {
 }
 
 /**
- * Prüft die Tech-Tree-Voraussetzungen aus src/config/buildings.json
- * (z. B. Radar-Station + Flugfeld als Voraussetzung für den Raumhafen).
+ * Prüft die Tech-Tree-Voraussetzungen aus src/config/buildings.json auf dem jeweiligen Planeten.
  */
 export function checkTechRequirements(
   owner: OwnerId,
@@ -62,6 +62,7 @@ export function findNearestOreInRefineryRadius(
   footprint: GridAABB,
   map: GameMapData
 ): { deposit: OreDeposit; distanceTiles: number; occupied: boolean } | null {
+  if (map.planet !== 'earth') return null;
   const searchRadius = getUnitDefinition('ore_harvester').autoSearchRadiusTiles ?? 35;
   const cx = (footprint.minX + footprint.maxX + 1) * 0.5;
   const cy = (footprint.minY + footprint.maxY + 1) * 0.5;
@@ -82,15 +83,27 @@ export function findNearestOreInRefineryRadius(
   return best;
 }
 
+function findCoveredHe3Vein(footprint: GridAABB, map: GameMapData): He3Vein | null {
+  for (const vein of map.he3Veins) {
+    const veinAABB: GridAABB = {
+      minX: vein.topLeft.tx,
+      maxX: vein.topLeft.tx + 1,
+      minY: vein.topLeft.ty,
+      maxY: vein.topLeft.ty + 1
+    };
+    if (isFootprintInsideAABB(veinAABB, footprint)) {
+      return vein;
+    }
+  }
+  return null;
+}
+
 /**
- * Verbindlicher AABB-Bauzonen- & Platzierungs-Validator gemäß docs/03 und docs/06:
- * - Kein 2. Erd-HQ
- * - Tech-Tree-Voraussetzungen
- * - Keine Überlappung mit Bergen, Erzadern, bestehenden Gebäuden oder Zentrums-Sperrzone
- * - 41×41 HQ-Bauzone (alle freigeschalteten Gebäude)
- * - 12×12 Radar-Außenposten außerhalb HQ (eigene Einheit <= 12 Felder, strikte AABB-Nicht-Überschneidung,
- *   Kante an Kante erlaubt, nur Metall-Raffinerien baubar)
- * - Radar innerhalb eigener HQ-Zone erzeugt KEINE Außenposten-Zone
+ * Verbindlicher AABB-Bauzonen- & Platzierungs-Validator für Erde & Mond gemäß docs/03 & docs/06:
+ * - Kein 2. Erd-HQ; Mond-HQs werden über Orbital-Transporter entfaltet
+ * - 41×41 HQ-Bauzone (Erde & Mond)
+ * - 12×12 Radar-Außenposten exklusiv auf der Erde (nur Metall-Raffinerien, Einheit <= 12 F, keine Überlappung)
+ * - ³He-Extraktor exklusiv auf dem Mond direkt über einer 2×2 ³He-Ader innerhalb eigener HQ-Zone
  */
 export function validateBuildingPlacement(
   owner: OwnerId,
@@ -125,8 +138,10 @@ export function validateBuildingPlacement(
     nearestOreInRadius
   });
 
-  if (buildingType === 'hq' || def.buildableOnEarth === false || !def.planets.includes('earth')) {
-    return fail('Auf der Erde nicht baubar');
+  if (buildingType === 'hq' || !def.planets.includes(map.planet)) {
+    return fail(
+      map.planet === 'earth' ? 'Auf der Erde nicht baubar' : 'Auf dem Mond nicht baubar'
+    );
   }
 
   const tech = checkTechRequirements(owner, buildingType, buildings);
@@ -139,13 +154,15 @@ export function validateBuildingPlacement(
     return fail('Außerhalb der Kartenbegrenzung');
   }
 
-  // Zentrums-Sperrzone prüfen (absolutes Bauverbot)
-  const centerZone = map.zones.find((z) => z.kind === 'center_no_build');
+  // Zentrums-Sperrzone (nur Erde)
+  const centerZone = map.zones.find(
+    (z) => z.kind === 'center_no_build' && z.planets.includes(map.planet)
+  );
   if (centerZone && doZonesOverlap(footprint, centerZone.bounds)) {
     return fail('Zentrums-Sperrzone (20×20): absolutes Bauverbot');
   }
 
-  // Grundfläche: Berge, bestehende Gebäude (inkl. im Bau) und Erzadern prüfen
+  // Berge & blockierte Felder
   for (let ty = footprint.minY; ty <= footprint.maxY; ty++) {
     for (let tx = footprint.minX; tx <= footprint.maxX; tx++) {
       const idx = ty * map.cols + tx;
@@ -164,29 +181,56 @@ export function validateBuildingPlacement(
     }
   }
 
-  for (const dep of map.oreDeposits) {
-    const depAABB: GridAABB = {
-      minX: dep.topLeft.tx,
-      maxX: dep.topLeft.tx + 1,
-      minY: dep.topLeft.ty,
-      maxY: dep.topLeft.ty + 1
-    };
-    if (doZonesOverlap(footprint, depAABB)) {
-      return fail('Erzader ist unbebaubar (Raffinerie daneben bauen)');
+  // Erzadern (Erde) sind niemals bebaubar
+  if (map.planet === 'earth') {
+    for (const dep of map.oreDeposits) {
+      const depAABB: GridAABB = {
+        minX: dep.topLeft.tx,
+        maxX: dep.topLeft.tx + 1,
+        minY: dep.topLeft.ty,
+        maxY: dep.topLeft.ty + 1
+      };
+      if (doZonesOverlap(footprint, depAABB)) {
+        return fail('Erzader ist unbebaubar (Raffinerie daneben bauen)');
+      }
+    }
+  } else {
+    // Auf dem Mond: ³He-Extraktor MUSS eine 2×2 ³He-Ader abdecken; andere Gebäude dürfen Adern nicht blockieren
+    if (buildingType === 'he3_extractor') {
+      const vein = findCoveredHe3Vein(footprint, map);
+      if (!vein) {
+        return fail('Muss direkt auf einer 2×2 ³He-Ader platziert werden');
+      }
+    } else {
+      for (const vein of map.he3Veins) {
+        const veinAABB: GridAABB = {
+          minX: vein.topLeft.tx,
+          maxX: vein.topLeft.tx + 1,
+          minY: vein.topLeft.ty,
+          maxY: vein.topLeft.ty + 1
+        };
+        if (doZonesOverlap(footprint, veinAABB)) {
+          return fail('³He-Ader ist für ³He-Extraktoren reserviert');
+        }
+      }
     }
   }
 
-  // Zonen-Regeln prüfen
-  const ownHqZone = map.zones.find((z) => z.kind === 'hq_build' && z.owner === owner);
-  if (!ownHqZone) {
-    return fail('Kein eigenes HQ vorhanden');
+  // Eigene HQ-Bauzonen auf diesem Planeten prüfen
+  const ownHqZones = map.zones.filter((z) => z.kind === 'hq_build' && z.owner === owner);
+  if (ownHqZones.length === 0) {
+    return fail(
+      map.planet === 'moon'
+        ? 'Kein Mond-HQ vorhanden (per Orbital-Transporter landen)'
+        : 'Kein eigenes HQ vorhanden'
+    );
   }
 
-  const isInsideOwnHqZone = isFootprintInsideAABB(footprint, ownHqZone.bounds);
+  const isInsideOwnHqZone = ownHqZones.some((z) => isFootprintInsideAABB(footprint, z.bounds));
 
-  if (buildingType === 'radar') {
+  // Radar-Außenposten-Sonderregel (nur auf der Erde)
+  if (buildingType === 'radar' && map.planet === 'earth') {
     if (isInsideOwnHqZone) {
-      // Radar innerhalb HQ-Zone -> keine zusätzliche Außenposten-Zone
       const cost = def.cost ?? 0;
       if (checkCost && economy.metal < cost) {
         return fail(`Nicht genug Metall (${cost} benötigt)`, {
@@ -205,9 +249,7 @@ export function validateBuildingPlacement(
       };
     }
 
-    // Radar außerhalb HQ-Zone -> erzeugt 12×12 Außenposten-Bauzone
     const outpostZoneBounds = computeRadarOutpostBounds(topLeft);
-
     if (!isAABBInMapBounds(outpostZoneBounds, map.cols, map.rows)) {
       return fail('12×12 Außenposten-Zone ragt über den Kartenrand', {
         createsOutpostZone: true,
@@ -215,7 +257,6 @@ export function validateBuildingPlacement(
       });
     }
 
-    // Strikte Nicht-Überschneidung gegen ALLE Bau- und Sperrzonen (Kante an Kante erlaubt)
     for (const zone of map.zones) {
       if (!zone.planets.includes('earth')) continue;
       if (doZonesOverlap(outpostZoneBounds, zone.bounds)) {
@@ -226,7 +267,6 @@ export function validateBuildingPlacement(
       }
     }
 
-    // Truppen-Bindung: eigene Einheit innerhalb <= 12 Felder
     const reqRadius =
       def.outsideHqRequiresFriendlyUnitRadius ??
       MAP_ECONOMY_CONFIG.map.zones.radarOutpostZone.requiresFriendlyUnitRadiusOutsideHq;
@@ -263,9 +303,10 @@ export function validateBuildingPlacement(
     };
   }
 
-  // Alle anderen Gebäude: Entweder in eigener HQ-Zone oder (nur Raffinerie) in eigenem fertigem Radar-Außenposten
+  // Alle anderen Gebäude (und Radar auf dem Mond): innerhalb eigener HQ-Zone oder (Erde-Raffinerie) Außenposten
   if (!isInsideOwnHqZone) {
     const allowedInOutpost =
+      map.planet === 'earth' &&
       def.allowedInOutpostZone === true &&
       MAP_ECONOMY_CONFIG.map.zones.radarOutpostZone.allowedBuildings.includes(buildingType);
 
@@ -293,9 +334,12 @@ export function validateBuildingPlacement(
 
   return {
     valid: true,
-    reason: isInsideOwnHqZone
-      ? 'Bereit zum Bauen (HQ-Bauzone)'
-      : 'Bereit zum Bauen (Radar-Außenposten)',
+    reason:
+      buildingType === 'he3_extractor'
+        ? 'Bereit zum Bauen (³He-Ader abgedeckt · +2,0 ³He/s)'
+        : isInsideOwnHqZone
+          ? 'Bereit zum Bauen (HQ-Bauzone)'
+          : 'Bereit zum Bauen (Radar-Außenposten)',
     footprint,
     isInsideOwnHqZone,
     createsOutpostZone: false,
@@ -305,7 +349,7 @@ export function validateBuildingPlacement(
 }
 
 /**
- * Sucht ausgehend von einer Wunsch-Tile-Position die nächstgelegene gültige Baufläche (für Bot / Auto-Snap).
+ * Sucht ausgehend von einer Wunsch-Tile-Position die nächstgelegene gültige Baufläche.
  */
 export function findNearestValidPlacement(
   owner: OwnerId,
@@ -346,9 +390,6 @@ export function findNearestValidPlacement(
   return bestTile;
 }
 
-/**
- * Hilfsfunktion: Prüft, ob ein Weltpunkt auf einem Gebäude liegt.
- */
 export function findBuildingAtTile(
   tx: number,
   ty: number,

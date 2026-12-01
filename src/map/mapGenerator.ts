@@ -271,6 +271,7 @@ export function generateGameMap(): GameMapData {
   }
 
   return {
+    planet: 'earth',
     cols,
     rows,
     tileSize,

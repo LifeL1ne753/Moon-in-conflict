@@ -1,7 +1,7 @@
 import unitsRaw from './units.json';
 import buildingsRaw from './buildings.json';
 import mapEconomyRaw from './map_economy.json';
-import type { PlanetId } from '../types/game';
+import type { ArmorClass, PlanetId, WeaponTypeId } from '../types/game';
 
 export type UnitTypeId = keyof typeof unitsRaw.units;
 export type BuildingTypeId = keyof typeof buildingsRaw.buildings;
@@ -11,12 +11,12 @@ export interface UnitDefinition {
   autonomous?: boolean;
   domain: 'ground' | 'air';
   producer: string;
-  armor: string;
+  armor: ArmorClass;
   cost?: number;
   buildTime?: number;
   hp: number;
   dps: number;
-  weapon: string | null;
+  weapon: WeaponTypeId | null;
   range: number;
   sight: number;
   speed: number;
@@ -24,6 +24,12 @@ export interface UnitDefinition {
   transportCapacityInfantry?: number;
   transportCapacitySlots?: number;
   vtolHover?: boolean;
+  orbitTransitSec?: number;
+  cargoUnits?: number;
+  cargoHe3?: number;
+  moonHqKitCost?: number;
+  moonHqDeploySec?: number;
+  consumeOnMoonHqDeploy?: boolean;
   initialFreeWithRefinery?: boolean;
   respawnCost?: number;
   respawnTimeSec?: number;
@@ -35,6 +41,8 @@ export interface BuildingDefinition {
   size: [number, number];
   planets: PlanetId[];
   buildableOnEarth?: boolean;
+  moonKitCost?: number;
+  moonDeploySec?: number;
   cost?: number;
   buildTime?: number;
   hp: number;
@@ -57,8 +65,16 @@ export interface BuildingDefinition {
   spawnsHarvester?: UnitTypeId;
   harvesterAutoRespawnDefault?: boolean;
   dps?: number;
-  weapon?: string;
+  weapon?: WeaponTypeId;
   range?: number;
+  he3PerSec?: number;
+  catapultIntervalSec?: number;
+  catapultPayload?: number;
+  requiresDeposit?: 'he3';
+  he3ConsumePerSec?: number;
+  boostEnergyMult?: number;
+  boostTurretFireRateMult?: number;
+  boostTurretDamageReduction?: number;
   moonExpansionFeature?: boolean;
 }
 
@@ -149,7 +165,28 @@ export const EARTH_BUILDABLE_BUILDINGS: BuildingTypeId[] = [
   'fusion_reactor'
 ];
 
-export const PRODUCTION_BUILDINGS: BuildingTypeId[] = ['barracks', 'factory', 'airfield'];
+/** Reihenfolge aller auf dem Mond baubaren Gebäude aus src/config/buildings.json */
+export const MOON_BUILDABLE_BUILDINGS: BuildingTypeId[] = [
+  'reactor',
+  'he3_extractor',
+  'barracks',
+  'turret_ground',
+  'turret_aa',
+  'radar',
+  'factory',
+  'airfield'
+];
+
+export const PRODUCTION_BUILDINGS: BuildingTypeId[] = [
+  'barracks',
+  'factory',
+  'airfield',
+  'spaceport'
+];
+
+export function getBuildableBuildingsForPlanet(planet: PlanetId): BuildingTypeId[] {
+  return planet === 'earth' ? EARTH_BUILDABLE_BUILDINGS : MOON_BUILDABLE_BUILDINGS;
+}
 
 export function getUnitDefinition(type: UnitTypeId): UnitDefinition {
   return UNITS_CONFIG.units[type] as UnitDefinition;
@@ -159,8 +196,13 @@ export function getBuildingDefinition(type: BuildingTypeId): BuildingDefinition 
   return BUILDINGS_CONFIG.buildings[type] as BuildingDefinition;
 }
 
+export function getDamageMultiplier(weapon: WeaponTypeId, armor: ArmorClass): number {
+  const table = UNITS_CONFIG.damageMultipliers[weapon] as Record<ArmorClass, number> | undefined;
+  return table?.[armor] ?? 0;
+}
+
 /**
- * Gibt alle regulären Erd-Einheiten zurück, die ein Produktionsgebäude herstellen kann.
+ * Gibt alle Einheiten zurück, die ein Produktionsgebäude herstellen kann.
  */
 export function getProducibleUnitsForBuilding(buildingType: BuildingTypeId): UnitTypeId[] {
   if (!PRODUCTION_BUILDINGS.includes(buildingType)) {

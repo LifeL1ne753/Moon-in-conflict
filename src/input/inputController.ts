@@ -1,18 +1,30 @@
 import type { Camera2D } from '../camera/camera';
 import { getUnitDefinition, type UnitTypeId } from '../config';
-import type { BuildingEntity, UnitEntity, Vec2 } from '../types/game';
+import { isTransportUnit } from '../simulation/transport';
+import type {
+  BuildingEntity,
+  FogOfWarState,
+  GameMapData,
+  UnitEntity,
+  Vec2
+} from '../types/game';
+import { findHitBuilding, findHitUnit } from './hitTesting';
+
+export { getUnitVisualRadius } from './hitTesting';
 
 /** Verbindliche Schwellwerte aus docs/04 Abschnitt 1 */
 const TAP_MAX_MOVE_PX = 10;
 const TAP_MAX_DURATION_MS = 300;
 const DOUBLE_TAP_WINDOW_MS = 380;
-const TOUCH_HITBOX_BONUS_PX = 16;
 
 export interface InputCallbacks {
+  getMap: () => GameMapData;
   getUnits: () => UnitEntity[];
   getBuildings: () => BuildingEntity[];
-  getTileSize: () => number;
+  getPlayerFog: () => FogOfWarState;
+  isEnemyMoonHqRevealed: () => boolean;
   isPlacementActive: () => boolean;
+  isUnloadModeActive: () => boolean;
   isProductionBuildingSelected: () => boolean;
   onPlacementTap: (worldPos: Vec2) => void;
   onSingleSelectUnit: (unit: UnitEntity) => void;
@@ -20,7 +32,11 @@ export interface InputCallbacks {
   onSelectBuilding: (building: BuildingEntity) => void;
   onSetRallyPoint: (worldPos: Vec2) => void;
   onMoveCommand: (worldPos: Vec2) => void;
+  onAttackUnit: (enemy: UnitEntity) => void;
+  onAttackBuilding: (enemy: BuildingEntity) => void;
+  onBoardTransport: (transport: UnitEntity) => boolean;
   onDeselect: () => void;
+  onTogglePlanet: () => void;
 }
 
 interface ActivePointer {
@@ -31,10 +47,8 @@ interface ActivePointer {
 
 /**
  * Mobile-First & PC Eingabe-Controller gemäß docs/04:
- * - Halten & Ziehen (Finger oder linke Maustaste) verschiebt IMMER die Karte (auch im Baumodus / bei Auswahl).
- * - Auswahl / Platzieren / Bewegen / Sammelpunkt NUR bei kurzem Tippen (< 10 px Bewegung UND < 300 ms).
- * - Zwei-Finger-Pinch & Mausrad zoomen stufenlos.
- * - Doppeltipp (< 380 ms) auf steuerbare Einheit wählt alle sichtbaren desselben Typs (ignoriert Erzsammler).
+ * - Halten & Ziehen (Finger oder linke Maustaste) verschiebt IMMER die Karte (auch bei Auswahl).
+ * - Auswahl / Platzieren / Bewegen / Angreifen / Einsteigen NUR bei kurzem Tippen (< 10 px & < 300 ms).
  */
 export class InputController {
   private readonly canvas: HTMLCanvasElement;
@@ -136,7 +150,6 @@ export class InputController {
       return;
     }
 
-    // 1 Finger / Linke Maustaste: Karte IMMER verschieben!
     if (this.gesturePointerId === e.pointerId) {
       const distFromStart = Math.hypot(sx - this.gestureStartX, sy - this.gestureStartY);
       if (distFromStart > this.gestureMaxMove) {
@@ -192,15 +205,18 @@ export class InputController {
   private readonly onWheel = (e: WheelEvent): void => {
     e.preventDefault();
     const rect = this.canvas.getBoundingClientRect();
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
     const factor = e.deltaY < 0 ? 1.14 : 1 / 1.14;
-    this.camera.zoomAtScreenPoint(factor, sx, sy);
+    this.camera.zoomAtScreenPoint(factor, e.clientX - rect.left, e.clientY - rect.top);
   };
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
     if (e.code === 'Escape') {
       this.callbacks.onDeselect();
+      return;
+    }
+    if (e.code === 'Tab') {
+      e.preventDefault();
+      this.callbacks.onTogglePlanet();
       return;
     }
     if (e.key === '+' || e.key === '=') {
@@ -235,8 +251,7 @@ export class InputController {
     const midY = (p1.y + p2.y) * 0.5;
 
     if (this.lastPinchDist > 4 && dist > 4) {
-      const factor = dist / this.lastPinchDist;
-      this.camera.zoomAtScreenPoint(factor, midX, midY);
+      this.camera.zoomAtScreenPoint(dist / this.lastPinchDist, midX, midY);
     }
 
     const panDx = midX - this.lastPinchMidX;
@@ -253,113 +268,103 @@ export class InputController {
   private handleShortTap(screenX: number, screenY: number): void {
     const worldPos = this.camera.screenToWorld(screenX, screenY);
 
-    // 1. Im Baumodus: Kurzes Tippen positioniert die Raster-Vorschau (Bestätigung über festen Bauen-Button)
     if (this.callbacks.isPlacementActive()) {
       this.callbacks.onPlacementTap(worldPos);
       return;
     }
 
-    // 2. Eigene Einheiten prüfen (inkl. Info-Antippen auf Erzsammler; Doppeltipp nur für steuerbare Einheiten)
-    const hitUnit = this.findHitUnit(worldPos);
-    if (hitUnit) {
-      const def = getUnitDefinition(hitUnit.type);
+    if (this.callbacks.isUnloadModeActive()) {
+      this.callbacks.onMoveCommand(worldPos);
+      return;
+    }
+
+    const map = this.callbacks.getMap();
+    const units = this.callbacks.getUnits();
+    const buildings = this.callbacks.getBuildings();
+    const fog = this.callbacks.getPlayerFog();
+    const revealMoonHq = this.callbacks.isEnemyMoonHqRevealed();
+    const selectedControllable = units.filter(
+      (u) => u.selected && getUnitDefinition(u.type).controllable
+    );
+
+    if (selectedControllable.length > 0) {
+      const enemyUnit = findHitUnit(worldPos, 'opponent', units, map, fog, this.camera.zoom);
+      if (enemyUnit) {
+        this.lastTapUnitType = null;
+        this.callbacks.onAttackUnit(enemyUnit);
+        return;
+      }
+      const enemyBuilding = findHitBuilding(
+        worldPos,
+        'opponent',
+        buildings,
+        map,
+        fog,
+        this.camera.zoom,
+        revealMoonHq
+      );
+      if (enemyBuilding) {
+        this.lastTapUnitType = null;
+        this.callbacks.onAttackBuilding(enemyBuilding);
+        return;
+      }
+    }
+
+    const hitOwnUnit = findHitUnit(worldPos, 'player', units, map, fog, this.camera.zoom);
+    if (hitOwnUnit) {
+      if (
+        isTransportUnit(hitOwnUnit) &&
+        selectedControllable.length > 0 &&
+        selectedControllable.some(
+          (u) => u.id !== hitOwnUnit.id && getUnitDefinition(u.type).domain === 'ground'
+        ) &&
+        this.callbacks.onBoardTransport(hitOwnUnit)
+      ) {
+        this.lastTapUnitType = null;
+        return;
+      }
+
+      const def = getUnitDefinition(hitOwnUnit.type);
       const now = performance.now();
       const isDoubleTap =
         def.controllable &&
-        this.lastTapUnitType === hitUnit.type &&
+        this.lastTapUnitType === hitOwnUnit.type &&
         now - this.lastTapTime < DOUBLE_TAP_WINDOW_MS;
 
       this.lastTapTime = now;
-      this.lastTapUnitType = def.controllable ? hitUnit.type : null;
+      this.lastTapUnitType = def.controllable ? hitOwnUnit.type : null;
 
       if (isDoubleTap) {
-        this.callbacks.onSelectVisibleType(hitUnit.type);
+        this.callbacks.onSelectVisibleType(hitOwnUnit.type);
       } else {
-        this.callbacks.onSingleSelectUnit(hitUnit);
+        this.callbacks.onSingleSelectUnit(hitOwnUnit);
       }
       return;
     }
 
-    // 3. Eigene Gebäude prüfen (Auswahl für Produktion, Raffinerie-Toggle, Abriss)
-    const hitBuilding = this.findHitBuilding(worldPos);
-    if (hitBuilding) {
+    const hitOwnBuilding = findHitBuilding(
+      worldPos,
+      'player',
+      buildings,
+      map,
+      fog,
+      this.camera.zoom,
+      revealMoonHq
+    );
+    if (hitOwnBuilding) {
       this.lastTapUnitType = null;
-      this.callbacks.onSelectBuilding(hitBuilding);
+      this.callbacks.onSelectBuilding(hitOwnBuilding);
       return;
     }
 
-    // 4. Freies Feld: Sammelpunkt für Produktionsgebäude ODER Bewegungsbefehl für ausgewählte Einheiten
     this.lastTapUnitType = null;
     if (this.callbacks.isProductionBuildingSelected()) {
       this.callbacks.onSetRallyPoint(worldPos);
       return;
     }
 
-    const hasControllableSelection = this.callbacks
-      .getUnits()
-      .some((u) => u.selected && getUnitDefinition(u.type).controllable);
-    if (hasControllableSelection) {
+    if (selectedControllable.length > 0) {
       this.callbacks.onMoveCommand(worldPos);
     }
-  }
-
-  private findHitUnit(worldPos: Vec2): UnitEntity | null {
-    const units = this.callbacks.getUnits();
-    const bonusWorld = TOUCH_HITBOX_BONUS_PX / this.camera.zoom;
-
-    let closest: UnitEntity | null = null;
-    let closestDist = Infinity;
-
-    for (const unit of units) {
-      if (unit.owner !== 'player') continue;
-      const baseRadius = getUnitVisualRadius(unit.type);
-      const hitRadius = baseRadius + bonusWorld;
-      const dist = Math.hypot(unit.x - worldPos.x, unit.y - worldPos.y);
-      if (dist <= hitRadius && dist < closestDist) {
-        closest = unit;
-        closestDist = dist;
-      }
-    }
-
-    return closest;
-  }
-
-  private findHitBuilding(worldPos: Vec2): BuildingEntity | null {
-    const ts = this.callbacks.getTileSize();
-    const pad = 6 / this.camera.zoom;
-    const buildings = this.callbacks.getBuildings();
-
-    for (const b of buildings) {
-      if (b.owner !== 'player') continue;
-      const x0 = b.footprint.minX * ts - pad;
-      const y0 = b.footprint.minY * ts - pad;
-      const x1 = (b.footprint.maxX + 1) * ts + pad;
-      const y1 = (b.footprint.maxY + 1) * ts + pad;
-      if (worldPos.x >= x0 && worldPos.x <= x1 && worldPos.y >= y0 && worldPos.y <= y1) {
-        return b;
-      }
-    }
-    return null;
-  }
-}
-
-export function getUnitVisualRadius(type: UnitTypeId): number {
-  switch (type) {
-    case 'battle_tank':
-      return 22;
-    case 'gunship':
-    case 'tactical_dropship':
-      return 21;
-    case 'flak_tank':
-    case 'interceptor':
-    case 'ore_harvester':
-      return 19;
-    case 'recon_buggy':
-      return 18;
-    case 'storm_infantry':
-    case 'rocket_squad':
-      return 16;
-    default:
-      return 18;
   }
 }

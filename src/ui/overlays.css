@@ -1,0 +1,238 @@
+/* Planet Switcher (Erde <-> Mond) */
+.planet-switcher {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 3px;
+  border-radius: 9px;
+  background: rgba(11, 15, 23, 0.84);
+  border: 1px solid var(--hud-border);
+}
+
+.planet-btn {
+  position: relative;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--hud-muted);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 5px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.planet-btn.active {
+  background: rgba(30, 41, 59, 0.95);
+  border-color: var(--team-highlight);
+  color: var(--team-highlight);
+}
+
+.planet-btn .alert-dot {
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 8px #ef4444;
+  animation: pulse-alert 0.9s infinite alternate;
+}
+
+@keyframes pulse-alert {
+  from { opacity: 0.4; transform: scale(0.85); }
+  to { opacity: 1; transform: scale(1.2); }
+}
+
+/* ³He Pill & Orbital Transit Pill */
+.res-he3 {
+  border-color: rgba(34, 211, 238, 0.48);
+}
+
+.res-he3 .res-value {
+  color: #67e8f9;
+}
+
+.he3-boost-badge {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(34, 211, 238, 0.22);
+  border: 1px solid #22d3ee;
+  color: #a5f3fc;
+}
+
+.orbital-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(8, 51, 68, 0.78);
+  border: 1px solid rgba(34, 211, 238, 0.65);
+  color: #a5f3fc;
+}
+
+.btn-orbit {
+  border-color: rgba(34, 211, 238, 0.55);
+  color: #a5f3fc;
+}
+
+.btn-transport {
+  background: rgba(0, 180, 216, 0.18);
+  border-color: rgba(72, 202, 228, 0.75);
+  color: #e0f2fe;
+}
+
+.btn-orbital-action {
+  background: rgba(14, 116, 144, 0.35);
+  border-color: rgba(34, 211, 238, 0.85);
+  color: #cffafe;
+  font-weight: 700;
+}
+
+/* On-Demand 3D Orbit View Overlay */
+#orbit-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: #050811;
+  display: flex;
+  flex-direction: column;
+}
+
+.orbit-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  background: rgba(11, 15, 23, 0.9);
+  border-bottom: 1px solid var(--hud-border);
+  gap: 10px;
+  z-index: 2;
+}
+
+.orbit-title {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--team-highlight);
+}
+
+.orbit-status {
+  font-size: 12px;
+  color: var(--hud-muted);
+}
+
+#orbit-canvas-host {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  cursor: grab;
+  touch-action: none;
+}
+
+#orbit-canvas-host:active {
+  cursor: grabbing;
+}
+
+.orbit-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px 16px;
+  background: rgba(11, 15, 23, 0.92);
+  border-top: 1px solid var(--hud-border);
+  z-index: 2;
+}
+
+/* Victory / Defeat Overlay */
+#match-result-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(6, 10, 18, 0.84);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.result-card {
+  width: min(460px, 100%);
+  padding: 24px;
+  border-radius: 14px;
+  background: rgba(15, 21, 32, 0.96);
+  border: 2px solid var(--team-primary);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.result-card.defeat {
+  border-color: var(--danger);
+}
+
+.result-heading {
+  font-size: 28px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  margin: 0;
+  color: var(--team-highlight);
+}
+
+.result-card.defeat .result-heading {
+  color: #ff5c6c;
+}
+
+.result-reason {
+  font-size: 13px;
+  color: var(--hud-muted);
+  margin: 0;
+}
+
+.result-stats {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  text-align: left;
+}
+
+.stat-box {
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: rgba(11, 15, 23, 0.78);
+  border: 1px solid var(--hud-border);
+}
+
+.stat-box-label {
+  font-size: 10px;
+  color: var(--hud-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.stat-box-value {
+  font-size: 16px;
+  font-weight: 800;
+  color: #f8fafc;
+  margin-top: 2px;
+}
+
+.btn-restart {
+  padding: 11px 18px;
+  font-size: 14px;
+  font-weight: 800;
+  background: rgba(0, 180, 216, 0.25);
+  border-color: var(--team-highlight);
+  color: #f8fafc;
+}

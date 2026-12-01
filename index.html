@@ -6,13 +6,13 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <title>Moon in Conflict – Meilenstein 2</title>
+    <title>Moon in Conflict – Meilenstein 3</title>
   </head>
   <body>
     <div id="app">
       <canvas id="game-canvas"></canvas>
 
-      <!-- Top HUD Bar (Resources + Tools) -->
+      <!-- Top HUD Bar (Planet Switcher + Resources + Tools) -->
       <header id="top-bar" class="hud-panel">
         <div class="hud-group">
           <div class="brand-badge">
@@ -20,18 +20,33 @@
             <span class="brand-title">MOON IN CONFLICT</span>
           </div>
 
+          <div class="planet-switcher" role="group" aria-label="Schauplatz wechseln (TAB)">
+            <button id="btn-planet-earth" class="planet-btn active" type="button" title="Erde (Europa) · TAB">
+              ERDE<span id="alert-dot-earth" class="alert-dot hidden"></span>
+            </button>
+            <button id="btn-planet-moon" class="planet-btn" type="button" title="Mond (Kraterbecken) · TAB">
+              MOND<span id="alert-dot-moon" class="alert-dot hidden"></span>
+            </button>
+          </div>
+
           <div class="resource-strip" aria-label="Ressourcen">
-            <div class="res-pill res-metal" title="Globales Metall">
+            <div class="res-pill res-metal" title="Globales Metall (Erde & Mond)">
               <span class="res-label">METALL</span>
               <span id="res-metal-value" class="res-value">1.000</span>
               <span id="res-metal-rate" class="res-sub">+5/s</span>
             </div>
-            <div id="res-energy-pill" class="res-pill res-energy" title="Lokales Erd-Stromnetz">
-              <span class="res-label">ENERGIE</span>
+            <div id="res-energy-pill" class="res-pill res-energy" title="Lokales Planeten-Stromnetz">
+              <span id="res-energy-label" class="res-label">ENERGIE</span>
               <span id="res-energy-balance" class="res-value">+30</span>
               <span id="res-energy-detail" class="res-sub">30 / 0</span>
               <span id="res-low-power-badge" class="low-power-badge hidden">-50%</span>
             </div>
+            <div id="res-he3-pill" class="res-pill res-he3" title="Helium-3 Vorrat auf der Erde">
+              <span class="res-label">³He</span>
+              <span id="res-he3-value" class="res-value">0</span>
+              <span id="res-he3-boost" class="he3-boost-badge hidden">BOOST</span>
+            </div>
+            <div id="orbital-transit-pill" class="orbital-pill hidden"></div>
           </div>
         </div>
 
@@ -42,6 +57,10 @@
             <button class="color-swatch" data-color="amber" title="Solar-Amber" type="button"></button>
             <button class="color-swatch" data-color="violet" title="Plasma-Violett" type="button"></button>
           </div>
+
+          <button id="btn-orbit-view" class="hud-btn btn-orbit" type="button" title="On-Demand 3D-Orbit-Ansicht">
+            3D-Orbit
+          </button>
 
           <button id="btn-grid-toggle" class="hud-btn active" type="button" title="10×10-Bauraster umschalten">
             Raster
@@ -58,7 +77,7 @@
       <!-- Collapsible Mobile-Friendly Build Menu (Left Edge) -->
       <aside id="build-menu" class="hud-panel">
         <button id="btn-build-menu-toggle" class="build-menu-header" type="button">
-          <span>BAUMENÜ (ERDE)</span>
+          <span id="build-menu-title">BAUMENÜ (ERDE)</span>
           <span id="build-menu-chevron">▾</span>
         </button>
         <div id="build-menu-list" class="build-menu-list"></div>
@@ -70,7 +89,7 @@
         <div class="minimap-footer">
           <button id="btn-jump-hq" class="mini-btn" type="button">HQ</button>
           <button id="btn-jump-center" class="mini-btn" type="button">Zentrum</button>
-          <button id="btn-jump-enemy" class="mini-btn" type="button">Bot-HQ</button>
+          <button id="btn-jump-enemy" class="mini-btn" type="button">Gegner</button>
         </div>
       </aside>
 
@@ -93,12 +112,12 @@
       <!-- Toast Feedback -->
       <div id="toast-container" aria-live="polite"></div>
 
-      <!-- Bottom Action Bar (Selection, Unit Production, Refinery Toggle, Sell, Deselect) -->
+      <!-- Bottom Action Bar -->
       <footer id="bottom-bar" class="hud-panel">
         <div id="selection-info" class="selection-info">
           <div class="selection-title" id="selection-title">Keine Auswahl</div>
           <div class="selection-meta" id="selection-meta">
-            Baumenü links öffnen · Halten &amp; Ziehen verschiebt die Karte · Kurzes Tippen wählt Gebäude &amp; Einheiten
+            Baumenü links öffnen · Halten &amp; Ziehen verschiebt die Karte · Kurzes Tippen wählt oder greift an
           </div>
         </div>
 
@@ -113,6 +132,34 @@
           </button>
         </div>
       </footer>
+
+      <!-- On-Demand 3D Orbit View Overlay (Three.js loads dynamically on open) -->
+      <section id="orbit-overlay" class="hidden" aria-label="3D-Orbit-Ansicht">
+        <div class="orbit-header">
+          <div>
+            <div class="orbit-title">3D-ORBIT-ANSICHT · ERDE &amp; MOND</div>
+            <div id="orbit-status" class="orbit-status">Ziehen zum Drehen · Klick auf Planet zum Hineinzoomen</div>
+          </div>
+          <button id="btn-orbit-close" class="hud-btn btn-deselect" type="button">Schließen</button>
+        </div>
+        <div id="orbit-canvas-host"></div>
+        <div class="orbit-footer">
+          <button id="btn-orbit-earth" class="hud-btn btn-orbital-action" type="button">In Erde zoomen (2D)</button>
+          <button id="btn-orbit-moon" class="hud-btn btn-orbital-action" type="button">In Mond zoomen (2D)</button>
+        </div>
+      </section>
+
+      <!-- Victory / Defeat Result Overlay -->
+      <section id="match-result-overlay" class="hidden" aria-label="Match-Ergebnis">
+        <div id="result-card" class="result-card">
+          <h2 id="result-heading" class="result-heading">SIEG</h2>
+          <p id="result-reason" class="result-reason"></p>
+          <div id="result-stats" class="result-stats"></div>
+          <button id="btn-restart-match" class="hud-btn btn-restart" type="button">
+            Neues Match starten (1vComputer)
+          </button>
+        </div>
+      </section>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

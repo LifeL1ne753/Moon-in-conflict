@@ -1,0 +1,107 @@
+import { PRODUCTION_BUILDINGS } from '../config';
+import { generateGameMap } from '../map/mapGenerator';
+import { generateMoonMap } from '../map/moonMapGenerator';
+import { AStarPathfinder } from '../pathfinding/astar';
+import type {
+  BuildingEntity,
+  CombatProjectile,
+  ExplosionEffect,
+  FloatingText,
+  FogOfWarState,
+  GameMapData,
+  MatchResult,
+  MatchStats,
+  OwnerId,
+  PlanetId,
+  TargetFeedback,
+  UnitEntity
+} from '../types/game';
+import { createInitialHqBuildings } from './buildings';
+import { createFogOfWarState } from './fogOfWar';
+
+export interface PlanetWorldState {
+  planet: PlanetId;
+  map: GameMapData;
+  pathfinder: AStarPathfinder;
+  buildings: BuildingEntity[];
+  units: UnitEntity[];
+  projectiles: CombatProjectile[];
+  explosions: ExplosionEffect[];
+  feedbacks: TargetFeedback[];
+  floatingTexts: FloatingText[];
+  fog: Record<OwnerId, FogOfWarState>;
+}
+
+export function createPlanetWorld(planet: PlanetId): PlanetWorldState {
+  const map = planet === 'earth' ? generateGameMap() : generateMoonMap();
+  const pathfinder = new AStarPathfinder(map);
+  const buildings = planet === 'earth' ? createInitialHqBuildings(map) : [];
+  return {
+    planet,
+    map,
+    pathfinder,
+    buildings,
+    units: [],
+    projectiles: [],
+    explosions: [],
+    feedbacks: [],
+    floatingTexts: [],
+    fog: {
+      player: createFogOfWarState(map.cols, map.rows),
+      opponent: createFogOfWarState(map.cols, map.rows)
+    }
+  };
+}
+
+export function createInitialMatchStats(): MatchStats {
+  return {
+    durationSec: 0,
+    unitsBuilt: { player: 0, opponent: 0 },
+    unitsLost: { player: 0, opponent: 0 },
+    buildingsDestroyed: { player: 0, opponent: 0 }
+  };
+}
+
+/**
+ * Prüft Sieg-/Niederlage-Bedingung über beide Planeten (Erde & Mond):
+ * Zerstörung aller feindlichen Hauptquartiere UND Produktionsgebäude.
+ */
+export function evaluateMatchResult(
+  earthBuildings: BuildingEntity[],
+  moonBuildings: BuildingEntity[],
+  stats: MatchStats
+): MatchResult | null {
+  const hasVitalStructures = (owner: OwnerId): boolean => {
+    const check = (list: BuildingEntity[]) =>
+      list.some(
+        (b) =>
+          b.owner === owner &&
+          b.hp > 0 &&
+          (b.type === 'hq' || PRODUCTION_BUILDINGS.includes(b.type))
+      );
+    return check(earthBuildings) || check(moonBuildings);
+  };
+
+  const playerAlive = hasVitalStructures('player');
+  const opponentAlive = hasVitalStructures('opponent');
+
+  if (!opponentAlive) {
+    return {
+      winner: 'player',
+      reason: 'Alle feindlichen Hauptquartiere und Produktionsgebäude wurden zerstört.',
+      stats: { ...stats }
+    };
+  }
+  if (!playerAlive) {
+    return {
+      winner: 'opponent',
+      reason: 'Alle eigenen Hauptquartiere und Produktionsgebäude wurden zerstört.',
+      stats: { ...stats }
+    };
+  }
+  return null;
+}
+
+export function hasNoEarthHq(owner: OwnerId, earthBuildings: BuildingEntity[]): boolean {
+  return !earthBuildings.some((b) => b.owner === owner && b.type === 'hq' && b.hp > 0);
+}

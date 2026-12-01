@@ -16,14 +16,15 @@ export function drawSpecialBuildingSprite(
   color: TeamColorPreset,
   hazardPattern: CanvasPattern | null,
   timeSec: number,
-  isLowPower: boolean
+  isLowPower: boolean,
+  turretAngle = -Math.PI * 0.25
 ): void {
   switch (type) {
     case 'turret_ground':
-      drawTurretGround(ctx, x, y, w, h, cx, cy, color, hazardPattern);
+      drawTurretGround(ctx, x, y, w, h, cx, cy, color, hazardPattern, turretAngle);
       break;
     case 'turret_aa':
-      drawTurretAA(ctx, w, cx, cy, color, timeSec);
+      drawTurretAA(ctx, w, cx, cy, color, turretAngle);
       break;
     case 'radar':
       drawRadar(ctx, w, h, cx, cy, color, timeSec, isLowPower);
@@ -33,6 +34,9 @@ export function drawSpecialBuildingSprite(
       break;
     case 'spaceport':
       drawSpaceport(ctx, x, y, w, h, cx, cy, color, hazardPattern, timeSec);
+      break;
+    case 'he3_extractor':
+      drawHe3Extractor(ctx, x, y, w, h, color, hazardPattern, timeSec);
       break;
     case 'fusion_reactor':
       drawFusionReactor(ctx, x, y, w, h, cx, cy, color, timeSec);
@@ -52,7 +56,8 @@ function drawTurretGround(
   cx: number,
   cy: number,
   color: TeamColorPreset,
-  hazardPattern: CanvasPattern | null
+  hazardPattern: CanvasPattern | null,
+  turretAngle: number
 ): void {
   if (hazardPattern) {
     ctx.fillStyle = hazardPattern;
@@ -69,7 +74,7 @@ function drawTurretGround(
 
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.rotate(-Math.PI * 0.25);
+  ctx.rotate(turretAngle);
   ctx.fillStyle = TACTICAL_COLORS.hullLight;
   ctx.fillRect(2, -3, w * 0.42, 6);
   ctx.strokeRect(2, -3, w * 0.42, 6);
@@ -88,7 +93,7 @@ function drawTurretAA(
   cx: number,
   cy: number,
   color: TeamColorPreset,
-  timeSec: number
+  turretAngle: number
 ): void {
   ctx.fillStyle = TACTICAL_COLORS.hullLight;
   ctx.beginPath();
@@ -100,7 +105,7 @@ function drawTurretAA(
 
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.rotate(Math.sin(timeSec * 0.9) * 0.8 - Math.PI * 0.25);
+  ctx.rotate(turretAngle);
   ctx.fillStyle = '#CBD5E1';
   ctx.strokeStyle = TACTICAL_COLORS.outline;
   ctx.lineWidth = 1.6;
@@ -292,4 +297,75 @@ function drawFusionReactor(
   ctx.arc(cx, cy, r * 0.3, 0, Math.PI * 2);
   ctx.fill();
   ctx.globalAlpha = 1;
+}
+
+/** ³He-Extraktor & Frachtkatapult (3×2, docs/03 Abschnitt 3): Bohrkopf links, EM-Katapultschiene + Kapsel rechts */
+function drawHe3Extractor(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  color: TeamColorPreset,
+  hazardPattern: CanvasPattern | null,
+  timeSec: number
+): void {
+  if (hazardPattern) {
+    ctx.fillStyle = hazardPattern;
+    ctx.fillRect(x + 8, y + h - 13, w - 16, 7);
+  }
+
+  // Linke Seite: Regolith-Bohrkopf
+  const drillCx = x + w * 0.28;
+  const drillCy = y + h * 0.45;
+  const drillR = Math.min(w, h) * 0.28;
+  ctx.fillStyle = '#083344';
+  ctx.beginPath();
+  ctx.arc(drillCx, drillCy, drillR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = TACTICAL_COLORS.outline;
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+
+  ctx.save();
+  ctx.translate(drillCx, drillCy);
+  ctx.rotate(timeSec * 2.5);
+  ctx.strokeStyle = TACTICAL_COLORS.he3Glow;
+  ctx.lineWidth = 2.4;
+  for (let i = 0; i < 3; i++) {
+    const a = (i * Math.PI * 2) / 3;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(a) * (drillR - 3), Math.sin(a) * (drillR - 3));
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Rechte Seite: Zweispurige elektromagnetische Katapult-Schiene + Startkapsel
+  const railX = x + w * 0.54;
+  const railW = w * 0.38;
+  ctx.fillStyle = '#0F172A';
+  ctx.fillRect(railX, y + 12, railW, h - 30);
+  ctx.strokeStyle = TACTICAL_COLORS.outline;
+  ctx.lineWidth = 1.8;
+  ctx.strokeRect(railX, y + 12, railW, h - 30);
+
+  ctx.strokeStyle = color.highlight;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(railX + 6, y + 22);
+  ctx.lineTo(railX + railW - 6, y + 22);
+  ctx.moveTo(railX + 6, y + h - 28);
+  ctx.lineTo(railX + railW - 6, y + h - 28);
+  ctx.stroke();
+
+  const slide = (timeSec * 0.35) % 1;
+  const podX = railX + 10 + slide * (railW - 22);
+  ctx.fillStyle = TACTICAL_COLORS.he3Glow;
+  ctx.beginPath();
+  ctx.roundRect(podX - 6, y + h * 0.45 - 6, 12, 12, 3);
+  ctx.fill();
+  ctx.strokeStyle = TACTICAL_COLORS.outline;
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
 }

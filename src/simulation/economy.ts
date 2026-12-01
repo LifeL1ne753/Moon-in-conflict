@@ -1,5 +1,11 @@
 import { getBuildingDefinition, MAP_ECONOMY_CONFIG } from '../config';
-import type { BuildingEntity, OwnerId, PlayerEconomy } from '../types/game';
+import type {
+  BuildingEntity,
+  OwnerId,
+  PlanetEnergyState,
+  PlanetId,
+  PlayerEconomy
+} from '../types/game';
 
 interface OreDeliveryRecord {
   timeSec: number;
@@ -13,71 +19,135 @@ const oreDeliveryLogs: Record<OwnerId, OreDeliveryRecord[]> = {
 
 const INCOME_WINDOW_SEC = 25;
 
+function createEmptyPlanetEnergy(): PlanetEnergyState {
+  return {
+    energyProduced: 0,
+    energyConsumed: 0,
+    energyBalance: 0,
+    isLowPower: false,
+    speedMultiplier: 1.0
+  };
+}
+
 export function createPlayerEconomy(owner: OwnerId): PlayerEconomy {
   oreDeliveryLogs[owner] = [];
   return {
     owner,
     metal: MAP_ECONOMY_CONFIG.economy.startMetal,
+    he3: MAP_ECONOMY_CONFIG.economy.startHe3,
+    he3TotalHarvested: 0,
+    he3BoostActive: false,
     passiveMetalPerSec: 0,
-    energyProduced: 0,
-    energyConsumed: 0,
-    energyBalance: 0,
-    isLowPower: false,
-    speedMultiplier: 1.0,
-    recentOreMetalPerSec: 0
+    recentOreMetalPerSec: 0,
+    planets: {
+      earth: createEmptyPlanetEnergy(),
+      moon: createEmptyPlanetEnergy()
+    }
   };
 }
 
-/**
- * Berechnet Energiebilanz, passives HQ-Grundeinkommen (+5 Metall/s) und
- * Low-Power-Multiplikator (0.5 bei Energiemangel < 0) aus allen fertigen Erd-Gebäuden.
- */
-export function recalculateEconomyStats(
-  economy: PlayerEconomy,
-  buildings: BuildingEntity[]
-): void {
-  let produced = 0;
-  let consumed = 0;
-  let passiveMetal = 0;
-
-  for (const b of buildings) {
-    if (b.owner !== economy.owner || b.status !== 'completed') continue;
-    const def = getBuildingDefinition(b.type);
-
-    if (def.passiveMetalPerSec) {
-      passiveMetal += def.passiveMetalPerSec;
-    }
-
-    // Fusionsreaktor liefert ohne ³He-Vorrat in Meilenstein 2 seine Grundenergie (energyIdle = +20)
-    const effectiveEnergy = b.type === 'fusion_reactor' ? (def.energyIdle ?? 20) : def.energy;
-
-    if (effectiveEnergy >= 0) {
-      produced += effectiveEnergy;
-    } else {
-      consumed += Math.abs(effectiveEnergy);
-    }
-  }
-
-  economy.passiveMetalPerSec = passiveMetal;
-  economy.energyProduced = produced;
-  economy.energyConsumed = consumed;
-  economy.energyBalance = produced - consumed;
-  economy.isLowPower = economy.energyBalance < 0;
-  economy.speedMultiplier = economy.isLowPower
-    ? MAP_ECONOMY_CONFIG.economy.lowPowerPenaltyMult
-    : 1.0;
+export function getPlanetEnergy(economy: PlayerEconomy, planet: PlanetId): PlanetEnergyState {
+  return economy.planets[planet];
 }
 
 /**
- * Aktualisiert passives Metall-Einkommen und gleitende Erz-Einkommensrate.
+ * Berechnet globale passive Metallrate (+5/s je HQ auf Erde & Mond),
+ * getrennte Planeten-Stromnetze (Erde vs. Mond) sowie den ³He-Fusionsboost auf der Erde
+ * exakt gemäß src/config/buildings.json und src/config/map_economy.json.
+ */
+export function recalculateEconomyStats(
+  economy: PlayerEconomy,
+  earthBuildings: BuildingEntity[],
+  moonBuildings: BuildingEntity[]
+): void {
+  const he3Cfg = MAP_ECONOMY_CONFIG.economy.he3Boost;
+  const lowPowerMult = MAP_ECONOMY_CONFIG.economy.lowPowerPenaltyMult;
+
+  const hasActiveFusion =
+    economy.he3 > 0 &&
+    earthBuildings.some(
+      (b) => b.owner === economy.owner && b.type === 'fusion_reactor' && b.status === 'completed'
+    );
+  economy.he3BoostActive = hasActiveFusion;
+
+  let passiveMetal = 0;
+
+  const calcPlanet = (planet: PlanetId, buildings: BuildingEntity[]): PlanetEnergyState => {
+    let produced = 0;
+    let consumed = 0;
+
+    for (const b of buildings) {
+      if (b.owner !== economy.owner || b.status !== 'completed') continue;
+      const def = getBuildingDefinition(b.type);
+
+      if (def.passiveMetalPerSec) {
+        passiveMetal += def.passiveMetalPerSec;
+      }
+
+      let effectiveEnergy = def.energy;
+      if (b.type === 'fusion_reactor') {
+        effectiveEnergy = hasActiveFusion ? def.energy : (def.energyIdle ?? 20);
+      } else if (planet === 'earth' && b.type === 'reactor' && hasActiveFusion) {
+        effectiveEnergy = def.energy * (def.boostEnergyMult ?? he3Cfg.reactorEnergyMult);
+      }
+
+      if (effectiveEnergy >= 0) {
+        produced += effectiveEnergy;
+      } else {
+        consumed += Math.abs(effectiveEnergy);
+      }
+    }
+
+    const producedRounded = Math.round(produced * 10) / 10;
+    const balance = Math.round((producedRounded - consumed) * 10) / 10;
+    const isLowPower = balance < 0;
+    return {
+      energyProduced: producedRounded,
+      energyConsumed: consumed,
+      energyBalance: balance,
+      isLowPower,
+      speedMultiplier: isLowPower ? lowPowerMult : 1.0
+    };
+  };
+
+  economy.planets.earth = calcPlanet('earth', earthBuildings);
+  economy.planets.moon = calcPlanet('moon', moonBuildings);
+  economy.passiveMetalPerSec = passiveMetal;
+}
+
+/**
+ * Aktualisiert passives Metall-Einkommen, ³He-Fusionsreaktor-Verbrauch auf der Erde
+ * und die gleitende Erz-Einkommensrate.
  */
 export function updateEconomy(
   economy: PlayerEconomy,
+  earthBuildings: BuildingEntity[],
+  moonBuildings: BuildingEntity[],
   dtSec: number,
   simTimeSec: number
 ): void {
   if (economy.passiveMetalPerSec > 0) {
     economy.metal += economy.passiveMetalPerSec * dtSec;
+  }
+
+  // ³He-Verbrauch aktiver Fusionsreaktoren auf der Erde (1.5 ³He/s pro Reaktor)
+  const fusionCount = earthBuildings.filter(
+    (b) => b.owner === economy.owner && b.type === 'fusion_reactor' && b.status === 'completed'
+  ).length;
+
+  const wasBoostActive = economy.he3BoostActive;
+  if (fusionCount > 0 && economy.he3 > 0) {
+    const consumePerSec = MAP_ECONOMY_CONFIG.economy.he3Boost.consumePerSec;
+    economy.he3 = Math.max(0, economy.he3 - fusionCount * consumePerSec * dtSec);
+    if (economy.he3 <= 0) {
+      economy.he3BoostActive = false;
+    }
+  } else {
+    economy.he3BoostActive = false;
+  }
+
+  if (wasBoostActive !== (fusionCount > 0 && economy.he3 > 0)) {
+    recalculateEconomyStats(economy, earthBuildings, moonBuildings);
   }
 
   const log = oreDeliveryLogs[economy.owner];
@@ -101,6 +171,21 @@ export function recordOreDelivery(
 ): void {
   economy.metal += amount;
   oreDeliveryLogs[economy.owner].push({ timeSec: simTimeSec, amount });
+}
+
+export function deliverHe3ToEarth(
+  economy: PlayerEconomy,
+  amount: number,
+  earthBuildings: BuildingEntity[],
+  moonBuildings: BuildingEntity[]
+): void {
+  if (amount <= 0) return;
+  const wasZero = economy.he3 <= 0;
+  economy.he3 += amount;
+  economy.he3TotalHarvested += amount;
+  if (wasZero) {
+    recalculateEconomyStats(economy, earthBuildings, moonBuildings);
+  }
 }
 
 export function canAfford(economy: PlayerEconomy, cost: number): boolean {

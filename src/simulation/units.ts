@@ -1,7 +1,7 @@
 import { getUnitDefinition, type UnitTypeId } from '../config';
 import { isTileInAABB } from '../map/zones';
 import type { AStarPathfinder } from '../pathfinding/astar';
-import type { GameMapData, GridAABB, OwnerId, UnitEntity, Vec2 } from '../types/game';
+import type { GameMapData, GridAABB, OwnerId, PlanetId, UnitEntity, Vec2 } from '../types/game';
 
 let nextUnitId = 1;
 
@@ -10,9 +10,14 @@ export interface MoveCommandResult {
   blockedGroundCount: number;
 }
 
+export function resetUnitIdCounter(): void {
+  nextUnitId = 1;
+}
+
 export function createUnit(
   type: UnitTypeId,
   owner: OwnerId,
+  planet: PlanetId,
   x: number,
   y: number,
   angle = 0
@@ -22,6 +27,7 @@ export function createUnit(
     id: nextUnitId++,
     type,
     owner,
+    planet,
     x,
     y,
     angle,
@@ -30,7 +36,24 @@ export function createUnit(
     maxHp: def.hp,
     selected: false,
     path: [],
-    hoverPhase: Math.random() * Math.PI * 2
+    hoverPhase: Math.random() * Math.PI * 2,
+    attackCooldownSec: 0,
+    manualTargetUnitId: null,
+    manualTargetBuildingId: null,
+    chaseRepathCooldown: 0,
+    lastDamagedAtMs: -10000,
+    boardingTargetId: null,
+    unloadDestination: null,
+    cargo: [],
+    orbital:
+      type === 'orbital_transporter'
+        ? {
+            hasMoonHqKit: false,
+            he3Cargo: 0,
+            deployingHqSec: null,
+            deployTargetTopLeft: null
+          }
+        : undefined
   };
 }
 
@@ -43,7 +66,8 @@ export function issueMoveOrder(
   selectedUnits: UnitEntity[],
   targetWorld: Vec2,
   map: GameMapData,
-  pathfinder: AStarPathfinder
+  pathfinder: AStarPathfinder,
+  preserveCombatTargets = false
 ): MoveCommandResult {
   const clampedTarget: Vec2 = {
     x: Math.max(map.tileSize * 0.5, Math.min(map.worldWidth - map.tileSize * 0.5, targetWorld.x)),
@@ -59,6 +83,12 @@ export function issueMoveOrder(
   for (const unit of selectedUnits) {
     const def = getUnitDefinition(unit.type);
     if (!def.controllable) continue;
+    if (!preserveCombatTargets) {
+      unit.manualTargetUnitId = null;
+      unit.manualTargetBuildingId = null;
+      unit.boardingTargetId = null;
+      unit.unloadDestination = null;
+    }
     if (def.domain === 'air') {
       airUnits.push(unit);
     } else {
@@ -123,8 +153,7 @@ export function issueMoveOrder(
 
 /**
  * Wenn ein Gebäude fertiggestellt wird und das A*-Raster aktualisiert wird,
- * werden Bodeneinheiten und Erzsammler auf betroffenen Routen sofort neu geroutet
- * (und Einheiten, die noch auf der Grundfläche stehen, sanft an den Rand versetzt).
+ * werden Bodeneinheiten und Erzsammler auf betroffenen Routen sofort neu geroutet.
  */
 export function rerouteUnitsBlockedByFootprint(
   units: UnitEntity[],
@@ -143,7 +172,6 @@ export function rerouteUnitsBlockedByFootprint(
     const def = getUnitDefinition(unit.type);
     if (def.domain === 'air') continue;
 
-    // Steht Einheit direkt auf dem neuen Gebäude -> auf nächstes freies Feld schieben
     const curTile = pathfinder.worldToTile(unit.x, unit.y);
     if (isTileInAABB(curTile.tx, curTile.ty, footprint)) {
       const safe = findNearestPassableWorldPoint(
@@ -158,7 +186,6 @@ export function rerouteUnitsBlockedByFootprint(
 
     if (unit.path.length === 0) continue;
 
-    // Prüfen, ob ein Wegpunkt nahe oder auf der neuen Grundfläche liegt -> A* neu anstoßen
     const touchesNewBuilding = unit.path.some((wp) => {
       const t = pathfinder.worldToTile(wp.x, wp.y);
       return isTileInAABB(t.tx, t.ty, expanded);
@@ -189,6 +216,11 @@ export function updateUnits(units: UnitEntity[], dtSec: number, tileSize: number
       unit.hoverPhase += dtSec * 3.2;
     }
 
+    // Während ein Orbital-Transporter ein Mond-HQ entfaltet, schwebt er ruhig an Ort und Stelle
+    if (unit.orbital?.deployingHqSec !== null && unit.orbital?.deployingHqSec !== undefined) {
+      continue;
+    }
+
     if (unit.path.length === 0) continue;
 
     let remainingMove = def.speed * tileSize * dtSec;
@@ -202,7 +234,9 @@ export function updateUnits(units: UnitEntity[], dtSec: number, tileSize: number
       if (dist > 0.001) {
         const targetAngle = Math.atan2(dy, dx);
         unit.angle = rotateToward(unit.angle, targetAngle, dtSec * 8.5);
-        unit.turretAngle = rotateToward(unit.turretAngle, targetAngle, dtSec * 6.0);
+        if (unit.manualTargetUnitId === null && unit.manualTargetBuildingId === null) {
+          unit.turretAngle = rotateToward(unit.turretAngle, targetAngle, dtSec * 6.0);
+        }
       }
 
       if (dist <= remainingMove) {
@@ -247,7 +281,7 @@ export function findNearestPassableWorldPoint(
     return desired;
   }
 
-  for (let radius = 1; radius <= 5; radius++) {
+  for (let radius = 1; radius <= 6; radius++) {
     for (let dy = -radius; dy <= radius; dy++) {
       for (let dx = -radius; dx <= radius; dx++) {
         const nx = tile.tx + dx;

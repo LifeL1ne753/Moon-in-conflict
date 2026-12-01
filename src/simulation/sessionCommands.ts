@@ -1,0 +1,213 @@
+import { BUILDING_DISPLAY_NAMES, type UnitTypeId } from '../config';
+import type {
+  BuildingEntity,
+  OrbitalTransitMission,
+  OwnerId,
+  PlanetId,
+  PlayerEconomy,
+  UnitEntity,
+  Vec2
+} from '../types/game';
+import { cancelQueuedUnit, enqueueUnitProduction, startOrCancelSellBuilding } from './buildings';
+import { getBuildingCenterPx, issueManualAttackOrder } from './combat';
+import type { PlanetWorldState } from './matchState';
+import {
+  launchOrbitalMission,
+  loadHe3FromMoonExtractors,
+  loadMoonHqKitOntoTransporter,
+  startMoonHqDeployment
+} from './orbital';
+import {
+  issueBoardOrder,
+  issueUnloadAtOrder,
+  loadNearbyUnitsIntoTransport,
+  unloadTransportNow
+} from './transport';
+import { issueMoveOrder } from './units';
+
+export interface CommandHost {
+  planets: Record<PlanetId, PlanetWorldState>;
+  economies: Record<OwnerId, PlayerEconomy>;
+  orbitalMissions: OrbitalTransitMission[];
+  unloadModeTransportId: number | null;
+  getActiveWorld: () => PlanetWorldState;
+  getSelectedUnits: () => UnitEntity[];
+  getSelectedBuilding: () => BuildingEntity | null;
+  notify: (message: string, variant?: 'info' | 'danger') => void;
+}
+
+export function cmdSetRallyPoint(host: CommandHost, worldPos: Vec2, nowMs: number): void {
+  const selected = host.getSelectedBuilding();
+  const world = host.getActiveWorld();
+  if (!selected || selected.status !== 'completed') return;
+  const tile = world.pathfinder.worldToTile(worldPos.x, worldPos.y);
+
+  if (
+    selected.type !== 'airfield' &&
+    selected.type !== 'spaceport' &&
+    !world.pathfinder.isTilePassable(tile.tx, tile.ty)
+  ) {
+    world.feedbacks.push({ x: worldPos.x, y: worldPos.y, createdAt: nowMs, durationMs: 650, kind: 'blocked' });
+    host.notify('Sammelpunkt blockiert (Berg / Gebäude)', 'danger');
+    return;
+  }
+
+  selected.rallyPoint = { x: worldPos.x, y: worldPos.y };
+  world.feedbacks.push({ x: worldPos.x, y: worldPos.y, createdAt: nowMs, durationMs: 550, kind: 'valid' });
+  host.notify(`Sammelpunkt für ${BUILDING_DISPLAY_NAMES[selected.type]} gesetzt`, 'info');
+}
+
+export function cmdIssueMove(host: CommandHost, worldPos: Vec2, nowMs: number): void {
+  const world = host.getActiveWorld();
+  if (host.unloadModeTransportId !== null) {
+    const transport = world.units.find((u) => u.id === host.unloadModeTransportId);
+    if (transport && issueUnloadAtOrder(transport, worldPos, world.map, world.pathfinder)) {
+      world.feedbacks.push({ x: worldPos.x, y: worldPos.y, createdAt: nowMs, durationMs: 600, kind: 'valid' });
+      host.notify('Transporter fliegt zum Landefeld und lädt aus', 'info');
+      host.unloadModeTransportId = null;
+      return;
+    }
+    world.feedbacks.push({ x: worldPos.x, y: worldPos.y, createdAt: nowMs, durationMs: 650, kind: 'blocked' });
+    host.notify('Landefeld blockiert – wähle begehbares Gelände zum Ausladen', 'danger');
+    return;
+  }
+
+  const selected = host.getSelectedUnits();
+  if (selected.length === 0) return;
+  const result = issueMoveOrder(selected, worldPos, world.map, world.pathfinder);
+
+  if (result.blockedGroundCount > 0 && result.movedCount === 0) {
+    world.feedbacks.push({ x: worldPos.x, y: worldPos.y, createdAt: nowMs, durationMs: 650, kind: 'blocked' });
+    host.notify('Blockiertes Feld (Berg / Gebäude) – Bodentruppen bleiben stehen', 'danger');
+    return;
+  }
+  if (result.movedCount > 0) {
+    world.feedbacks.push({ x: worldPos.x, y: worldPos.y, createdAt: nowMs, durationMs: 550, kind: 'valid' });
+  }
+  if (result.blockedGroundCount > 0) {
+    host.notify('Lufteinheiten fliegen zum Ziel – Bodentruppen können Feld nicht betreten', 'danger');
+  }
+}
+
+export function cmdAttackEnemyUnit(host: CommandHost, enemy: UnitEntity, nowMs: number): void {
+  const selected = host.getSelectedUnits();
+  if (selected.length === 0) return;
+  const res = issueManualAttackOrder(selected, { kind: 'unit', unit: enemy });
+  if (res.acceptedCount > 0) {
+    host.getActiveWorld().feedbacks.push({ x: enemy.x, y: enemy.y, createdAt: nowMs, durationMs: 650, kind: 'attack' });
+  } else {
+    host.notify('Ausgewählte Einheiten können dieses Ziel nicht bekämpfen', 'danger');
+  }
+}
+
+export function cmdAttackEnemyBuilding(host: CommandHost, enemy: BuildingEntity, nowMs: number): void {
+  const selected = host.getSelectedUnits();
+  if (selected.length === 0) return;
+  const res = issueManualAttackOrder(selected, { kind: 'building', building: enemy });
+  const world = host.getActiveWorld();
+  const c = getBuildingCenterPx(enemy, world.map.tileSize);
+  if (res.acceptedCount > 0) {
+    world.feedbacks.push({ x: c.x, y: c.y, createdAt: nowMs, durationMs: 650, kind: 'attack' });
+  } else {
+    host.notify('Ausgewählte Einheiten können keine Gebäude angreifen', 'danger');
+  }
+}
+
+export function cmdBoardTransport(host: CommandHost, transport: UnitEntity, nowMs: number): boolean {
+  const world = host.getActiveWorld();
+  const selected = host.getSelectedUnits().filter((u) => u.id !== transport.id);
+  if (selected.length === 0) return false;
+  const res = issueBoardOrder(selected, transport, world.map, world.pathfinder);
+  if (res.boardingCount > 0) {
+    world.feedbacks.push({ x: transport.x, y: transport.y, createdAt: nowMs, durationMs: 550, kind: 'valid' });
+    host.notify(`${res.boardingCount} Einheit(en) steigen ein`, 'info');
+    return true;
+  }
+  return false;
+}
+
+export function cmdLoadNearby(host: CommandHost, transportId: number): void {
+  const world = host.getActiveWorld();
+  const t = world.units.find((u) => u.id === transportId && u.owner === 'player');
+  if (!t) return;
+  const count = loadNearbyUnitsIntoTransport(t, world.units, world.map, world.pathfinder);
+  host.notify(
+    count > 0 ? `${count} nahe Einheit(en) steigen ein` : 'Keine passenden Bodentruppen in Nähe (≤ 7 F)',
+    count > 0 ? 'info' : 'danger'
+  );
+}
+
+export function cmdUnloadTransport(host: CommandHost, transportId: number): void {
+  const world = host.getActiveWorld();
+  const t = world.units.find((u) => u.id === transportId && u.owner === 'player');
+  if (!t || t.cargo.length === 0) return;
+  const res = unloadTransportNow(t, world.units, world.map, world.pathfinder);
+  if (res.unloadedCount > 0) {
+    host.unloadModeTransportId = null;
+    host.notify(`${res.unloadedCount} Einheit(en) ausgeladen`, 'info');
+  } else if (res.blockedTerrain) {
+    host.unloadModeTransportId = t.id;
+    host.notify('Über Gebirge – Tippe ein begehbares Feld zum Ausladen', 'info');
+  }
+}
+
+export function cmdLoadMoonHqKit(host: CommandHost, transportId: number): void {
+  const t = host.planets.earth.units.find((u) => u.id === transportId && u.owner === 'player');
+  if (!t) return;
+  const res = loadMoonHqKitOntoTransporter(t, host.economies.player, host.planets.earth.buildings);
+  host.notify(res.reason, res.ok ? 'info' : 'danger');
+}
+
+export function cmdLoadHe3Orbital(host: CommandHost, transportId: number): void {
+  const t = host.planets.moon.units.find((u) => u.id === transportId && u.owner === 'player');
+  if (!t) return;
+  const res = loadHe3FromMoonExtractors(t, host.planets.moon.buildings);
+  host.notify(res.reason, res.ok ? 'info' : 'danger');
+}
+
+export function cmdLaunchOrbital(host: CommandHost, transportId: number): void {
+  const world = host.getActiveWorld();
+  const t = world.units.find((u) => u.id === transportId && u.owner === 'player');
+  if (!t) return;
+  const res = launchOrbitalMission(t, world.units, host.orbitalMissions);
+  host.notify(res.reason, res.ok ? 'info' : 'danger');
+}
+
+export function cmdDeployMoonHq(host: CommandHost, transportId: number): void {
+  const t = host.planets.moon.units.find((u) => u.id === transportId && u.owner === 'player');
+  if (!t) return;
+  const res = startMoonHqDeployment(t, host.planets.moon.map, host.planets.moon.buildings);
+  host.notify(res.reason, res.ok ? 'info' : 'danger');
+}
+
+export function cmdEnqueueUnit(host: CommandHost, buildingId: number, unitType: UnitTypeId): void {
+  const b = host.getActiveWorld().buildings.find((item) => item.id === buildingId && item.owner === 'player');
+  if (!b) return;
+  const res = enqueueUnitProduction(b, unitType, host.economies.player);
+  if (!res.ok) host.notify(res.reason, 'danger');
+}
+
+export function cmdCancelQueue(host: CommandHost, buildingId: number, queueIndex: number): void {
+  const b = host.getActiveWorld().buildings.find((item) => item.id === buildingId && item.owner === 'player');
+  if (b && cancelQueuedUnit(b, queueIndex, host.economies.player)) {
+    host.notify('Produktion abgebrochen (100 % Metall erstattet)', 'info');
+  }
+}
+
+export function cmdToggleHarvesterRespawn(host: CommandHost, buildingId: number): void {
+  const b = host.getActiveWorld().buildings.find((item) => item.id === buildingId && item.owner === 'player');
+  if (!b || b.type !== 'metal_refinery') return;
+  b.autoRespawnEnabled = !b.autoRespawnEnabled;
+  host.notify(
+    b.autoRespawnEnabled ? 'Sammler Auto-Respawn aktiviert (100 Metall)' : 'Sammler Auto-Respawn pausiert',
+    'info'
+  );
+}
+
+export function cmdToggleSellBuilding(host: CommandHost, buildingId: number): void {
+  const b = host.getActiveWorld().buildings.find((item) => item.id === buildingId && item.owner === 'player');
+  if (!b) return;
+  const state = startOrCancelSellBuilding(b);
+  if (state === 'started') host.notify('Abriss gestartet (3 s zum Abbrechen · +50 % Metall)', 'info');
+  else if (state === 'cancelled') host.notify('Gebäude-Abriss abgebrochen', 'info');
+}

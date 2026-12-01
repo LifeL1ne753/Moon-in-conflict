@@ -1,0 +1,191 @@
+import { getBuildingDefinition } from '../config';
+import { createHqBuildZone, makeFootprintAABB } from '../map/zones';
+import type { AStarPathfinder } from '../pathfinding/astar';
+import type {
+  BuildingEntity,
+  GameMapData,
+  GridAABB,
+  OwnerId,
+  TileCoord,
+  UnitEntity,
+  Vec2
+} from '../types/game';
+import { rerouteUnitsBlockedByFootprint } from './units';
+
+let nextBuildingId = 1;
+
+export function allocateBuildingId(): number {
+  return nextBuildingId++;
+}
+
+export function resetBuildingIdCounter(): void {
+  nextBuildingId = 1;
+}
+
+/**
+ * Erzeugt die Start-Hauptquartiere (3×3) aus map.hqs als reguläre fertige Gebäude-Entitäten.
+ */
+export function createInitialHqBuildings(map: GameMapData): BuildingEntity[] {
+  const hqDef = getBuildingDefinition('hq');
+  return map.hqs.map((hq) => ({
+    id: allocateBuildingId(),
+    type: 'hq',
+    owner: hq.owner,
+    planet: map.planet,
+    topLeft: { tx: hq.footprint.minX, ty: hq.footprint.minY },
+    widthTiles: hqDef.size[0],
+    heightTiles: hqDef.size[1],
+    footprint: { ...hq.footprint },
+    hp: hqDef.hp,
+    maxHp: hqDef.hp,
+    status: 'completed',
+    buildProgressSec: 0,
+    buildTimeSec: 0,
+    zoneId: hq.buildZone.id,
+    productionQueue: [],
+    rallyPoint: null,
+    harvesterId: null,
+    autoRespawnEnabled: false,
+    harvesterRespawnTimer: 0,
+    harvesterRespawnActive: false,
+    sellingRemainingSec: null,
+    attackCooldownSec: 0,
+    turretAngle: -Math.PI * 0.25,
+    lastDamagedAtMs: -10000,
+    catapultTimerSec: 0,
+    storedHe3: 0
+  }));
+}
+
+/**
+ * Erstellt ein entfaltetes Mond-HQ (3×3) inklusive 41×41 HQ-Bauzone auf der Mond-Karte.
+ */
+export function createDeployedMoonHq(
+  owner: OwnerId,
+  topLeft: TileCoord,
+  moonMap: GameMapData,
+  moonBuildings: BuildingEntity[],
+  moonUnits: UnitEntity[],
+  pathfinder: AStarPathfinder
+): BuildingEntity {
+  const hqDef = getBuildingDefinition('hq');
+  const id = allocateBuildingId();
+  const footprint = makeFootprintAABB(topLeft, hqDef.size[0], hqDef.size[1]);
+  const centerTx = topLeft.tx + 1;
+  const centerTy = topLeft.ty + 1;
+  const zoneId = `moon_hq_zone_${owner}_${id}`;
+  const buildZone = createHqBuildZone(zoneId, owner, centerTx, centerTy);
+
+  moonMap.zones.push(buildZone);
+  moonMap.hqs.push({
+    id: `moon_hq_${owner}_${id}`,
+    owner,
+    centerTile: { tx: centerTx, ty: centerTy },
+    footprint,
+    buildZone
+  });
+
+  setFootprintBlocked(moonMap, footprint, 2);
+  rerouteUnitsBlockedByFootprint(moonUnits, footprint, moonMap, pathfinder);
+
+  const hq: BuildingEntity = {
+    id,
+    type: 'hq',
+    owner,
+    planet: 'moon',
+    topLeft: { ...topLeft },
+    widthTiles: hqDef.size[0],
+    heightTiles: hqDef.size[1],
+    footprint,
+    hp: hqDef.hp,
+    maxHp: hqDef.hp,
+    status: 'completed',
+    buildProgressSec: 0,
+    buildTimeSec: 0,
+    zoneId,
+    productionQueue: [],
+    rallyPoint: null,
+    harvesterId: null,
+    autoRespawnEnabled: false,
+    harvesterRespawnTimer: 0,
+    harvesterRespawnActive: false,
+    sellingRemainingSec: null,
+    attackCooldownSec: 0,
+    turretAngle: -Math.PI * 0.25,
+    lastDamagedAtMs: -10000,
+    catapultTimerSec: 0,
+    storedHe3: 0
+  };
+  moonBuildings.push(hq);
+  return hq;
+}
+
+/**
+ * Bereinigt Navigationsraster und Bauzonen nach Zerstörung oder Abriss eines Gebäudes.
+ */
+export function cleanupDestroyedBuilding(building: BuildingEntity, map: GameMapData): void {
+  if (building.status === 'completed') {
+    setFootprintBlocked(map, building.footprint, 0);
+  }
+  if (building.zoneId && (building.isOutpostRadar || building.type === 'hq')) {
+    const zIdx = map.zones.findIndex((z) => z.id === building.zoneId);
+    if (zIdx >= 0) map.zones.splice(zIdx, 1);
+  }
+  if (building.type === 'hq') {
+    const hIdx = map.hqs.findIndex(
+      (h) =>
+        h.owner === building.owner &&
+        h.footprint.minX === building.footprint.minX &&
+        h.footprint.minY === building.footprint.minY
+    );
+    if (hIdx >= 0) map.hqs.splice(hIdx, 1);
+  }
+}
+
+export function setFootprintBlocked(map: GameMapData, footprint: GridAABB, value: 0 | 2): void {
+  for (let ty = footprint.minY; ty <= footprint.maxY; ty++) {
+    for (let tx = footprint.minX; tx <= footprint.maxX; tx++) {
+      if (tx >= 0 && tx < map.cols && ty >= 0 && ty < map.rows) {
+        map.blocked[ty * map.cols + tx] = value;
+      }
+    }
+  }
+}
+
+export function findFreeAdjacentTile(
+  footprint: GridAABB,
+  map: GameMapData,
+  targetWorld: Vec2 | null,
+  allowBlockedForAir: boolean
+): TileCoord | null {
+  const candidates: TileCoord[] = [];
+  const minX = footprint.minX - 1;
+  const maxX = footprint.maxX + 1;
+  const minY = footprint.minY - 1;
+  const maxY = footprint.maxY + 1;
+
+  for (let ty = minY; ty <= maxY; ty++) {
+    for (let tx = minX; tx <= maxX; tx++) {
+      const onRing = tx === minX || tx === maxX || ty === minY || ty === maxY;
+      if (!onRing) continue;
+      if (tx < 0 || tx >= map.cols || ty < 0 || ty >= map.rows) continue;
+      if (!allowBlockedForAir && map.blocked[ty * map.cols + tx] !== 0) continue;
+      candidates.push({ tx, ty });
+    }
+  }
+
+  if (candidates.length === 0) return null;
+
+  const refX = targetWorld
+    ? targetWorld.x / map.tileSize
+    : (footprint.minX + footprint.maxX + 1) * 0.5 + 1.5;
+  const refY = targetWorld ? targetWorld.y / map.tileSize : footprint.maxY + 1.5;
+
+  candidates.sort((a, b) => {
+    const da = Math.hypot(a.tx + 0.5 - refX, a.ty + 0.5 - refY);
+    const db = Math.hypot(b.tx + 0.5 - refX, b.ty + 0.5 - refY);
+    return da - db;
+  });
+
+  return candidates[0];
+}

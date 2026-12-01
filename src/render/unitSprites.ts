@@ -4,6 +4,7 @@ import {
   drawDropship,
   drawGunship,
   drawInterceptor,
+  drawOrbitalTransporter,
   drawOreHarvester
 } from './airAndHarvesterSprites';
 
@@ -41,6 +42,15 @@ export function drawUnitSprite(
       break;
     case 'tactical_dropship':
       drawDropship(ctx, unit.angle, color, timeSec);
+      break;
+    case 'orbital_transporter':
+      drawOrbitalTransporter(
+        ctx,
+        unit.angle,
+        color,
+        timeSec,
+        unit.orbital?.hasMoonHqKit ?? false
+      );
       break;
     case 'ore_harvester':
       drawOreHarvester(ctx, unit.angle, color, unit.harvester?.cargoRatio ?? 0);

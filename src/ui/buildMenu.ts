@@ -1,12 +1,17 @@
 import {
   BUILDING_DISPLAY_NAMES,
   BUILDING_SHORT_NAMES,
-  EARTH_BUILDABLE_BUILDINGS,
+  getBuildableBuildingsForPlanet,
   getBuildingDefinition,
   type BuildingTypeId
 } from '../config';
 import { checkTechRequirements } from '../simulation/buildingPlacement';
-import type { BuildingEntity, PlacementPreviewState, PlayerEconomy } from '../types/game';
+import type {
+  BuildingEntity,
+  PlacementPreviewState,
+  PlanetId,
+  PlayerEconomy
+} from '../types/game';
 
 export interface BuildMenuCallbacks {
   onSelectBuildingToPlace: (type: BuildingTypeId) => void;
@@ -21,12 +26,14 @@ interface BuildButtonRefs {
 }
 
 /**
- * Steuert das mobile-freundliche, ausklappbare Erd-Baumenü am linken Bildschirmrand
- * sowie die feste Platzierungs-Bestätigungsleiste (konfliktfrei mit Touch-Panning).
+ * Steuert das mobile-freundliche, ausklappbare Baumenü (dynamisch für Erde & Mond)
+ * sowie die feste Platzierungs-Bestätigungsleiste.
  */
 export class BuildMenuController {
+  private readonly callbacks: BuildMenuCallbacks;
   private readonly menuRoot = document.getElementById('build-menu') as HTMLElement;
   private readonly toggleBtn = document.getElementById('btn-build-menu-toggle') as HTMLButtonElement;
+  private readonly titleEl = document.getElementById('build-menu-title') as HTMLSpanElement;
   private readonly chevron = document.getElementById('build-menu-chevron') as HTMLSpanElement;
   private readonly listEl = document.getElementById('build-menu-list') as HTMLDivElement;
 
@@ -36,12 +43,13 @@ export class BuildMenuController {
   private readonly btnConfirm = document.getElementById('btn-placement-confirm') as HTMLButtonElement;
   private readonly btnCancel = document.getElementById('btn-placement-cancel') as HTMLButtonElement;
 
-  private readonly items: BuildButtonRefs[] = [];
+  private items: BuildButtonRefs[] = [];
+  private activePlanet: PlanetId = 'earth';
   private collapsed = false;
   private lastSyncKey = '';
 
   constructor(callbacks: BuildMenuCallbacks) {
-    // Auf kleinen Smartphone-Screens standardmäßig kompakt eingeklappt starten? Nein, kurz sichtbar oder bequem umschaltbar.
+    this.callbacks = callbacks;
     this.collapsed = window.innerWidth < 700;
     this.applyCollapseState();
 
@@ -53,7 +61,17 @@ export class BuildMenuController {
     this.btnConfirm.addEventListener('click', () => callbacks.onConfirmPlacement());
     this.btnCancel.addEventListener('click', () => callbacks.onCancelPlacement());
 
-    for (const type of EARTH_BUILDABLE_BUILDINGS) {
+    this.rebuildList('earth');
+  }
+
+  private rebuildList(planet: PlanetId): void {
+    this.activePlanet = planet;
+    this.lastSyncKey = '';
+    this.titleEl.textContent = planet === 'earth' ? 'BAUMENÜ (ERDE)' : 'BAUMENÜ (MOND)';
+    this.listEl.innerHTML = '';
+    this.items = [];
+
+    for (const type of getBuildableBuildingsForPlanet(planet)) {
       const def = getBuildingDefinition(type);
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -79,7 +97,7 @@ export class BuildMenuController {
       const lockEl = btn.querySelector('.build-card-lock') as HTMLDivElement;
 
       btn.addEventListener('click', () => {
-        callbacks.onSelectBuildingToPlace(type);
+        this.callbacks.onSelectBuildingToPlace(type);
         if (window.innerWidth < 700) {
           this.collapsed = true;
           this.applyCollapseState();
@@ -91,14 +109,16 @@ export class BuildMenuController {
     }
   }
 
-  /**
-   * Synchronisiert Tech-Tree-Freischaltungen, Metall-Verfügbarkeit und aktiven Platzierungs-Button.
-   */
   sync(
+    planet: PlanetId,
     buildings: BuildingEntity[],
     economy: PlayerEconomy,
     preview: PlacementPreviewState | null
   ): void {
+    if (planet !== this.activePlanet) {
+      this.rebuildList(planet);
+    }
+
     const activeType = preview?.buildingType ?? null;
     const completedTypes = buildings
       .filter((b) => b.owner === 'player' && b.status === 'completed')
@@ -106,7 +126,7 @@ export class BuildMenuController {
       .sort()
       .join(',');
     const metalBucket = Math.floor(economy.metal / 10);
-    const key = `${completedTypes}|${metalBucket}|${activeType ?? 'none'}`;
+    const key = `${planet}|${completedTypes}|${metalBucket}|${activeType ?? 'none'}`;
 
     if (key !== this.lastSyncKey) {
       this.lastSyncKey = key;
@@ -130,7 +150,6 @@ export class BuildMenuController {
       }
     }
 
-    // Feste Platzierungs-Leiste aktualisieren
     if (!preview) {
       this.placementBar.classList.add('hidden');
       return;

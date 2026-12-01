@@ -153,6 +153,70 @@ export function drawDropship(
 }
 
 /**
+ * Orbital-Transporter (docs/02 Abschnitt 3.3):
+ * Massives Raumschiff mit 3 leuchtenden Haupttriebwerken und 4 modularen Frachtcontainern in Teamfarbe.
+ */
+export function drawOrbitalTransporter(
+  ctx: CanvasRenderingContext2D,
+  angle: number,
+  color: TeamColorPreset,
+  timeSec: number,
+  hasHqKit: boolean
+): void {
+  ctx.rotate(angle);
+
+  // 3 leuchtende Haupttriebwerke am Heck
+  const thrust = 0.72 + 0.28 * Math.sin(timeSec * 20);
+  ctx.fillStyle = color.highlight;
+  ctx.globalAlpha = thrust;
+  for (const ty of [-10, 0, 10]) {
+    ctx.beginPath();
+    ctx.moveTo(-22, ty - 2.6);
+    ctx.lineTo(-22 - 7 * thrust, ty);
+    ctx.lineTo(-22, ty + 2.6);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // Massiver Raumschiff-Rumpf + seitliche Ausleger
+  ctx.fillStyle = TACTICAL_COLORS.hullDark;
+  ctx.strokeStyle = TACTICAL_COLORS.outline;
+  ctx.lineWidth = 2.5;
+  ctx.fillRect(-20, -18, 28, 36);
+  ctx.strokeRect(-20, -18, 28, 36);
+
+  ctx.fillStyle = TACTICAL_COLORS.hullMid;
+  ctx.beginPath();
+  ctx.moveTo(23, 0);
+  ctx.lineTo(12, -13);
+  ctx.lineTo(-21, -13);
+  ctx.lineTo(-21, 13);
+  ctx.lineTo(12, 13);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // 4 modulare Frachtcontainer in Teamfarbe
+  for (const [cx, cy] of [
+    [-11, -7.5],
+    [1, -7.5],
+    [-11, 2.2],
+    [1, 2.2]
+  ]) {
+    ctx.fillStyle = hasHqKit ? '#F59E0B' : color.primary;
+    ctx.fillRect(cx, cy, 9, 5.2);
+    ctx.strokeStyle = TACTICAL_COLORS.outline;
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(cx, cy, 9, 5.2);
+  }
+
+  // Brücke
+  ctx.fillStyle = color.highlight;
+  ctx.fillRect(12, -4.5, 5, 9);
+}
+
+/**
  * Autonomer Erzsammler (docs/02 & docs/05 Abschnitt 4):
  * Schwerlast-Sammler (#2B3544) mit gelb-schwarzer Frontschaufel, Teamfarben-Leuchtstreifen
  * auf der Kabine und offener Heck-Ladefläche (füllt sich golden-metallisch gemäß cargoRatio).

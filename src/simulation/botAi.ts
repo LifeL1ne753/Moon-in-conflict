@@ -17,10 +17,11 @@ import {
   findNearestValidPlacement
 } from './buildingPlacement';
 import { enqueueUnitProduction, placeBuilding } from './buildings';
+import { getBuildingCenterPx, issueManualAttackOrder } from './combat';
 import { issueMoveOrder } from './units';
 
 const BOT_TICK_INTERVAL_SEC = 1.5;
-const BOT_MAX_COMBAT_UNITS = 14;
+const BOT_MAX_COMBAT_UNITS = 16;
 const BOT_WAVE_SIZE = 5;
 
 interface BuildStep {
@@ -30,36 +31,33 @@ interface BuildStep {
 }
 
 /**
- * Regelbasierter 1vComputer-Test-Bot (Finite State Machine mit fester Build-Order)
- * für den Gegner am HQ (169, 30) gemäß docs/01 und docs/07 Abschnitt 2.3.
+ * Regelbasierter 1vComputer-Skirmish-Bot (Meilenstein 3):
+ * - Feste Build-Order in der 41×41 HQ-Zone (Rechts oben bei 169, 30)
+ * - Automatische Verteidigungsreaktion bei Angriffen auf eigene Gebäude / Sammler
+ * - Gemischte Angriffswellen (Infanterie, Raketentrupp, Buggy, Panzer, Flak, Gunship, Jäger)
+ *   Richtung Mittelquelle, Spieler-Außenposten und Spieler-HQ.
  */
 export class SkirmishBotAI {
   private tickAccumulator = 0.6;
   private waveCounter = 0;
   private unitCycleIndex = 0;
 
-  // Feste Build-Order in der 41×41 HQ-Bauzone (x ∈ [149, 189], y ∈ [10, 50])
   private readonly coreBuildOrder: BuildStep[] = [
-    // 1. Metall-Raffinerie am Südwest-Rand Richtung Startquelle (140, 40)
     { type: 'metal_refinery', preferredTile: { tx: 150, ty: 40 }, targetCount: 1 },
-    // 2. Kaserne
     { type: 'barracks', preferredTile: { tx: 158, ty: 36 }, targetCount: 1 },
-    // 3. Verteidigungstürme Richtung Mitte
     { type: 'turret_ground', preferredTile: { tx: 151, ty: 46 }, targetCount: 1 },
     { type: 'turret_aa', preferredTile: { tx: 155, ty: 48 }, targetCount: 1 },
-    // 4. Fahrzeugfabrik
     { type: 'factory', preferredTile: { tx: 162, ty: 42 }, targetCount: 1 },
-    // 5. Radar-Station innerhalb der HQ-Zone
     { type: 'radar', preferredTile: { tx: 175, ty: 34 }, targetCount: 1 },
-    // 6. Luftwaffenstützpunkt (Flugfeld)
     { type: 'airfield', preferredTile: { tx: 172, ty: 42 }, targetCount: 1 },
-    // 7. Zweite Metall-Raffinerie am Südwest-Rand
-    { type: 'metal_refinery', preferredTile: { tx: 150, ty: 44 }, targetCount: 2 }
+    { type: 'metal_refinery', preferredTile: { tx: 150, ty: 44 }, targetCount: 2 },
+    { type: 'turret_ground', preferredTile: { tx: 149, ty: 36 }, targetCount: 2 }
   ];
 
   update(
     dtSec: number,
     simTimeSec: number,
+    nowMs: number,
     map: GameMapData,
     buildings: BuildingEntity[],
     units: UnitEntity[],
@@ -71,13 +69,16 @@ export class SkirmishBotAI {
     this.tickAccumulator = 0;
 
     const ownBuildings = buildings.filter((b) => b.owner === 'opponent');
+    if (ownBuildings.length === 0) return;
+
     const isConstructingAny = ownBuildings.some((b) => b.status === 'constructing');
+    const earthEnergy = economy.planets.earth;
 
     // Phase 1: Energie-Wächter (bei Energie < 20 automatisch Kraftwerk bauen)
     const reactorConstructing = ownBuildings.some(
       (b) => b.type === 'reactor' && b.status === 'constructing'
     );
-    if (economy.energyBalance < 20 && !reactorConstructing) {
+    if (earthEnergy.energyBalance < 20 && !reactorConstructing) {
       const reactorCost = getBuildingDefinition('reactor').cost ?? 180;
       if (economy.metal >= reactorCost) {
         const spot = findNearestValidPlacement(
@@ -98,7 +99,7 @@ export class SkirmishBotAI {
       }
     }
 
-    // Phase 2: Feste Build-Order in der 41×41 HQ-Zone abarbeiten
+    // Phase 2: Feste Build-Order in der 41×41 HQ-Zone
     let allCoreBuilt = true;
     if (!isConstructingAny) {
       for (const step of this.coreBuildOrder) {
@@ -133,16 +134,95 @@ export class SkirmishBotAI {
       allCoreBuilt = false;
     }
 
-    // Phase 3: Optionaler Radar-Außenposten + Raffinerie an der eigenen Stufe-2-Quelle (124, 62)
+    // Phase 3: Radar-Außenposten + Raffinerie an Stufe-2-Mittelquelle
     if (allCoreBuilt && simTimeSec >= 75 && !isConstructingAny) {
       this.tryOutpostExpansion(map, buildings, units, economy);
     }
 
-    // Phase 4: Einheitenproduktion in Kaserne, Fabrik & Flugfeld
+    // Phase 4: Einheitenproduktion
     this.manageUnitProduction(ownBuildings, units, economy, allCoreBuilt);
 
-    // Phase 5: Sammelpunkte & Wellen-Bewegung (ab 5 Einheiten Richtung Mittelquelle / Zentrum)
-    this.manageStagingAndWaves(ownBuildings, units, map, pathfinder);
+    // Phase 5: Verteidigungsreaktion auf Angriffe (höchste Priorität)
+    const defended = this.reactToAttacks(nowMs, ownBuildings, buildings, units, map, pathfinder);
+
+    // Phase 6: Sammelpunkte & Angriffswellen Richtung Spieler
+    if (!defended) {
+      this.manageStagingAndWaves(ownBuildings, buildings, units, map, pathfinder);
+    }
+  }
+
+  private reactToAttacks(
+    nowMs: number,
+    ownBuildings: BuildingEntity[],
+    allBuildings: BuildingEntity[],
+    units: UnitEntity[],
+    map: GameMapData,
+    pathfinder: AStarPathfinder
+  ): boolean {
+    const ts = map.tileSize;
+    const recentWindowMs = 6000;
+
+    // Prüfen, ob ein eigenes Gebäude oder eigener Erzsammler gerade angegriffen wird
+    let distressPos: { x: number; y: number } | null = null;
+    for (const b of ownBuildings) {
+      if (nowMs - b.lastDamagedAtMs <= recentWindowMs) {
+        distressPos = getBuildingCenterPx(b, ts);
+        break;
+      }
+    }
+    if (!distressPos) {
+      const damagedHarv = units.find(
+        (u) =>
+          u.owner === 'opponent' &&
+          u.type === 'ore_harvester' &&
+          nowMs - u.lastDamagedAtMs <= recentWindowMs
+      );
+      if (damagedHarv) {
+        distressPos = { x: damagedHarv.x, y: damagedHarv.y };
+      }
+    }
+    if (!distressPos) return false;
+
+    // Nächstgelegenen Angreifer des Spielers nahe dem Schadensort suchen
+    const nearbyEnemy = units
+      .filter(
+        (u) =>
+          u.owner === 'player' &&
+          Math.hypot(u.x - distressPos!.x, u.y - distressPos!.y) <= 18 * ts
+      )
+      .sort(
+        (a, b) =>
+          Math.hypot(a.x - distressPos!.x, a.y - distressPos!.y) -
+          Math.hypot(b.x - distressPos!.x, b.y - distressPos!.y)
+      )[0];
+
+    const defenders = units.filter((u) => {
+      if (u.owner !== 'opponent') return false;
+      const def = getUnitDefinition(u.type);
+      if (!def.controllable || def.dps <= 0) return false;
+      return Math.hypot(u.x - distressPos!.x, u.y - distressPos!.y) <= 55 * ts;
+    });
+
+    if (defenders.length === 0) return false;
+
+    if (nearbyEnemy) {
+      issueManualAttackOrder(defenders, { kind: 'unit', unit: nearbyEnemy });
+    } else {
+      const enemyBuilding = allBuildings.find(
+        (b) =>
+          b.owner === 'player' &&
+          Math.hypot(
+            getBuildingCenterPx(b, ts).x - distressPos!.x,
+            getBuildingCenterPx(b, ts).y - distressPos!.y
+          ) <= 20 * ts
+      );
+      if (enemyBuilding) {
+        issueManualAttackOrder(defenders, { kind: 'building', building: enemyBuilding });
+      } else {
+        issueMoveOrder(defenders, distressPos, map, pathfinder);
+      }
+    }
+    return true;
   }
 
   private tryOutpostExpansion(
@@ -156,7 +236,6 @@ export class SkirmishBotAI {
     );
 
     if (!outpostZone) {
-      // Außenposten-Radar nahe eigener Stufe-2-Mittelquelle (124, 62) bauen, sofern eigene Einheit <= 12 Felder steht
       const radarCost = getBuildingDefinition('radar').cost ?? 350;
       if (economy.metal < radarCost) return;
 
@@ -179,7 +258,6 @@ export class SkirmishBotAI {
 
     if (outpostZone.pending) return;
 
-    // Raffinerie in den fertigen Radar-Außenposten setzen
     const hasOutpostRefinery = buildings.some(
       (b) =>
         b.owner === 'opponent' &&
@@ -222,8 +300,7 @@ export class SkirmishBotAI {
     );
     if (combatUnits.length >= BOT_MAX_COMBAT_UNITS) return;
 
-    // Solange Kerngebäude noch fehlen, Metall-Puffer für Basisbau bewahren
-    const metalReserve = allCoreBuilt ? 120 : 280;
+    const metalReserve = allCoreBuilt ? 100 : 260;
     if (economy.metal < metalReserve) return;
 
     const barracks = ownBuildings.find((b) => b.type === 'barracks' && b.status === 'completed');
@@ -258,6 +335,7 @@ export class SkirmishBotAI {
 
   private manageStagingAndWaves(
     ownBuildings: BuildingEntity[],
+    allBuildings: BuildingEntity[],
     units: UnitEntity[],
     map: GameMapData,
     pathfinder: AStarPathfinder
@@ -265,7 +343,6 @@ export class SkirmishBotAI {
     const ts = map.tileSize;
     const stagingWorld = { x: 146 * ts, y: 52 * ts };
 
-    // Sammelpunkte für alle eigenen Produktionsgebäude am Südwest-Ausgang der Basis setzen
     for (const b of ownBuildings) {
       if (b.status !== 'completed') continue;
       if (b.type === 'barracks' || b.type === 'factory' || b.type === 'airfield') {
@@ -273,24 +350,39 @@ export class SkirmishBotAI {
       }
     }
 
-    // Freie Kampfeinheiten nahe Sammelpunkt gruppieren und ab 5 Stück losschicken
     const idleStaged = units.filter((u) => {
       if (u.owner !== 'opponent') return false;
-      if (!getUnitDefinition(u.type).controllable) return false;
-      if (u.path.length > 0) return false;
+      const def = getUnitDefinition(u.type);
+      if (!def.controllable || def.dps <= 0) return false;
+      if (u.path.length > 0 || u.manualTargetUnitId !== null || u.manualTargetBuildingId !== null) {
+        return false;
+      }
       const dist = Math.hypot(u.x - stagingWorld.x, u.y - stagingWorld.y) / ts;
-      return dist <= 16;
+      return dist <= 18;
     });
 
     if (idleStaged.length >= BOT_WAVE_SIZE) {
       const wave = idleStaged.slice(0, BOT_WAVE_SIZE);
-      // Erste Welle sichert Stufe-2-Mittelquelle (ermöglicht Radar-Außenposten), danach Richtung Zentrum
-      const destination =
-        this.waveCounter % 2 === 0
-          ? { x: 129 * ts, y: 57 * ts }
-          : { x: 113 * ts, y: 74 * ts };
-      this.waveCounter++;
-      issueMoveOrder(wave, destination, map, pathfinder);
+      const waveIdx = this.waveCounter++;
+
+      // Welle 0: Stufe-2-Mittelquelle sichern, Welle 1: Kartenmitte, ab Welle 2+: direkter Druck auf Spielerbasis!
+      if (waveIdx === 0) {
+        issueMoveOrder(wave, { x: 129 * ts, y: 57 * ts }, map, pathfinder);
+      } else if (waveIdx === 1) {
+        issueMoveOrder(wave, { x: 100 * ts, y: 75 * ts }, map, pathfinder);
+      } else {
+        const playerTargetBuilding =
+          allBuildings.find((b) => b.owner === 'player' && b.type === 'metal_refinery') ??
+          allBuildings.find((b) => b.owner === 'player' && b.type === 'hq') ??
+          allBuildings.find((b) => b.owner === 'player');
+
+        if (playerTargetBuilding) {
+          const targetCenter = getBuildingCenterPx(playerTargetBuilding, ts);
+          issueMoveOrder(wave, targetCenter, map, pathfinder);
+        } else {
+          issueMoveOrder(wave, { x: 32 * ts, y: 118 * ts }, map, pathfinder);
+        }
+      }
     }
   }
 }

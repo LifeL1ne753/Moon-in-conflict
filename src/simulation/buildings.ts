@@ -11,59 +11,47 @@ import type { AStarPathfinder } from '../pathfinding/astar';
 import type {
   BuildingEntity,
   GameMapData,
-  GridAABB,
   OwnerId,
   PlayerEconomy,
   TileCoord,
-  UnitEntity,
-  Vec2
+  UnitEntity
 } from '../types/game';
+import {
+  allocateBuildingId,
+  cleanupDestroyedBuilding,
+  findFreeAdjacentTile,
+  resetBuildingIdCounter,
+  setFootprintBlocked
+} from './buildingLifecycle';
 import { validateBuildingPlacement } from './buildingPlacement';
-import { recalculateEconomyStats, refundMetal, spendMetal } from './economy';
+import { refundMetal, spendMetal } from './economy';
 import { createUnit, issueMoveOrder, rerouteUnitsBlockedByFootprint } from './units';
 
-let nextBuildingId = 1;
+export {
+  cleanupDestroyedBuilding,
+  createDeployedMoonHq,
+  createInitialHqBuildings,
+  findFreeAdjacentTile,
+  setFootprintBlocked
+} from './buildingLifecycle';
+
 let nextQueueItemId = 1;
 const MAX_PRODUCTION_QUEUE = 6;
+
+export function resetBuildingIdCounters(): void {
+  resetBuildingIdCounter();
+  nextQueueItemId = 1;
+}
 
 export interface BuildingUpdateCallbacks {
   onBuildingCompleted?: (building: BuildingEntity) => void;
   onBuildingSold?: (building: BuildingEntity, refundAmount: number) => void;
   onUnitSpawned?: (unit: UnitEntity, producer: BuildingEntity) => void;
+  onEconomyDirty?: (owner: OwnerId) => void;
 }
 
 /**
- * Erzeugt die Start-Hauptquartiere (3×3) aus map.hqs als reguläre fertige Gebäude-Entitäten.
- */
-export function createInitialHqBuildings(map: GameMapData): BuildingEntity[] {
-  const hqDef = getBuildingDefinition('hq');
-  return map.hqs.map((hq) => ({
-    id: nextBuildingId++,
-    type: 'hq',
-    owner: hq.owner,
-    topLeft: { tx: hq.footprint.minX, ty: hq.footprint.minY },
-    widthTiles: hqDef.size[0],
-    heightTiles: hqDef.size[1],
-    footprint: { ...hq.footprint },
-    hp: hqDef.hp,
-    maxHp: hqDef.hp,
-    status: 'completed',
-    buildProgressSec: 0,
-    buildTimeSec: 0,
-    zoneId: hq.buildZone.id,
-    productionQueue: [],
-    rallyPoint: null,
-    harvesterId: null,
-    autoRespawnEnabled: false,
-    harvesterRespawnTimer: 0,
-    harvesterRespawnActive: false,
-    sellingRemainingSec: null
-  }));
-}
-
-/**
- * Platziert ein neues Gebäude (nach vollständiger Validierung), bucht Metall ab und
- * startet die Bauzeit. Das A*-Navigationsraster wird beim Fertigstellen sofort aktualisiert.
+ * Platziert ein neues Gebäude (nach vollständiger Validierung), bucht Metall ab und startet die Bauzeit.
  */
 export function placeBuilding(
   owner: OwnerId,
@@ -96,13 +84,12 @@ export function placeBuilding(
   }
 
   const [w, h] = def.size;
-  const id = nextBuildingId++;
+  const id = allocateBuildingId();
   const footprint = makeFootprintAABB(topLeft, w, h);
 
   let zoneId: string | undefined;
   if (validation.createsOutpostZone) {
     zoneId = `outpost_zone_${id}`;
-    // Reserviert die 12×12-AABB sofort gegen Überschneidung (wird bei Fertigstellung für Raffinerien aktiv)
     map.zones.push(createRadarOutpostZone(zoneId, owner, id, topLeft, true));
   }
 
@@ -110,6 +97,7 @@ export function placeBuilding(
     id,
     type: buildingType,
     owner,
+    planet: map.planet,
     topLeft: { ...topLeft },
     widthTiles: w,
     heightTiles: h,
@@ -127,7 +115,12 @@ export function placeBuilding(
     autoRespawnEnabled: def.harvesterAutoRespawnDefault ?? true,
     harvesterRespawnTimer: 0,
     harvesterRespawnActive: false,
-    sellingRemainingSec: null
+    sellingRemainingSec: null,
+    attackCooldownSec: 0,
+    turretAngle: -Math.PI * 0.25,
+    lastDamagedAtMs: -10000,
+    catapultTimerSec: 0,
+    storedHe3: 0
   };
 
   buildings.push(building);
@@ -135,8 +128,8 @@ export function placeBuilding(
 }
 
 /**
- * Aktualisiert Baufortschritt, Navigationsraster bei Fertigstellung, Einheiten-Warteschlangen
- * und Verkaufs-Countdowns aller Gebäude.
+ * Aktualisiert Baufortschritt, Navigationsraster, Einheiten-Warteschlangen und Abriss-Countdowns
+ * auf einem Planeten (unter Berücksichtigung des lokalen Planeten-Stromnetzes).
  */
 export function updateBuildings(
   dtSec: number,
@@ -150,8 +143,8 @@ export function updateBuildings(
   for (let i = buildings.length - 1; i >= 0; i--) {
     const b = buildings[i];
     const econ = economies[b.owner];
+    const speedMult = econ.planets[map.planet].speedMultiplier;
 
-    // 1. Verkaufs-Countdown (3 s Bestätigung -> 50 % Metall-Rückerstattung)
     if (b.sellingRemainingSec !== null) {
       b.sellingRemainingSec -= dtSec;
       if (b.sellingRemainingSec <= 0) {
@@ -160,26 +153,27 @@ export function updateBuildings(
       }
     }
 
-    // 2. Baufortschritt (verlangsamt um -50 % bei Energiemangel)
     if (b.status === 'constructing') {
-      b.buildProgressSec += dtSec * econ.speedMultiplier;
+      b.buildProgressSec += dtSec * speedMult;
       if (b.buildProgressSec >= b.buildTimeSec) {
         b.buildProgressSec = b.buildTimeSec;
         b.status = 'completed';
 
-        // Sofortige Aktualisierung des A*-Navigationsrasters!
         setFootprintBlocked(map, b.footprint, 2);
         rerouteUnitsBlockedByFootprint(units, b.footprint, map, pathfinder);
 
-        // Radar-Außenposten-Zone für Raffinerien freischalten
         if (b.isOutpostRadar && b.zoneId) {
           const zone = map.zones.find((z) => z.id === b.zoneId);
           if (zone) zone.pending = false;
         }
 
-        // Standard-Sammelpunkt für Produktionsgebäude (südlich/östlich)
         if (getProducibleUnitsForBuilding(b.type).length > 0 && !b.rallyPoint) {
-          const defaultTile = findFreeAdjacentTile(b.footprint, map, null, false);
+          const defaultTile = findFreeAdjacentTile(
+            b.footprint,
+            map,
+            null,
+            b.type === 'airfield' || b.type === 'spaceport'
+          );
           if (defaultTile) {
             b.rallyPoint = {
               x: (defaultTile.tx + 0.5) * map.tileSize,
@@ -188,16 +182,15 @@ export function updateBuildings(
           }
         }
 
-        recalculateEconomyStats(econ, buildings);
+        callbacks.onEconomyDirty?.(b.owner);
         callbacks.onBuildingCompleted?.(b);
       }
       continue;
     }
 
-    // 3. Einheitenproduktion (Warteschlange mit Low-Power-Multiplikator)
     if (b.productionQueue.length > 0) {
       const current = b.productionQueue[0];
-      current.elapsedSec += dtSec * econ.speedMultiplier;
+      current.elapsedSec += dtSec * speedMult;
 
       if (current.elapsedSec >= current.totalTimeSec) {
         const unitDef = getUnitDefinition(current.unitType);
@@ -208,7 +201,7 @@ export function updateBuildings(
           b.productionQueue.shift();
           const spawnX = (spawnTile.tx + 0.5) * map.tileSize;
           const spawnY = (spawnTile.ty + 0.5) * map.tileSize;
-          const unit = createUnit(current.unitType, b.owner, spawnX, spawnY);
+          const unit = createUnit(current.unitType, b.owner, map.planet, spawnX, spawnY);
           units.push(unit);
 
           if (b.rallyPoint) {
@@ -268,7 +261,9 @@ export function cancelQueuedUnit(
   return true;
 }
 
-export function startOrCancelSellBuilding(building: BuildingEntity): 'started' | 'cancelled' | 'blocked' {
+export function startOrCancelSellBuilding(
+  building: BuildingEntity
+): 'started' | 'cancelled' | 'blocked' {
   const def = getBuildingDefinition(building.type);
   if (!def.sellable) return 'blocked';
 
@@ -293,24 +288,13 @@ function completeSellBuilding(
   const refund = Math.round((def.cost ?? 0) * BUILDINGS_CONFIG.buildingRules.sellRefundRatio);
   refundMetal(economy, refund);
 
-  // Offene Produktions-Warteschlange voll erstatten
   for (const item of building.productionQueue) {
     refundMetal(economy, item.cost);
   }
   building.productionQueue = [];
 
-  // Navigationsraster wieder freigeben
-  if (building.status === 'completed') {
-    setFootprintBlocked(map, building.footprint, 0);
-  }
+  cleanupDestroyedBuilding(building, map);
 
-  // Radar-Außenposten-Zone entfernen (Raffinerien bleiben gemäß docs/03 stehen!)
-  if (building.zoneId && building.isOutpostRadar) {
-    const zIdx = map.zones.findIndex((z) => z.id === building.zoneId);
-    if (zIdx >= 0) map.zones.splice(zIdx, 1);
-  }
-
-  // Bei Abriss einer Metall-Raffinerie zugehörigen Erzsammler entfernen (docs/03 Abschnitt 0.4)
   if (building.type === 'metal_refinery' && building.harvesterId !== null) {
     const hIdx = units.findIndex((u) => u.id === building.harvesterId);
     if (hIdx >= 0) {
@@ -325,59 +309,6 @@ function completeSellBuilding(
   }
 
   buildings.splice(indexInArray, 1);
-  recalculateEconomyStats(economy, buildings);
+  callbacks.onEconomyDirty?.(building.owner);
   callbacks.onBuildingSold?.(building, refund);
-}
-
-export function setFootprintBlocked(map: GameMapData, footprint: GridAABB, value: 0 | 2): void {
-  for (let ty = footprint.minY; ty <= footprint.maxY; ty++) {
-    for (let tx = footprint.minX; tx <= footprint.maxX; tx++) {
-      if (tx >= 0 && tx < map.cols && ty >= 0 && ty < map.rows) {
-        map.blocked[ty * map.cols + tx] = value;
-      }
-    }
-  }
-}
-
-/**
- * Sucht ein freies Nachbarfeld rund um eine Gebäude-Grundfläche (bevorzugt Richtung Zielpunkt).
- */
-export function findFreeAdjacentTile(
-  footprint: GridAABB,
-  map: GameMapData,
-  targetWorld: Vec2 | null,
-  allowBlockedForAir: boolean
-): TileCoord | null {
-  const candidates: TileCoord[] = [];
-  const minX = footprint.minX - 1;
-  const maxX = footprint.maxX + 1;
-  const minY = footprint.minY - 1;
-  const maxY = footprint.maxY + 1;
-
-  for (let ty = minY; ty <= maxY; ty++) {
-    for (let tx = minX; tx <= maxX; tx++) {
-      const onRing = tx === minX || tx === maxX || ty === minY || ty === maxY;
-      if (!onRing) continue;
-      if (tx < 0 || tx >= map.cols || ty < 0 || ty >= map.rows) continue;
-      if (!allowBlockedForAir && map.blocked[ty * map.cols + tx] !== 0) continue;
-      candidates.push({ tx, ty });
-    }
-  }
-
-  if (candidates.length === 0) return null;
-
-  const refX = targetWorld
-    ? targetWorld.x / map.tileSize
-    : (footprint.minX + footprint.maxX + 1) * 0.5 + 1.5;
-  const refY = targetWorld
-    ? targetWorld.y / map.tileSize
-    : footprint.maxY + 1.5;
-
-  candidates.sort((a, b) => {
-    const da = Math.hypot(a.tx + 0.5 - refX, a.ty + 0.5 - refY);
-    const db = Math.hypot(b.tx + 0.5 - refX, b.ty + 0.5 - refY);
-    return da - db;
-  });
-
-  return candidates[0];
 }

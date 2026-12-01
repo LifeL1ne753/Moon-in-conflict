@@ -48,11 +48,26 @@ export class StructureRenderer {
         color,
         this.hazardPattern,
         timeSec,
-        isLowPower
+        isLowPower,
+        building.turretAngle
       );
     }
 
     ctx.globalAlpha = 1;
+
+    // HP-Balken bei beschädigten oder ausgewählten Gebäuden (docs/05 Abschnitt 4)
+    if (building.hp < building.maxHp || isSelected) {
+      const hpRatio = Math.max(0, Math.min(1, building.hp / building.maxHp));
+      const hpColor =
+        hpRatio > 0.55 ? '#22C55E' : hpRatio > 0.25 ? '#F59E0B' : '#EF4444';
+      this.drawProgressBar(ctx, x + 4, y - 9, w - 8, 5, hpRatio, hpColor);
+    }
+
+    // ³He-Extraktor: Katapult-Ladebalken
+    if (building.type === 'he3_extractor' && building.status === 'completed') {
+      const ratio = Math.min(1, building.catapultTimerSec / 30);
+      this.drawProgressBar(ctx, x + 6, y + h + 3, w - 12, 5, ratio, '#22D3EE');
+    }
 
     if (building.status === 'constructing') {
       const ratio =
@@ -84,7 +99,7 @@ export class StructureRenderer {
       this.drawProgressBar(
         ctx,
         x + 6,
-        y - 12,
+        y - 18,
         w - 12,
         7,
         ratio,

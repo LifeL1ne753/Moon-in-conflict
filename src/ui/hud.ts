@@ -1,25 +1,40 @@
 import {
   BUILDING_DISPLAY_NAMES,
-  BUILDINGS_CONFIG,
   getBuildingDefinition,
   getProducibleUnitsForBuilding,
   getUnitDefinition,
   UNIT_COUNTER_HINTS,
   UNIT_DISPLAY_NAMES,
-  UNIT_SHORT_NAMES,
   type UnitTypeId
 } from '../config';
 import { TEAM_COLOR_PRESETS } from '../config/themes';
 import { HARVESTER_STATE_LABELS } from '../simulation/harvester';
+import { getTransportCapacityInfo } from '../simulation/transport';
 import type {
   BuildingEntity,
+  MatchResult,
+  OrbitalTransitMission,
+  PlanetAlert,
+  PlanetId,
   PlayerEconomy,
   TeamColorId,
   UnitEntity
 } from '../types/game';
+import {
+  buildBuildingContextKey,
+  renderBuildingContextActions,
+  type BuildingContextCallbacks
+} from './buildingContextActions';
+import {
+  buildUnitContextKey,
+  renderUnitContextActions,
+  type UnitContextCallbacks
+} from './unitContextActions';
 
-export interface HudCallbacks {
+export interface HudCallbacks extends UnitContextCallbacks, BuildingContextCallbacks {
   onColorChange: (color: TeamColorId) => void;
+  onSwitchPlanet: (planet: PlanetId) => void;
+  onOpenOrbitView: () => void;
   onToggleGrid: () => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
@@ -28,22 +43,29 @@ export interface HudCallbacks {
   onJumpEnemyHq: () => void;
   onSelectVisibleType: (type: UnitTypeId) => void;
   onDeselect: () => void;
-  onEnqueueUnit: (buildingId: number, unitType: UnitTypeId) => void;
-  onCancelQueueItem: (buildingId: number, queueIndex: number) => void;
-  onToggleHarvesterRespawn: (buildingId: number) => void;
-  onToggleSellBuilding: (buildingId: number) => void;
+  onRestartMatch: () => void;
 }
 
 export class HudController {
   private readonly callbacks: HudCallbacks;
 
+  private readonly btnPlanetEarth = document.getElementById('btn-planet-earth') as HTMLButtonElement;
+  private readonly btnPlanetMoon = document.getElementById('btn-planet-moon') as HTMLButtonElement;
+  private readonly alertDotEarth = document.getElementById('alert-dot-earth') as HTMLSpanElement;
+  private readonly alertDotMoon = document.getElementById('alert-dot-moon') as HTMLSpanElement;
+
   private readonly metalValue = document.getElementById('res-metal-value') as HTMLSpanElement;
   private readonly metalRate = document.getElementById('res-metal-rate') as HTMLSpanElement;
   private readonly energyPill = document.getElementById('res-energy-pill') as HTMLDivElement;
+  private readonly energyLabel = document.getElementById('res-energy-label') as HTMLSpanElement;
   private readonly energyBalance = document.getElementById('res-energy-balance') as HTMLSpanElement;
   private readonly energyDetail = document.getElementById('res-energy-detail') as HTMLSpanElement;
   private readonly lowPowerBadge = document.getElementById('res-low-power-badge') as HTMLSpanElement;
+  private readonly he3Value = document.getElementById('res-he3-value') as HTMLSpanElement;
+  private readonly he3Boost = document.getElementById('res-he3-boost') as HTMLSpanElement;
+  private readonly orbitalPill = document.getElementById('orbital-transit-pill') as HTMLDivElement;
 
+  private readonly btnOrbitView = document.getElementById('btn-orbit-view') as HTMLButtonElement;
   private readonly btnGrid = document.getElementById('btn-grid-toggle') as HTMLButtonElement;
   private readonly btnZoomIn = document.getElementById('btn-zoom-in') as HTMLButtonElement;
   private readonly btnZoomOut = document.getElementById('btn-zoom-out') as HTMLButtonElement;
@@ -56,22 +78,31 @@ export class HudController {
   private readonly selectionTitle = document.getElementById('selection-title') as HTMLDivElement;
   private readonly selectionMeta = document.getElementById('selection-meta') as HTMLDivElement;
   private readonly contextActions = document.getElementById('context-actions') as HTMLDivElement;
-  private readonly btnSelectVisibleType = document.getElementById(
-    'btn-select-visible-type'
-  ) as HTMLButtonElement;
+  private readonly btnSelectVisibleType = document.getElementById('btn-select-visible-type') as HTMLButtonElement;
   private readonly btnDeselect = document.getElementById('btn-deselect') as HTMLButtonElement;
   private readonly toastContainer = document.getElementById('toast-container') as HTMLDivElement;
+
+  private readonly resultOverlay = document.getElementById('match-result-overlay') as HTMLElement;
+  private readonly resultCard = document.getElementById('result-card') as HTMLDivElement;
+  private readonly resultHeading = document.getElementById('result-heading') as HTMLHeadingElement;
+  private readonly resultReason = document.getElementById('result-reason') as HTMLParagraphElement;
+  private readonly resultStats = document.getElementById('result-stats') as HTMLDivElement;
+  private readonly btnRestart = document.getElementById('btn-restart-match') as HTMLButtonElement;
 
   private readonly colorButtons: HTMLButtonElement[];
   private activeSelectType: UnitTypeId | null = null;
   private lastZoomText = '';
   private lastResourceKey = '';
   private lastContextKey = '';
+  private shownResult = false;
 
   constructor(callbacks: HudCallbacks) {
     this.callbacks = callbacks;
     this.colorButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.color-swatch'));
 
+    this.btnPlanetEarth.addEventListener('click', () => callbacks.onSwitchPlanet('earth'));
+    this.btnPlanetMoon.addEventListener('click', () => callbacks.onSwitchPlanet('moon'));
+    this.btnOrbitView.addEventListener('click', () => callbacks.onOpenOrbitView());
     this.btnGrid.addEventListener('click', () => callbacks.onToggleGrid());
     this.btnZoomIn.addEventListener('click', () => callbacks.onZoomIn());
     this.btnZoomOut.addEventListener('click', () => callbacks.onZoomOut());
@@ -81,12 +112,10 @@ export class HudController {
     this.btnJumpEnemy.addEventListener('click', () => callbacks.onJumpEnemyHq());
 
     this.btnSelectVisibleType.addEventListener('click', () => {
-      if (this.activeSelectType) {
-        callbacks.onSelectVisibleType(this.activeSelectType);
-      }
+      if (this.activeSelectType) callbacks.onSelectVisibleType(this.activeSelectType);
     });
-
     this.btnDeselect.addEventListener('click', () => callbacks.onDeselect());
+    this.btnRestart.addEventListener('click', () => callbacks.onRestartMatch());
 
     for (const btn of this.colorButtons) {
       const colorId = btn.dataset.color as TeamColorId;
@@ -124,67 +153,85 @@ export class HudController {
     this.zoomLabel.textContent = text;
   }
 
-  /**
-   * Aktualisiert Metall- und Energie-Anzeige (inkl. Energiemangel-Warnung -50 %).
-   */
-  updateEconomy(economy: PlayerEconomy): void {
+  syncPlanetBar(
+    activePlanet: PlanetId,
+    alerts: Record<PlanetId, PlanetAlert | null>,
+    missions: OrbitalTransitMission[]
+  ): void {
+    this.btnPlanetEarth.classList.toggle('active', activePlanet === 'earth');
+    this.btnPlanetMoon.classList.toggle('active', activePlanet === 'moon');
+    this.alertDotEarth.classList.toggle('hidden', alerts.earth === null);
+    this.alertDotMoon.classList.toggle('hidden', alerts.moon === null);
+
+    const playerMissions = missions.filter((m) => m.unit.owner === 'player');
+    if (playerMissions.length === 0) {
+      this.orbitalPill.classList.add('hidden');
+    } else {
+      const m = playerMissions[0];
+      const dest = m.toPlanet === 'moon' ? 'Mond' : 'Erde';
+      this.orbitalPill.textContent = `Transit → ${dest} ${Math.ceil(m.remainingSec)}s`;
+      this.orbitalPill.classList.remove('hidden');
+    }
+  }
+
+  updateEconomy(economy: PlayerEconomy, activePlanet: PlanetId): void {
+    const pEnergy = economy.planets[activePlanet];
     const metalInt = Math.floor(economy.metal);
+    const he3Int = Math.floor(economy.he3);
     const totalRate = Math.round(economy.passiveMetalPerSec + economy.recentOreMetalPerSec);
-    const key = `${metalInt}|${totalRate}|${economy.energyProduced}|${economy.energyConsumed}`;
+    const key = `${activePlanet}|${metalInt}|${totalRate}|${pEnergy.energyProduced}|${pEnergy.energyConsumed}|${he3Int}|${economy.he3BoostActive}`;
     if (key === this.lastResourceKey) return;
     this.lastResourceKey = key;
 
     this.metalValue.textContent = metalInt.toLocaleString('de-DE');
     this.metalRate.textContent = `+${totalRate}/s`;
 
-    const bal = economy.energyBalance;
+    this.energyLabel.textContent = activePlanet === 'earth' ? 'E (ERDE)' : 'E (MOND)';
+    const bal = pEnergy.energyBalance;
     this.energyBalance.textContent = bal >= 0 ? `+${bal}` : `${bal}`;
-    this.energyDetail.textContent = `${economy.energyProduced} / ${economy.energyConsumed}`;
-    this.energyPill.classList.toggle('low-power', economy.isLowPower);
-    this.lowPowerBadge.classList.toggle('hidden', !economy.isLowPower);
+    this.energyDetail.textContent = `${pEnergy.energyProduced} / ${pEnergy.energyConsumed}`;
+    this.energyPill.classList.toggle('low-power', pEnergy.isLowPower);
+    this.lowPowerBadge.classList.toggle('hidden', !pEnergy.isLowPower);
+
+    this.he3Value.textContent = he3Int.toLocaleString('de-DE');
+    this.he3Boost.classList.toggle('hidden', !economy.he3BoostActive);
   }
 
-  /**
-   * Synchronisiert die untere Aktionsleiste für Einheiten ODER Gebäude (inkl. Produktion,
-   * Raffinerie-Auto-Respawn-Toggle und Gebäude-Abriss).
-   */
   updateSelection(
     selectedUnits: UnitEntity[],
     selectedBuilding: BuildingEntity | null,
-    economy: PlayerEconomy
+    economy: PlayerEconomy,
+    activePlanet: PlanetId
   ): void {
     if (selectedBuilding) {
-      this.renderBuildingSelection(selectedBuilding, economy);
+      this.renderBuildingSelection(selectedBuilding, economy, activePlanet);
       return;
     }
-
-    this.contextActions.classList.add('hidden');
-    this.contextActions.innerHTML = '';
-    this.lastContextKey = '';
 
     const count = selectedUnits.length;
     this.btnDeselect.disabled = count === 0;
 
     if (count === 0) {
+      this.clearContextActions();
       this.activeSelectType = null;
       this.btnSelectVisibleType.disabled = true;
       this.selectionTitle.textContent = 'Keine Auswahl';
       this.selectionMeta.textContent =
-        'Baumenü links öffnen · Halten & Ziehen verschiebt die Karte · Kurzes Tippen wählt Gebäude & Einheiten';
+        'Baumenü links öffnen · Halten & Ziehen verschiebt Karte · Kurzes Tippen wählt oder greift Feinde an';
       return;
     }
 
     const first = selectedUnits[0];
     const firstDef = getUnitDefinition(first.type);
 
-    // Sonderregel autonomer Erzsammler: Nur Status-Anzeige, keine Bewegungsbefehle
     if (first.type === 'ore_harvester' && first.harvester) {
+      this.clearContextActions();
       this.activeSelectType = null;
       this.btnSelectVisibleType.disabled = true;
       const stateLabel = HARVESTER_STATE_LABELS[first.harvester.state] ?? first.harvester.state;
       const cargoPct = Math.round(first.harvester.cargoRatio * 100);
       this.selectionTitle.textContent = `${UNIT_DISPLAY_NAMES.ore_harvester} (Autonom)`;
-      this.selectionMeta.textContent = `HP ${first.hp}/${first.maxHp} · Status: ${stateLabel} · Ladung: ${cargoPct}% · Nicht manuell steuerbar`;
+      this.selectionMeta.textContent = `HP ${Math.ceil(first.hp)}/${first.maxHp} · Status: ${stateLabel} · Ladung: ${cargoPct}%`;
       return;
     }
 
@@ -195,19 +242,72 @@ export class HudController {
     if (allSameType) {
       const name = UNIT_DISPLAY_NAMES[first.type];
       const domainLabel = firstDef.domain === 'air' ? 'Luft (VTOL)' : 'Boden (A*)';
+      const cap = getTransportCapacityInfo(first);
+      const extraCargo = cap.isTransport ? ` · Fracht: ${cap.label}` : '';
       this.selectionTitle.textContent = count === 1 ? name : `${count}× ${name}`;
       this.selectionMeta.textContent =
-        `HP ${first.hp}/${first.maxHp} · Tempo ${firstDef.speed} F/s · ${domainLabel} · ${UNIT_COUNTER_HINTS[first.type]}`;
+        `HP ${Math.ceil(first.hp)}/${first.maxHp} · DPS ${firstDef.dps} · RW ${firstDef.range} · ${domainLabel}${extraCargo} · ${UNIT_COUNTER_HINTS[first.type]}`;
     } else {
       const typesCount = new Set(selectedUnits.map((u) => u.type)).size;
       this.selectionTitle.textContent = `${count} Einheiten ausgewählt (${typesCount} Typen)`;
       this.selectionMeta.textContent =
-        'Kurzes Tippen auf freies Feld erteilt Bewegungsbefehl · Halten & Ziehen verschiebt die Karte.';
+        'Kurzes Tippen auf Feld bewegt · Tippen auf Feind greift gezielt an · Tippen auf Transporter lädt ein';
+    }
+
+    if (count === 1) {
+      const unitCtxKey = buildUnitContextKey(first, economy);
+      if (unitCtxKey !== this.lastContextKey) {
+        this.lastContextKey = unitCtxKey;
+        renderUnitContextActions(this.contextActions, first, economy, this.callbacks);
+      }
+    } else {
+      this.clearContextActions();
     }
   }
 
-  private renderBuildingSelection(building: BuildingEntity, economy: PlayerEconomy): void {
+  syncMatchResult(result: MatchResult | null, playerHe3Harvested: number): void {
+    if (!result) {
+      if (this.shownResult) {
+        this.shownResult = false;
+        this.resultOverlay.classList.add('hidden');
+      }
+      return;
+    }
+    if (this.shownResult) return;
+    this.shownResult = true;
+
+    const isVictory = result.winner === 'player';
+    this.resultCard.classList.toggle('defeat', !isVictory);
+    this.resultHeading.textContent = isVictory ? 'SIEG' : 'NIEDERLAGE';
+    this.resultReason.textContent = result.reason;
+
+    const mins = Math.floor(result.stats.durationSec / 60);
+    const secs = Math.floor(result.stats.durationSec % 60);
+    const durStr = `${mins}:${secs.toString().padStart(2, '0')} min`;
+
+    this.resultStats.innerHTML = `
+      <div class="stat-box"><div class="stat-box-label">Spieldauer</div><div class="stat-box-value">${durStr}</div></div>
+      <div class="stat-box"><div class="stat-box-label">³He gefördert</div><div class="stat-box-value">${Math.floor(playerHe3Harvested)} ³He</div></div>
+      <div class="stat-box"><div class="stat-box-label">Einheiten gebaut / verloren</div><div class="stat-box-value">${result.stats.unitsBuilt.player} / ${result.stats.unitsLost.player}</div></div>
+      <div class="stat-box"><div class="stat-box-label">Feind-Gebäude zerstört</div><div class="stat-box-value">${result.stats.buildingsDestroyed.player}</div></div>
+    `;
+    this.resultOverlay.classList.remove('hidden');
+  }
+
+  private clearContextActions(): void {
+    if (this.lastContextKey === '') return;
+    this.contextActions.classList.add('hidden');
+    this.contextActions.innerHTML = '';
+    this.lastContextKey = '';
+  }
+
+  private renderBuildingSelection(
+    building: BuildingEntity,
+    economy: PlayerEconomy,
+    activePlanet: PlanetId
+  ): void {
     const def = getBuildingDefinition(building.type);
+    const pEnergy = economy.planets[activePlanet];
     this.activeSelectType = null;
     this.btnSelectVisibleType.disabled = true;
     this.btnDeselect.disabled = false;
@@ -221,14 +321,19 @@ export class HudController {
     this.selectionTitle.textContent =
       building.status === 'constructing' ? `${name} (Im Bau · ${progressPct}%)` : name;
 
-    const energyEff = building.type === 'fusion_reactor' ? (def.energyIdle ?? 20) : def.energy;
-    const energyLabel = energyEff >= 0 ? `+${energyEff} Energie` : `${energyEff} Energie`;
-
+    const energyEff =
+      building.type === 'fusion_reactor'
+        ? economy.he3BoostActive
+          ? def.energy
+          : (def.energyIdle ?? 20)
+        : def.energy;
+    const energyLabel = energyEff >= 0 ? `+${energyEff} E` : `${energyEff} E`;
     const producibleUnits = getProducibleUnitsForBuilding(building.type);
+
     if (building.status === 'constructing') {
-      this.selectionMeta.textContent = `Bauzeit ${building.buildTimeSec}s${economy.isLowPower ? ' (Energiemangel: -50% Tempo)' : ''} · HP ${building.hp}/${building.maxHp}`;
+      this.selectionMeta.textContent = `Bauzeit ${building.buildTimeSec}s${pEnergy.isLowPower ? ' (Energiemangel: -50%)' : ''} · HP ${Math.ceil(building.hp)}/${building.maxHp}`;
     } else if (producibleUnits.length > 0) {
-      this.selectionMeta.textContent = `HP ${building.hp}/${building.maxHp} · ${energyLabel} · Kurzes Tippen auf Karte setzt Sammelpunkt`;
+      this.selectionMeta.textContent = `HP ${Math.ceil(building.hp)}/${building.maxHp} · ${energyLabel} · Kurzes Tippen auf Karte setzt Sammelpunkt`;
     } else if (building.type === 'metal_refinery') {
       const harvStatus = building.harvesterId
         ? 'Erzsammler aktiv'
@@ -237,98 +342,24 @@ export class HudController {
           : building.autoRespawnEnabled
             ? 'Wartet auf 100 Metall'
             : 'Auto-Respawn pausiert';
-      this.selectionMeta.textContent = `HP ${building.hp}/${building.maxHp} · ${energyLabel} · ${harvStatus}`;
-    } else if (building.type === 'spaceport') {
-      this.selectionMeta.textContent = `HP ${building.hp}/${building.maxHp} · ${energyLabel} · Raumhafen bereit (Mond-Flug folgt in Meilenstein 3)`;
-    } else if (building.type === 'radar') {
-      const zoneNote = building.isOutpostRadar
-        ? '12×12 Außenposten aktiv (nur Raffinerien)'
-        : 'HQ-Radar (Voraussetzung für Raumhafen)';
-      this.selectionMeta.textContent = `HP ${building.hp}/${building.maxHp} · ${energyLabel} · ${zoneNote}`;
+      this.selectionMeta.textContent = `HP ${Math.ceil(building.hp)}/${building.maxHp} · ${energyLabel} · ${harvStatus}`;
+    } else if (building.type === 'he3_extractor') {
+      const nextPodSec = Math.max(0, Math.ceil((def.catapultIntervalSec ?? 30) - building.catapultTimerSec));
+      this.selectionMeta.textContent = `HP ${Math.ceil(building.hp)}/${building.maxHp} · ${energyLabel} · Lager: ${Math.floor(building.storedHe3)} ³He · Katapult in ${nextPodSec}s`;
+    } else if (building.type === 'fusion_reactor') {
+      const status = economy.he3BoostActive
+        ? '³He-Fusionsboost AKTIV (+25% Reaktor-E · +30% Turm-Feuerrate · -25% Turm-Schaden)'
+        : 'Kein ³He auf Erde (Grundbetrieb +20 E)';
+      this.selectionMeta.textContent = `HP ${Math.ceil(building.hp)}/${building.maxHp} · ${energyLabel} · ${status}`;
     } else {
-      this.selectionMeta.textContent = `HP ${building.hp}/${building.maxHp} · ${energyLabel}`;
+      this.selectionMeta.textContent = `HP ${Math.ceil(building.hp)}/${building.maxHp} · ${energyLabel} · Sicht ${def.sight}F`;
     }
 
-    // Kontext-Buttons nur bei Zustandsänderung neu aufbauen (verhindert Click-Verlust im 60-FPS-Loop!)
-    const queueKey = building.productionQueue
-      .map((q) => `${q.id}:${Math.floor((q.elapsedSec / Math.max(0.1, q.totalTimeSec)) * 20)}`)
-      .join(',');
-    const sellKey = building.sellingRemainingSec !== null ? building.sellingRemainingSec.toFixed(0) : '-';
-    const contextKey = `${building.id}|${building.status}|${building.autoRespawnEnabled}|${sellKey}|${queueKey}|${Math.floor(economy.metal / 20)}`;
+    const contextKey = buildBuildingContextKey(building, economy);
     if (contextKey === this.lastContextKey) return;
     this.lastContextKey = contextKey;
 
-    this.contextActions.innerHTML = '';
-    this.contextActions.classList.remove('hidden');
-
-    // 1. Produktions-Buttons + Warteschlange
-    if (building.status === 'completed' && producibleUnits.length > 0) {
-      const prodRow = document.createElement('div');
-      prodRow.className = 'prod-buttons';
-
-      for (const unitType of producibleUnits) {
-        const uDef = getUnitDefinition(unitType);
-        const cost = uDef.cost ?? 0;
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'hud-btn prod-btn';
-        btn.disabled = economy.metal < cost;
-        btn.innerHTML = `<span class="prod-name">${UNIT_SHORT_NAMES[unitType]}</span><span class="prod-cost">${cost} M · ${uDef.buildTime ?? 0}s</span>`;
-        btn.addEventListener('click', () => this.callbacks.onEnqueueUnit(building.id, unitType));
-        prodRow.appendChild(btn);
-      }
-      this.contextActions.appendChild(prodRow);
-
-      if (building.productionQueue.length > 0) {
-        const qRow = document.createElement('div');
-        qRow.className = 'queue-strip';
-        building.productionQueue.forEach((item, idx) => {
-          const pill = document.createElement('button');
-          pill.type = 'button';
-          pill.className = idx === 0 ? 'queue-pill queue-active' : 'queue-pill';
-          const pct = Math.round((item.elapsedSec / Math.max(0.1, item.totalTimeSec)) * 100);
-          pill.title = 'Klicken zum Abbrechen (100 % Rückerstattung)';
-          pill.textContent =
-            idx === 0
-              ? `${UNIT_SHORT_NAMES[item.unitType]} ${pct}% ✕`
-              : `${UNIT_SHORT_NAMES[item.unitType]} ✕`;
-          pill.addEventListener('click', () => this.callbacks.onCancelQueueItem(building.id, idx));
-          qRow.appendChild(pill);
-        });
-        this.contextActions.appendChild(qRow);
-      }
-    }
-
-    // 2. Raffinerie Auto-Respawn Toggle (docs/03 & docs/04 Pflichtfeature)
-    if (building.type === 'metal_refinery' && building.status === 'completed') {
-      const toggleBtn = document.createElement('button');
-      toggleBtn.type = 'button';
-      toggleBtn.className = building.autoRespawnEnabled
-        ? 'hud-btn btn-respawn-on'
-        : 'hud-btn btn-respawn-off';
-      toggleBtn.textContent = building.autoRespawnEnabled
-        ? 'Auto-Respawn: AN (100 M)'
-        : 'Auto-Respawn: AUS';
-      toggleBtn.addEventListener('click', () =>
-        this.callbacks.onToggleHarvesterRespawn(building.id)
-      );
-      this.contextActions.appendChild(toggleBtn);
-    }
-
-    // 3. Gebäude-Abriss / Verkauf (+50 % Metall, 3 s Bestätigung, HQ ausgenommen)
-    if (def.sellable) {
-      const refund = Math.round((def.cost ?? 0) * BUILDINGS_CONFIG.buildingRules.sellRefundRatio);
-      const sellBtn = document.createElement('button');
-      sellBtn.type = 'button';
-      sellBtn.className =
-        building.sellingRemainingSec !== null ? 'hud-btn btn-sell-active' : 'hud-btn btn-sell';
-      sellBtn.textContent =
-        building.sellingRemainingSec !== null
-          ? `Abriss abbrechen (${Math.ceil(building.sellingRemainingSec)}s)`
-          : `Abreißen (+${refund} M)`;
-      sellBtn.addEventListener('click', () => this.callbacks.onToggleSellBuilding(building.id));
-      this.contextActions.appendChild(sellBtn);
-    }
+    renderBuildingContextActions(this.contextActions, building, economy, this.callbacks);
   }
 
   showToast(message: string, variant: 'info' | 'danger' = 'info'): void {
@@ -340,6 +371,6 @@ export class HudController {
     window.setTimeout(() => {
       el.classList.add('toast-fade');
       window.setTimeout(() => el.remove(), 260);
-    }, 2100);
+    }, 2200);
   }
 }

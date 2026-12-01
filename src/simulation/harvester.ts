@@ -55,6 +55,7 @@ export function spawnHarvesterForRefinery(
   const unit = createUnit(
     'ore_harvester',
     refinery.owner,
+    'earth',
     (spawnTile.tx + 0.5) * map.tileSize,
     (spawnTile.ty + 0.5) * map.tileSize
   );
@@ -122,7 +123,7 @@ export function updateHarvesters(
     }
 
     b.harvesterRespawnActive = true;
-    b.harvesterRespawnTimer += dtSec * econ.speedMultiplier;
+    b.harvesterRespawnTimer += dtSec * econ.planets.earth.speedMultiplier;
 
     if (b.harvesterRespawnTimer >= respawnTimeSec && spendMetal(econ, respawnCost)) {
       const spawned = spawnHarvesterForRefinery(b, map, units);

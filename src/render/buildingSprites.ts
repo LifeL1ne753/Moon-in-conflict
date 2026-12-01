@@ -16,7 +16,8 @@ export function drawEarthBuildingSprite(
   color: TeamColorPreset,
   hazardPattern: CanvasPattern | null,
   timeSec: number,
-  isLowPower: boolean
+  isLowPower: boolean,
+  turretAngle = -Math.PI * 0.25
 ): void {
   ctx.fillStyle = TACTICAL_COLORS.hullDark;
   ctx.strokeStyle = TACTICAL_COLORS.outline;
@@ -53,7 +54,8 @@ export function drawEarthBuildingSprite(
         color,
         hazardPattern,
         timeSec,
-        isLowPower
+        isLowPower,
+        turretAngle
       );
       break;
   }

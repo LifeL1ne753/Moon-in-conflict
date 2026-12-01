@@ -4,6 +4,8 @@ export type PlanetId = 'earth' | 'moon';
 export type TeamColorId = 'cyan' | 'crimson' | 'amber' | 'violet';
 export type OwnerId = 'player' | 'opponent';
 export type OreTier = 'tier1_start' | 'tier2_mid' | 'tier3_center';
+export type WeaponTypeId = 'rifle_mg' | 'rocket' | 'cannon' | 'flak' | 'air_ground' | 'air_air';
+export type ArmorClass = 'light' | 'light_armor' | 'heavy_armor' | 'air' | 'structure';
 
 export interface Vec2 {
   x: number;
@@ -67,6 +69,7 @@ export interface He3Vein {
 }
 
 export interface GameMapData {
+  planet: PlanetId;
   cols: number;
   rows: number;
   tileSize: number;
@@ -107,10 +110,27 @@ export interface HarvesterData {
   retryCooldown: number;
 }
 
+export interface OrbitalUnitData {
+  hasMoonHqKit: boolean;
+  he3Cargo: number;
+  deployingHqSec: number | null;
+  deployTargetTopLeft: TileCoord | null;
+}
+
+export interface OrbitalTransitMission {
+  id: number;
+  unit: UnitEntity;
+  fromPlanet: PlanetId;
+  toPlanet: PlanetId;
+  remainingSec: number;
+  totalSec: number;
+}
+
 export interface UnitEntity {
   id: number;
   type: UnitTypeId;
   owner: OwnerId;
+  planet: PlanetId;
   /** World coordinates in pixels */
   x: number;
   y: number;
@@ -125,8 +145,20 @@ export interface UnitEntity {
   path: Vec2[];
   /** Visual bobbing phase for VTOL air units */
   hoverPhase: number;
+  /** Kampf-Status */
+  attackCooldownSec: number;
+  manualTargetUnitId: number | null;
+  manualTargetBuildingId: number | null;
+  chaseRepathCooldown: number;
+  lastDamagedAtMs: number;
+  /** Truppentransport (Dropship, Buggy, Orbital-Transporter) */
+  boardingTargetId: number | null;
+  unloadDestination: Vec2 | null;
+  cargo: UnitEntity[];
   /** Nur für autonome Erzsammler gesetzt */
   harvester?: HarvesterData;
+  /** Nur für Orbital-Transporter gesetzt */
+  orbital?: OrbitalUnitData;
 }
 
 export type BuildingStatus = 'constructing' | 'completed';
@@ -143,6 +175,7 @@ export interface BuildingEntity {
   id: number;
   type: BuildingTypeId;
   owner: OwnerId;
+  planet: PlanetId;
   topLeft: TileCoord;
   widthTiles: number;
   heightTiles: number;
@@ -152,34 +185,75 @@ export interface BuildingEntity {
   status: BuildingStatus;
   buildProgressSec: number;
   buildTimeSec: number;
-  /** Zugeordnete Bauzone (HQ-Bauzone oder Radar-Außenposten-Zone) */
   zoneId?: string;
-  /** Ob ein Radar außerhalb der HQ-Zone platziert wurde und eine 12×12-Zone erzeugt */
   isOutpostRadar?: boolean;
-  /** Produktions-Warteschlange (Kaserne, Fabrik, Flugfeld) */
   productionQueue: ProductionQueueItem[];
-  /** Sammelpunkt in Weltkoordinaten (px) */
   rallyPoint: Vec2 | null;
-  /** Metall-Raffinerie: zugehöriger Erzsammler & Auto-Respawn-Steuerung */
   harvesterId: number | null;
   autoRespawnEnabled: boolean;
   harvesterRespawnTimer: number;
   harvesterRespawnActive: boolean;
-  /** Gebäude-Abriss / Verkauf (3 s Countdown -> 50 % Rückerstattung) */
   sellingRemainingSec: number | null;
+  /** Kampf & Verteidigungstürme */
+  attackCooldownSec: number;
+  turretAngle: number;
+  lastDamagedAtMs: number;
+  /** Mond ³He-Extraktor & Katapult */
+  catapultTimerSec: number;
+  storedHe3: number;
 }
 
-export interface PlayerEconomy {
-  owner: OwnerId;
-  metal: number;
-  passiveMetalPerSec: number;
+export interface PlanetEnergyState {
   energyProduced: number;
   energyConsumed: number;
   energyBalance: number;
   isLowPower: boolean;
   speedMultiplier: number;
-  /** Glättungswert für geliefertes Erz (Metall/s Anzeige) */
+}
+
+export interface PlayerEconomy {
+  owner: OwnerId;
+  metal: number;
+  he3: number;
+  he3TotalHarvested: number;
+  he3BoostActive: boolean;
+  passiveMetalPerSec: number;
   recentOreMetalPerSec: number;
+  planets: Record<PlanetId, PlanetEnergyState>;
+}
+
+export interface FogOfWarState {
+  cols: number;
+  rows: number;
+  /** 0 = unerkundet, 1 = erkundet (abgedunkelt), 2 = aktiv sichtbar */
+  tiles: Uint8Array;
+  version: number;
+}
+
+export interface CombatProjectile {
+  id: number;
+  owner: OwnerId;
+  weapon: WeaponTypeId;
+  startX: number;
+  startY: number;
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  speedPx: number;
+  createdAtMs: number;
+  lifeSec: number;
+  maxLifeSec: number;
+}
+
+export interface ExplosionEffect {
+  x: number;
+  y: number;
+  radius: number;
+  color: string;
+  createdAt: number;
+  durationMs: number;
+  kind: 'hit' | 'unit' | 'building' | 'flak';
 }
 
 export interface PlacementValidationResult {
@@ -197,6 +271,7 @@ export interface PlacementValidationResult {
 }
 
 export interface PlacementPreviewState {
+  planet: PlanetId;
   buildingType: BuildingTypeId;
   topLeft: TileCoord;
   validation: PlacementValidationResult;
@@ -207,7 +282,7 @@ export interface TargetFeedback {
   y: number;
   createdAt: number;
   durationMs: number;
-  kind: 'valid' | 'blocked';
+  kind: 'valid' | 'blocked' | 'attack';
 }
 
 export interface FloatingText {
@@ -217,4 +292,25 @@ export interface FloatingText {
   color: string;
   createdAt: number;
   durationMs: number;
+}
+
+export interface PlanetAlert {
+  planet: PlanetId;
+  x: number;
+  y: number;
+  kind: 'attack' | 'orbital';
+  createdAtMs: number;
+}
+
+export interface MatchStats {
+  durationSec: number;
+  unitsBuilt: Record<OwnerId, number>;
+  unitsLost: Record<OwnerId, number>;
+  buildingsDestroyed: Record<OwnerId, number>;
+}
+
+export interface MatchResult {
+  winner: OwnerId;
+  reason: string;
+  stats: MatchStats;
 }

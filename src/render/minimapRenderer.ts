@@ -1,13 +1,21 @@
 import type { Camera2D } from '../camera/camera';
 import { PLANET_THEMES, TACTICAL_COLORS, type TeamColorPreset } from '../config/themes';
 import { isZoneActiveOnPlanet } from '../map/zones';
-import type { BuildingEntity, GameMapData, PlanetId, UnitEntity } from '../types/game';
+import { isBuildingVisibleTo, isUnitVisibleTo } from '../simulation/fogOfWar';
+import type {
+  BuildingEntity,
+  FogOfWarState,
+  GameMapData,
+  PlanetId,
+  UnitEntity
+} from '../types/game';
+import type { FogRenderer } from './fogRenderer';
 
 /**
- * Interaktive Minimap (oben rechts) gemäß docs/04 Abschnitt 3.1:
- * - Gecachter Offscreen-Terrain-Layer (schnell auf Smartphones).
- * - Zeigt Berge, 3-Stufen-Erzquellen, Bau- & Sperrzonen (inkl. Radar-Außenposten),
- *   Gebäude, Einheiten und den weißen Rahmen des aktuellen Kamera-Ausschnitts.
+ * Interaktive Minimap (oben rechts) für Erde & Mond mit 3-stufigem Fog of War:
+ * - Gecachter Terrain-Layer pro Planet
+ * - Zeigt Berge, Erzquellen / ³He-Adern, Bau- & Sperrzonen, eigene Gebäude/Einheiten,
+ *   nur aktiv aufgeklärte Gegner und den Kamera-Rahmen.
  */
 export class MinimapRenderer {
   private readonly canvas: HTMLCanvasElement;
@@ -15,7 +23,7 @@ export class MinimapRenderer {
   private readonly staticCache: HTMLCanvasElement;
   private readonly staticCtx: CanvasRenderingContext2D;
 
-  private readonly map: GameMapData;
+  private map: GameMapData;
   private readonly camera: Camera2D;
 
   private cachedKey = '';
@@ -35,14 +43,24 @@ export class MinimapRenderer {
     this.attachEvents();
   }
 
+  setMap(map: GameMapData): void {
+    if (this.map !== map) {
+      this.map = map;
+      this.cachedKey = '';
+    }
+  }
+
   render(
     planet: PlanetId,
     playerColor: TeamColorPreset,
     opponentColor: TeamColorPreset,
     buildings: BuildingEntity[],
-    units: UnitEntity[]
+    units: UnitEntity[],
+    playerFog: FogOfWarState,
+    fogRenderer: FogRenderer,
+    revealEnemyMoonHq: boolean
   ): void {
-    const key = `${planet}:${playerColor.id}:${opponentColor.id}`;
+    const key = `${planet}:${this.map.zones.length}:${playerColor.id}:${opponentColor.id}`;
     if (key !== this.cachedKey) {
       this.rebuildStaticLayer(planet, playerColor, opponentColor);
       this.cachedKey = key;
@@ -59,9 +77,12 @@ export class MinimapRenderer {
     ctx.clearRect(0, 0, w, h);
     ctx.drawImage(this.staticCache, 0, 0);
 
-    // Dynamische Radar-Außenposten-Zonen (12×12)
+    // Dynamische Bauzonen (Radar-Außenposten + Mond-HQs)
     for (const zone of this.map.zones) {
-      if (zone.kind !== 'radar_outpost' || !isZoneActiveOnPlanet(zone, planet)) continue;
+      if (!isZoneActiveOnPlanet(zone, planet)) continue;
+      if (zone.kind === 'center_no_build') continue;
+      if (zone.kind === 'hq_build' && planet === 'earth') continue;
+      if (zone.owner === 'opponent') continue;
       const c = zone.owner === 'player' ? playerColor : opponentColor;
       ctx.strokeStyle = c.glow;
       ctx.lineWidth = 1;
@@ -73,8 +94,17 @@ export class MinimapRenderer {
       );
     }
 
-    // Alle Gebäude (HQs & gebaute Strukturen)
+    // Fog-of-War-Overlay auf der Minimap
+    fogRenderer.renderMinimap(ctx, playerFog, planet, w, h);
+
+    // Gebäude (Gegner nur bei aktiver Sicht oder aufgedecktem Mond-HQ)
     for (const b of buildings) {
+      if (
+        b.owner === 'opponent' &&
+        !isBuildingVisibleTo(b, playerFog, this.map, revealEnemyMoonHq)
+      ) {
+        continue;
+      }
       const c = b.owner === 'player' ? playerColor : opponentColor;
       ctx.fillStyle = b.status === 'constructing' ? c.glow : c.primary;
       const bx = b.footprint.minX * sx;
@@ -84,8 +114,11 @@ export class MinimapRenderer {
       ctx.fillRect(bx, by, bw, bh);
     }
 
-    // Einheiten als klare Punkte in Teamfarbe
+    // Einheiten (Gegner nur bei aktiver Sicht)
     for (const unit of units) {
+      if (unit.owner === 'opponent' && !isUnitVisibleTo(unit, playerFog, this.map)) {
+        continue;
+      }
       const color = unit.owner === 'player' ? playerColor : opponentColor;
       const mx = unit.x * scaleX;
       const my = unit.y * scaleY;
@@ -146,9 +179,9 @@ export class MinimapRenderer {
       }
     }
 
-    // Statische HQ-Zonen & Zentrums-Sperrzone
     for (const zone of this.map.zones) {
       if (zone.kind === 'radar_outpost' || !isZoneActiveOnPlanet(zone, planet)) continue;
+      if (zone.kind === 'hq_build' && planet === 'moon') continue;
       const zx = zone.bounds.minX * sx;
       const zy = zone.bounds.minY * sy;
       const zw = (zone.bounds.maxX - zone.bounds.minX + 1) * sx;
@@ -157,7 +190,7 @@ export class MinimapRenderer {
       if (zone.kind === 'hq_build') {
         const c = zone.owner === 'player' ? playerColor : opponentColor;
         ctx.strokeStyle = c.glow;
-        ctx.lineWidth = 1.2;
+        ctx.lineWidth = 1.1;
         ctx.strokeRect(zx, zy, zw, zh);
       } else {
         ctx.fillStyle = 'rgba(230, 57, 70, 0.22)';
@@ -168,7 +201,6 @@ export class MinimapRenderer {
       }
     }
 
-    // Erzquellen
     if (planet === 'earth') {
       for (const dep of this.map.oreDeposits) {
         ctx.fillStyle =
@@ -178,6 +210,11 @@ export class MinimapRenderer {
               ? TACTICAL_COLORS.oreTier2Bronze
               : TACTICAL_COLORS.oreTier1;
         ctx.fillRect(dep.topLeft.tx * sx - 1, dep.topLeft.ty * sy - 1, sx * 2 + 2, sy * 2 + 2);
+      }
+    } else {
+      for (const vein of this.map.he3Veins) {
+        ctx.fillStyle = TACTICAL_COLORS.he3Glow;
+        ctx.fillRect(vein.topLeft.tx * sx - 1, vein.topLeft.ty * sy - 1, sx * 2 + 2, sy * 2 + 2);
       }
     }
   }

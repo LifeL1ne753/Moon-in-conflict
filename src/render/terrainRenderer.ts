@@ -6,9 +6,11 @@ import {
   type TeamColorPreset
 } from '../config/themes';
 import { isZoneActiveOnPlanet } from '../map/zones';
+import { isBuildingVisibleTo } from '../simulation/fogOfWar';
 import type {
   BuildingEntity,
   FloatingText,
+  FogOfWarState,
   GameMapData,
   PlacementPreviewState,
   PlanetId
@@ -30,6 +32,8 @@ export interface TerrainRenderOptions {
   floatingTexts: FloatingText[];
   playerLowPower: boolean;
   opponentLowPower: boolean;
+  playerFog: FogOfWarState;
+  revealEnemyMoonHq: boolean;
 }
 
 /**
@@ -58,6 +62,10 @@ export class TerrainRenderer {
     ctx.fillRect(0, 0, map.worldWidth, map.worldHeight);
 
     this.drawTerrainPatches(ctx, map, theme, minCol, maxCol, minRow, maxRow);
+
+    if (options.planet === 'moon') {
+      this.drawMoonCraters(ctx, map, theme, bounds);
+    }
 
     if (options.showGrid || options.placementPreview !== null) {
       this.drawBuildGrid(ctx, map, theme, camera.zoom, minCol, maxCol, minRow, maxRow);
@@ -105,6 +113,12 @@ export class TerrainRenderer {
     this.drawMountains(ctx, map, theme, minCol, maxCol, minRow, maxRow);
 
     for (const b of options.buildings) {
+      if (
+        b.owner === 'opponent' &&
+        !isBuildingVisibleTo(b, options.playerFog, map, options.revealEnemyMoonHq)
+      ) {
+        continue;
+      }
       const selected = b.id === options.selectedBuildingId;
       if (
         !selected &&
@@ -181,6 +195,33 @@ export class TerrainRenderer {
         }
       }
     }
+  }
+
+  private drawMoonCraters(
+    ctx: CanvasRenderingContext2D,
+    map: GameMapData,
+    theme: PlanetTheme,
+    bounds: { left: number; top: number; right: number; bottom: number }
+  ): void {
+    ctx.save();
+    for (const c of map.craters) {
+      if (
+        c.x + c.radius < bounds.left ||
+        c.x - c.radius > bounds.right ||
+        c.y + c.radius < bounds.top ||
+        c.y - c.radius > bounds.bottom
+      ) {
+        continue;
+      }
+      ctx.fillStyle = theme.craterFill;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, c.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = theme.craterRim;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   private drawBuildGrid(
