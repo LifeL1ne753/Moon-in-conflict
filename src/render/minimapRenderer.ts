@@ -1,5 +1,10 @@
 import type { Camera2D } from '../camera/camera';
-import { PLANET_THEMES, TACTICAL_COLORS, type TeamColorPreset } from '../config/themes';
+import {
+  getPlanetTheme,
+  TACTICAL_COLORS,
+  type EarthContinentId,
+  type TeamColorPreset
+} from '../config/themes';
 import { isZoneActiveOnPlanet } from '../map/zones';
 import { isBuildingVisibleTo, isUnitVisibleTo } from '../simulation/fogOfWar';
 import type {
@@ -58,11 +63,12 @@ export class MinimapRenderer {
     units: UnitEntity[],
     playerFog: FogOfWarState,
     fogRenderer: FogRenderer,
-    revealEnemyMoonHq: boolean
+    revealEnemyMoonHq: boolean,
+    continent: EarthContinentId = 'europa'
   ): void {
-    const key = `${planet}:${this.map.zones.length}:${playerColor.id}:${opponentColor.id}`;
+    const key = `${planet}:${continent}:${this.map.zones.length}:${playerColor.id}:${opponentColor.id}`;
     if (key !== this.cachedKey) {
-      this.rebuildStaticLayer(planet, playerColor, opponentColor);
+      this.rebuildStaticLayer(planet, playerColor, opponentColor, continent);
       this.cachedKey = key;
     }
 
@@ -148,14 +154,15 @@ export class MinimapRenderer {
   private rebuildStaticLayer(
     planet: PlanetId,
     playerColor: TeamColorPreset,
-    opponentColor: TeamColorPreset
+    opponentColor: TeamColorPreset,
+    continent: EarthContinentId
   ): void {
     const ctx = this.staticCtx;
     const w = this.staticCache.width;
     const h = this.staticCache.height;
     const sx = w / this.map.cols;
     const sy = h / this.map.rows;
-    const theme = PLANET_THEMES[planet];
+    const theme = getPlanetTheme(planet, continent);
 
     ctx.fillStyle = theme.minimapBg;
     ctx.fillRect(0, 0, w, h);

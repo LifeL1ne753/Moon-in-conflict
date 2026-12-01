@@ -1,8 +1,9 @@
 import type { Camera2D } from '../camera/camera';
 import { getUnitDefinition } from '../config';
 import {
-  PLANET_THEMES,
+  getPlanetTheme,
   TACTICAL_COLORS,
+  type EarthContinentId,
   type PlanetTheme,
   type TeamColorPreset
 } from '../config/themes';
@@ -20,6 +21,7 @@ import { drawUnitSprite } from './unitSprites';
 
 export interface UnitRenderOptions {
   planet: PlanetId;
+  continent?: EarthContinentId;
   map: GameMapData;
   playerFog: FogOfWarState;
   playerColor: TeamColorPreset;
@@ -40,7 +42,7 @@ export class UnitRenderer {
     camera: Camera2D,
     options: UnitRenderOptions
   ): void {
-    const theme = PLANET_THEMES[options.planet];
+    const theme = getPlanetTheme(options.planet, options.continent);
     const bounds = camera.getVisibleWorldBounds();
     const cullPad = 90;
 

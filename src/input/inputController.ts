@@ -37,6 +37,7 @@ export interface InputCallbacks {
   onBoardTransport: (transport: UnitEntity) => boolean;
   onDeselect: () => void;
   onTogglePlanet: () => void;
+  isInputBlocked?: () => boolean;
 }
 
 interface ActivePointer {
@@ -210,6 +211,14 @@ export class InputController {
   };
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+    ) {
+      return;
+    }
+    if (this.callbacks.isInputBlocked?.()) return;
     if (e.code === 'Escape') {
       this.callbacks.onDeselect();
       return;

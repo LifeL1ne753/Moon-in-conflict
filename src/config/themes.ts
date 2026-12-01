@@ -1,5 +1,15 @@
 import type { PlanetId, TeamColorId } from '../types/game';
 
+export type EarthContinentId = 'europa' | 'north_america' | 'arctic' | 'desert';
+
+export interface EarthContinentInfo {
+  id: EarthContinentId;
+  name: string;
+  subtitle: string;
+  swatchGround: string;
+  swatchMountain: string;
+}
+
 export interface TeamColorPreset {
   id: TeamColorId;
   name: string;
@@ -88,10 +98,11 @@ export function getOpponentColor(playerColor: TeamColorId): TeamColorPreset {
 }
 
 /**
- * Schauplatz-Themes exakt nach docs/05 Abschnitt 2.1 (Erde - Europa) & 2.2 (Mond).
+ * Schauplatz-Themes exakt nach docs/05 Abschnitt 2.1 (Erde - Kontinente) & 2.2 (Mond).
+ * Alle Kontinente teilen identische Kartenmaße und Spielbalance (rein visuelle Farbthemes).
  */
-export const PLANET_THEMES: Record<PlanetId, PlanetTheme> = {
-  earth: {
+export const EARTH_CONTINENT_THEMES: Record<EarthContinentId, PlanetTheme> = {
+  europa: {
     id: 'earth',
     name: 'Erde (Europa)',
     groundBase: '#5A7054',
@@ -113,6 +124,107 @@ export const PLANET_THEMES: Record<PlanetId, PlanetTheme> = {
     minimapMountain: '#7D868F',
     isLightTerrain: true
   },
+  north_america: {
+    id: 'earth',
+    name: 'Erde (Nordamerika)',
+    groundBase: '#636D52',
+    groundAlt: '#4D5942',
+    groundPatch: '#7A6852',
+    craterFill: '#556147',
+    craterRim: '#718061',
+    mountainBase: '#5C6168',
+    mountainMid: '#80858D',
+    mountainPeak: '#D1D5DB',
+    gridFine: 'rgba(15, 23, 42, 0.22)',
+    gridSector: 'rgba(15, 23, 42, 0.48)',
+    zoneNoBuildFill: 'rgba(230, 57, 70, 0.10)',
+    zoneNoBuildStroke: 'rgba(230, 57, 70, 0.65)',
+    shadowColor: 'rgba(11, 15, 23, 0.46)',
+    shadowBlur: 6,
+    minimapBg: '#636D52',
+    minimapAlt: '#4D5942',
+    minimapMountain: '#80858D',
+    isLightTerrain: true
+  },
+  arctic: {
+    id: 'earth',
+    name: 'Erde (Arktis)',
+    groundBase: '#6E7F8D',
+    groundAlt: '#5B6D7C',
+    groundPatch: '#606D78',
+    craterFill: '#526373',
+    craterRim: '#8396A6',
+    mountainBase: '#475569',
+    mountainMid: '#7C8EA1',
+    mountainPeak: '#E2E8F0',
+    gridFine: 'rgba(15, 23, 42, 0.22)',
+    gridSector: 'rgba(15, 23, 42, 0.46)',
+    zoneNoBuildFill: 'rgba(230, 57, 70, 0.12)',
+    zoneNoBuildStroke: 'rgba(230, 57, 70, 0.72)',
+    shadowColor: 'rgba(11, 15, 23, 0.42)',
+    shadowBlur: 6,
+    minimapBg: '#6E7F8D',
+    minimapAlt: '#5B6D7C',
+    minimapMountain: '#CBD5E1',
+    isLightTerrain: true
+  },
+  desert: {
+    id: 'earth',
+    name: 'Erde (Wüste)',
+    groundBase: '#87765D',
+    groundAlt: '#73634D',
+    groundPatch: '#675946',
+    craterFill: '#6B5C47',
+    craterRim: '#99866A',
+    mountainBase: '#574D44',
+    mountainMid: '#7A6C5E',
+    mountainPeak: '#C2B19B',
+    gridFine: 'rgba(15, 23, 42, 0.22)',
+    gridSector: 'rgba(15, 23, 42, 0.48)',
+    zoneNoBuildFill: 'rgba(230, 57, 70, 0.12)',
+    zoneNoBuildStroke: 'rgba(230, 57, 70, 0.72)',
+    shadowColor: 'rgba(11, 15, 23, 0.46)',
+    shadowBlur: 6,
+    minimapBg: '#87765D',
+    minimapAlt: '#73634D',
+    minimapMountain: '#7A6C5E',
+    isLightTerrain: true
+  }
+};
+
+export const EARTH_CONTINENT_LIST: EarthContinentInfo[] = [
+  {
+    id: 'europa',
+    name: 'Europa',
+    subtitle: 'Gemäßigte Wiesen & Alpen-Massiv',
+    swatchGround: '#5A7054',
+    swatchMountain: '#7D868F'
+  },
+  {
+    id: 'north_america',
+    name: 'Nordamerika',
+    subtitle: 'Prärie-Hochland & Canyon-Pässe',
+    swatchGround: '#636D52',
+    swatchMountain: '#80858D'
+  },
+  {
+    id: 'arctic',
+    name: 'Arktis',
+    subtitle: 'Eis-Tundra & Gletschergrate',
+    swatchGround: '#6E7F8D',
+    swatchMountain: '#CBD5E1'
+  },
+  {
+    id: 'desert',
+    name: 'Wüste',
+    subtitle: 'Sandstein-Plateau & Basalt-Felsen',
+    swatchGround: '#87765D',
+    swatchMountain: '#7A6C5E'
+  }
+];
+
+export const PLANET_THEMES: Record<PlanetId, PlanetTheme> = {
+  earth: EARTH_CONTINENT_THEMES.europa,
   moon: {
     id: 'moon',
     name: 'Mond (Kraterbecken)',
@@ -136,6 +248,14 @@ export const PLANET_THEMES: Record<PlanetId, PlanetTheme> = {
     isLightTerrain: false
   }
 };
+
+export function getPlanetTheme(
+  planet: PlanetId,
+  continent: EarthContinentId = 'europa'
+): PlanetTheme {
+  if (planet === 'moon') return PLANET_THEMES.moon;
+  return EARTH_CONTINENT_THEMES[continent] ?? EARTH_CONTINENT_THEMES.europa;
+}
 
 /**
  * Clean Tactical Sci-Fi Basisfarben aus docs/05 Abschnitt 1.2.

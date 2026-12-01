@@ -50,6 +50,7 @@ import {
   cmdUnloadTransport
 } from './sessionCommands';
 import { runSessionStep } from './sessionStep';
+import type { ISimulationSession } from './sessionInterface';
 import { resetUnitIdCounter } from './units';
 
 export type ToastNotifier = (message: string, variant?: 'info' | 'danger') => void;
@@ -57,16 +58,17 @@ export type ToastNotifier = (message: string, variant?: 'info' | 'danger') => vo
 const FOG_UPDATE_INTERVAL_SEC = 0.18;
 
 /**
- * Zentrale Simulations-Session für Meilenstein 3:
+ * Zentrale Simulations-Session für lokalen 1vComputer-Modus:
  * Verwaltet beide Planeten (Erde & Mond), Auswahl, Platzierung und Fog of War.
  */
-export class GameSession {
+export class GameSession implements ISimulationSession {
   readonly planets: Record<PlanetId, PlanetWorldState>;
   readonly economies: Record<OwnerId, PlayerEconomy>;
   readonly orbitalMissions: OrbitalTransitMission[] = [];
   readonly planetAlerts: Record<PlanetId, PlanetAlert | null> = { earth: null, moon: null };
   readonly stats: MatchStats;
   readonly notify: ToastNotifier;
+  readonly isOnline = false;
 
   private readonly botAi = new SkirmishBotAI();
 

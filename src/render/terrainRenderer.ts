@@ -1,7 +1,8 @@
 import type { Camera2D } from '../camera/camera';
 import {
-  PLANET_THEMES,
+  getPlanetTheme,
   TACTICAL_COLORS,
+  type EarthContinentId,
   type PlanetTheme,
   type TeamColorPreset
 } from '../config/themes';
@@ -21,6 +22,7 @@ import { ZoneRenderer } from './zoneRenderer';
 
 export interface TerrainRenderOptions {
   planet: PlanetId;
+  continent?: EarthContinentId;
   showGrid: boolean;
   playerColor: TeamColorPreset;
   opponentColor: TeamColorPreset;
@@ -50,7 +52,7 @@ export class TerrainRenderer {
     camera: Camera2D,
     options: TerrainRenderOptions
   ): void {
-    const theme = PLANET_THEMES[options.planet];
+    const theme = getPlanetTheme(options.planet, options.continent);
     const bounds = camera.getVisibleWorldBounds();
     const ts = map.tileSize;
     const minCol = Math.max(0, Math.floor(bounds.left / ts));

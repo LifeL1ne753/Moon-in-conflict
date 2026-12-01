@@ -1,7 +1,7 @@
 import type * as ThreeNS from 'three';
 import type { TeamColorPreset } from '../config/themes';
 import { isBuildingVisibleTo, isUnitVisibleTo } from '../simulation/fogOfWar';
-import type { GameSession } from '../simulation/gameSession';
+import type { ISimulationSession } from '../simulation/sessionInterface';
 import type { PlanetId } from '../types/game';
 import { buildStarPositions, createEarthTexture, createMoonTexture } from './orbitTextures';
 
@@ -48,7 +48,7 @@ export class OrbitView3D {
   private dragStartY = 0;
   private dragMoved = 0;
 
-  private sessionRef: GameSession | null = null;
+  private sessionRef: ISimulationSession | null = null;
   private playerColorRef: TeamColorPreset | null = null;
   private opponentColorRef: TeamColorPreset | null = null;
 
@@ -64,7 +64,7 @@ export class OrbitView3D {
   }
 
   async open(
-    session: GameSession,
+    session: ISimulationSession,
     playerColor: TeamColorPreset,
     opponentColor: TeamColorPreset
   ): Promise<void> {

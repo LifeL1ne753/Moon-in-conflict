@@ -12,10 +12,16 @@ interface OreDeliveryRecord {
   amount: number;
 }
 
-const oreDeliveryLogs: Record<OwnerId, OreDeliveryRecord[]> = {
-  player: [],
-  opponent: []
-};
+const oreDeliveryLogs = new WeakMap<PlayerEconomy, OreDeliveryRecord[]>();
+
+function getOreLog(economy: PlayerEconomy): OreDeliveryRecord[] {
+  let log = oreDeliveryLogs.get(economy);
+  if (!log) {
+    log = [];
+    oreDeliveryLogs.set(economy, log);
+  }
+  return log;
+}
 
 const INCOME_WINDOW_SEC = 25;
 
@@ -30,8 +36,7 @@ function createEmptyPlanetEnergy(): PlanetEnergyState {
 }
 
 export function createPlayerEconomy(owner: OwnerId): PlayerEconomy {
-  oreDeliveryLogs[owner] = [];
-  return {
+  const economy: PlayerEconomy = {
     owner,
     metal: MAP_ECONOMY_CONFIG.economy.startMetal,
     he3: MAP_ECONOMY_CONFIG.economy.startHe3,
@@ -44,6 +49,8 @@ export function createPlayerEconomy(owner: OwnerId): PlayerEconomy {
       moon: createEmptyPlanetEnergy()
     }
   };
+  oreDeliveryLogs.set(economy, []);
+  return economy;
 }
 
 export function getPlanetEnergy(economy: PlayerEconomy, planet: PlanetId): PlanetEnergyState {
@@ -150,7 +157,7 @@ export function updateEconomy(
     recalculateEconomyStats(economy, earthBuildings, moonBuildings);
   }
 
-  const log = oreDeliveryLogs[economy.owner];
+  const log = getOreLog(economy);
   const cutoff = simTimeSec - INCOME_WINDOW_SEC;
   while (log.length > 0 && log[0].timeSec < cutoff) {
     log.shift();
@@ -170,7 +177,7 @@ export function recordOreDelivery(
   simTimeSec: number
 ): void {
   economy.metal += amount;
-  oreDeliveryLogs[economy.owner].push({ timeSec: simTimeSec, amount });
+  getOreLog(economy).push({ timeSec: simTimeSec, amount });
 }
 
 export function deliverHe3ToEarth(

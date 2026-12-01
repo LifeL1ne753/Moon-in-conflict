@@ -1,0 +1,103 @@
+import type { Camera2D } from '../camera/camera';
+import type { EarthContinentId, TeamColorPreset } from '../config/themes';
+import type { ISimulationSession } from '../simulation/sessionInterface';
+import { CombatRenderer } from './combatRenderer';
+import { FogRenderer } from './fogRenderer';
+import { MinimapRenderer } from './minimapRenderer';
+import { TerrainRenderer } from './terrainRenderer';
+import { UnitRenderer } from './unitRenderer';
+
+export interface SceneFrameParams {
+  session: ISimulationSession;
+  continent: EarthContinentId;
+  showGrid: boolean;
+  playerColor: TeamColorPreset;
+  opponentColor: TeamColorPreset;
+  timeSec: number;
+  nowMs: number;
+}
+
+/**
+ * Kapselt den kompletten 2D-Schlachtfeld- und Minimap-Renderpass pro Frame.
+ */
+export class BattlefieldRenderer {
+  private readonly terrainRenderer = new TerrainRenderer();
+  private readonly unitRenderer = new UnitRenderer();
+  private readonly combatRenderer = new CombatRenderer();
+  private readonly fogRenderer = new FogRenderer();
+  readonly minimapRenderer: MinimapRenderer;
+
+  constructor(minimapCanvas: HTMLCanvasElement, session: ISimulationSession, camera: Camera2D) {
+    this.minimapRenderer = new MinimapRenderer(minimapCanvas, session.planets.earth.map, camera);
+  }
+
+  renderFrame(ctx: CanvasRenderingContext2D, camera: Camera2D, params: SceneFrameParams): void {
+    const { session, continent, showGrid, playerColor, opponentColor, timeSec, nowMs } = params;
+    const world = session.getActiveWorld();
+    const placementPreview = session.getPlacementPreview();
+    const revealEnemyMoonHq = session.isEnemyMoonHqRevealedToPlayer();
+
+    ctx.setTransform(camera.dpr, 0, 0, camera.dpr, 0, 0);
+    ctx.fillStyle = '#0B0F17';
+    ctx.fillRect(0, 0, camera.viewportWidth, camera.viewportHeight);
+
+    ctx.save();
+    ctx.translate(camera.viewportWidth * 0.5, camera.viewportHeight * 0.5);
+    ctx.scale(camera.zoom, camera.zoom);
+    ctx.translate(-camera.x, -camera.y);
+
+    this.terrainRenderer.render(ctx, world.map, camera, {
+      planet: world.planet,
+      continent,
+      showGrid,
+      playerColor,
+      opponentColor,
+      timeSec,
+      nowMs,
+      buildings: world.buildings,
+      selectedBuildingId: session.selectedBuildingId,
+      placementPreview,
+      floatingTexts: world.floatingTexts,
+      playerLowPower: session.economies.player.planets[world.planet].isLowPower,
+      opponentLowPower: session.economies.opponent.planets[world.planet].isLowPower,
+      playerFog: world.fog.player,
+      revealEnemyMoonHq
+    });
+
+    this.unitRenderer.render(ctx, world.units, world.feedbacks, camera, {
+      planet: world.planet,
+      continent,
+      map: world.map,
+      playerFog: world.fog.player,
+      playerColor,
+      opponentColor,
+      timeSec,
+      nowMs
+    });
+
+    this.combatRenderer.render(
+      ctx,
+      world.projectiles,
+      world.explosions,
+      camera,
+      playerColor,
+      opponentColor,
+      nowMs
+    );
+
+    this.fogRenderer.renderWorld(ctx, world.fog.player, world.map);
+    ctx.restore();
+
+    this.minimapRenderer.render(
+      world.planet,
+      playerColor,
+      opponentColor,
+      world.buildings,
+      world.units,
+      world.fog.player,
+      this.fogRenderer,
+      revealEnemyMoonHq,
+      continent
+    );
+  }
+}

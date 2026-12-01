@@ -292,6 +292,7 @@ export interface FloatingText {
   color: string;
   createdAt: number;
   durationMs: number;
+  owner?: OwnerId;
 }
 
 export interface PlanetAlert {

@@ -1,0 +1,68 @@
+import type { BuildingTypeId, UnitTypeId } from '../config';
+import type {
+  BuildingEntity,
+  MatchResult,
+  OrbitalTransitMission,
+  OwnerId,
+  PlacementPreviewState,
+  PlanetAlert,
+  PlanetId,
+  PlayerEconomy,
+  TileCoord,
+  UnitEntity,
+  Vec2
+} from '../types/game';
+import type { PlanetWorldState } from './matchState';
+
+/**
+ * Gemeinsame Client-Schnittstelle für lokale 1vComputer-Simulation (`GameSession`)
+ * und autoritativen 1v1-Online-Multiplayer (`RemoteGameSession`).
+ */
+export interface ISimulationSession {
+  readonly planets: Record<PlanetId, PlanetWorldState>;
+  readonly economies: Record<OwnerId, PlayerEconomy>;
+  readonly orbitalMissions: OrbitalTransitMission[];
+  readonly planetAlerts: Record<PlanetId, PlanetAlert | null>;
+  readonly isOnline: boolean;
+
+  activePlanet: PlanetId;
+  selectedBuildingId: number | null;
+  placementType: BuildingTypeId | null;
+  placementTile: TileCoord | null;
+  unloadModeTransportId: number | null;
+  matchResult: MatchResult | null;
+
+  getActiveWorld(): PlanetWorldState;
+  switchPlanet(planet: PlanetId): void;
+  getSelectedUnits(): UnitEntity[];
+  getSelectedBuilding(): BuildingEntity | null;
+  isProductionBuildingSelected(): boolean;
+  cancelPlacement(): void;
+  deselectAll(): void;
+  selectSingleUnit(target: UnitEntity): void;
+  selectBuilding(building: BuildingEntity): void;
+  selectAllVisibleOfType(type: UnitTypeId, isVisible: (wx: number, wy: number) => boolean): void;
+  startPlacement(type: BuildingTypeId, cameraWorldCenter: Vec2): void;
+  setPlacementFromWorldTap(worldPos: Vec2): void;
+  confirmPlacement(): void;
+  getPlacementPreview(): PlacementPreviewState | null;
+
+  setRallyPoint(worldPos: Vec2, nowMs: number): void;
+  issueMove(worldPos: Vec2, nowMs: number): void;
+  issueAttackEnemyUnit(enemy: UnitEntity, nowMs: number): void;
+  issueAttackEnemyBuilding(enemy: BuildingEntity, nowMs: number): void;
+  issueBoardFriendlyTransport(t: UnitEntity, nowMs: number): boolean;
+  loadNearbyForTransport(id: number): void;
+  unloadTransport(id: number): void;
+  loadMoonHqKit(id: number): void;
+  loadHe3IntoOrbital(id: number): void;
+  launchOrbital(id: number): void;
+  deployMoonHq(id: number): void;
+  enqueueUnit(buildingId: number, unitType: UnitTypeId): void;
+  cancelQueue(buildingId: number, queueIndex: number): void;
+  toggleHarvesterRespawn(buildingId: number): void;
+  toggleSellBuilding(buildingId: number): void;
+
+  isEnemyMoonHqRevealedToPlayer(): boolean;
+  step(dtSec: number, nowMs: number): void;
+}

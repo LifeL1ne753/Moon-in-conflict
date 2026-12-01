@@ -24,7 +24,7 @@ export interface SessionStepContext {
   orbitalMissions: OrbitalTransitMission[];
   planetAlerts: Record<PlanetId, PlanetAlert | null>;
   stats: MatchStats;
-  botAi: SkirmishBotAI;
+  botAi: SkirmishBotAI | null;
   activePlanet: PlanetId;
   selectedBuildingId: number | null;
   unloadModeTransportId: number | null;
@@ -32,6 +32,8 @@ export interface SessionStepContext {
   clearUnloadMode: () => void;
   syncEconomy: (owner: OwnerId) => void;
   notify: (message: string, variant?: 'info' | 'danger') => void;
+  notifyOwner?: (owner: OwnerId, message: string, variant?: 'info' | 'danger') => void;
+  onPlanetAlert?: (owner: OwnerId, alert: PlanetAlert) => void;
 }
 
 /**
@@ -47,6 +49,20 @@ export function runSessionStep(
 ): MatchResult | null {
   const earth = ctx.planets.earth;
   const moon = ctx.planets.moon;
+  const emitNotify = (owner: OwnerId, message: string, variant: 'info' | 'danger' = 'info') => {
+    if (ctx.notifyOwner) {
+      ctx.notifyOwner(owner, message, variant);
+    } else if (owner === 'player') {
+      ctx.notify(message, variant);
+    }
+  };
+  const emitAlert = (owner: OwnerId, alert: PlanetAlert) => {
+    if (ctx.onPlanetAlert) {
+      ctx.onPlanetAlert(owner, alert);
+    } else if (owner === 'player' && alert.planet !== ctx.activePlanet) {
+      ctx.planetAlerts[alert.planet] = alert;
+    }
+  };
 
   updateEconomy(ctx.economies.player, earth.buildings, moon.buildings, dtSec, simTimeSec);
   updateEconomy(ctx.economies.opponent, earth.buildings, moon.buildings, dtSec, simTimeSec);
@@ -55,15 +71,11 @@ export function runSessionStep(
     updateBuildings(dtSec, world.map, world.buildings, world.units, ctx.economies, world.pathfinder, {
       onBuildingCompleted: (b) => {
         if (b.type === 'metal_refinery') spawnHarvesterForRefinery(b, world.map, world.units);
-        if (b.owner === 'player') {
-          ctx.notify(`Fertiggestellt: ${BUILDING_DISPLAY_NAMES[b.type]}`, 'info');
-        }
+        emitNotify(b.owner, `Fertiggestellt: ${BUILDING_DISPLAY_NAMES[b.type]}`, 'info');
       },
       onBuildingSold: (b, refund) => {
         if (ctx.selectedBuildingId === b.id) ctx.clearSelectedBuilding();
-        if (b.owner === 'player') {
-          ctx.notify(`${BUILDING_DISPLAY_NAMES[b.type]} abgerissen (+${refund} Metall)`, 'info');
-        }
+        emitNotify(b.owner, `${BUILDING_DISPLAY_NAMES[b.type]} abgerissen (+${refund} Metall)`, 'info');
       },
       onUnitSpawned: (unit) => {
         ctx.stats.unitsBuilt[unit.owner]++;
@@ -88,7 +100,8 @@ export function runSessionStep(
         text: `+${amount} M`,
         color: owner === 'player' ? '#FDE68A' : '#FCA5A5',
         createdAt: nowMs,
-        durationMs: 1400
+        durationMs: 1400,
+        owner
       });
     }
   );
@@ -106,27 +119,22 @@ export function runSessionStep(
     ctx.orbitalMissions,
     {
       onTransitArrived: (unit, toPlanet, he3Delivered) => {
-        if (unit.owner === 'player') {
-          const extra = he3Delivered > 0 ? ` (+${he3Delivered} ³He)` : '';
-          ctx.notify(
-            `Orbital-Transporter auf ${toPlanet === 'moon' ? 'Mond' : 'Erde'} gelandet${extra}`,
-            'info'
-          );
-          if (toPlanet !== ctx.activePlanet) {
-            ctx.planetAlerts[toPlanet] = {
-              planet: toPlanet,
-              x: unit.x,
-              y: unit.y,
-              kind: 'orbital',
-              createdAtMs: nowMs
-            };
-          }
-        }
+        const extra = he3Delivered > 0 ? ` (+${he3Delivered} ³He)` : '';
+        emitNotify(
+          unit.owner,
+          `Orbital-Transporter auf ${toPlanet === 'moon' ? 'Mond' : 'Erde'} gelandet${extra}`,
+          'info'
+        );
+        emitAlert(unit.owner, {
+          planet: toPlanet,
+          x: unit.x,
+          y: unit.y,
+          kind: 'orbital',
+          createdAtMs: nowMs
+        });
       },
       onMoonHqDeployed: (hq) => {
-        if (hq.owner === 'player') {
-          ctx.notify('Mond-HQ entfaltet! 41×41 Mond-Bauzone aktiv', 'info');
-        }
+        emitNotify(hq.owner, 'Mond-HQ entfaltet! 41×41 Mond-Bauzone aktiv', 'info');
       },
       onHe3CatapultLaunched: (ext, amount) => {
         const c = getBuildingCenterPx(ext, moon.map.tileSize);
@@ -136,26 +144,29 @@ export function runSessionStep(
           text: `+${amount} ³He → Erde`,
           color: '#67E8F9',
           createdAt: nowMs,
-          durationMs: 1800
+          durationMs: 1800,
+          owner: ext.owner
         });
-        if (ext.owner === 'player' && ctx.activePlanet === 'earth') {
-          ctx.notify(`³He-Frachtkapsel eingetroffen (+${amount} ³He)`, 'info');
+        if (ctx.notifyOwner || ctx.activePlanet === 'earth') {
+          emitNotify(ext.owner, `³He-Frachtkapsel eingetroffen (+${amount} ³He)`, 'info');
         }
       },
       onEconomyDirty: (owner) => ctx.syncEconomy(owner)
     }
   );
 
-  ctx.botAi.update(
-    dtSec,
-    simTimeSec,
-    nowMs,
-    earth.map,
-    earth.buildings,
-    earth.units,
-    ctx.economies.opponent,
-    earth.pathfinder
-  );
+  if (ctx.botAi) {
+    ctx.botAi.update(
+      dtSec,
+      simTimeSec,
+      nowMs,
+      earth.map,
+      earth.buildings,
+      earth.units,
+      ctx.economies.opponent,
+      earth.pathfinder
+    );
+  }
 
   for (const world of [earth, moon]) {
     world.pathfinder.processFrameBudget();
@@ -182,9 +193,7 @@ export function runSessionStep(
             for (const dep of world.map.oreDeposits) {
               if (dep.occupiedByHarvesterId === u.id) dep.occupiedByHarvesterId = null;
             }
-            if (u.owner === 'player') {
-              ctx.notify('Erzsammler zerstört – Raffinerie prüft Auto-Respawn', 'danger');
-            }
+            emitNotify(u.owner, 'Erzsammler zerstört – Raffinerie prüft Auto-Respawn', 'danger');
           }
         },
         onBuildingDestroyed: (b, killer) => {
@@ -192,14 +201,10 @@ export function runSessionStep(
           if (ctx.selectedBuildingId === b.id) ctx.clearSelectedBuilding();
           cleanupDestroyedBuilding(b, world.map);
           ctx.syncEconomy(b.owner);
-          if (b.owner === 'player') {
-            ctx.notify(`${BUILDING_DISPLAY_NAMES[b.type]} zerstört!`, 'danger');
-          }
+          emitNotify(b.owner, `${BUILDING_DISPLAY_NAMES[b.type]} zerstört!`, 'danger');
         },
         onPlanetUnderAttack: (planet, victimOwner, x, y) => {
-          if (victimOwner === 'player' && planet !== ctx.activePlanet) {
-            ctx.planetAlerts[planet] = { planet, x, y, kind: 'attack', createdAtMs: nowMs };
-          }
+          emitAlert(victimOwner, { planet, x, y, kind: 'attack', createdAtMs: nowMs });
         }
       }
     );

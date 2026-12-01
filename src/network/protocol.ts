@@ -1,0 +1,168 @@
+import type { BuildingTypeId, UnitTypeId } from '../config';
+import type { EarthContinentId } from '../config/themes';
+import type {
+  BuildingEntity,
+  CombatProjectile,
+  ExplosionEffect,
+  FloatingText,
+  MapZone,
+  MatchResult,
+  OrbitalTransitMission,
+  OwnerId,
+  PlanetId,
+  PlayerEconomy,
+  TeamColorId,
+  TileCoord,
+  UnitEntity,
+  Vec2
+} from '../types/game';
+
+export const DISCONNECT_GRACE_SEC = 30;
+export const DEFAULT_WS_PORT = 8080;
+
+export interface LobbyPlayerInfo {
+  slot: OwnerId;
+  name: string;
+  color: TeamColorId;
+  ready: boolean;
+  connected: boolean;
+  isHost: boolean;
+}
+
+export interface LobbyState {
+  roomCode: string;
+  continent: EarthContinentId;
+  status: 'waiting' | 'countdown' | 'in_match' | 'finished';
+  countdownSec: number | null;
+  players: LobbyPlayerInfo[];
+}
+
+export type PlayerIntent =
+  | { type: 'MOVE'; unitIds: number[]; target: Vec2 }
+  | { type: 'ATTACK'; unitIds: number[]; targetUnitId?: number; targetBuildingId?: number }
+  | { type: 'BUILD'; buildingType: BuildingTypeId; topLeft: TileCoord }
+  | { type: 'PRODUCE'; buildingId: number; unitType: UnitTypeId }
+  | { type: 'CANCEL_PRODUCTION'; buildingId: number; queueIndex: number }
+  | { type: 'SELL_BUILDING'; buildingId: number }
+  | { type: 'TOGGLE_RESPAWN'; buildingId: number }
+  | { type: 'SET_RALLY_POINT'; buildingId: number; target: Vec2 }
+  | { type: 'BOARD_TRANSPORT'; unitIds: number[]; transportId: number }
+  | { type: 'LOAD_TRANSPORT'; transportId: number }
+  | { type: 'UNLOAD_TRANSPORT'; transportId: number; destination?: Vec2 }
+  | { type: 'LOAD_MOON_HQ_KIT'; transportId: number }
+  | { type: 'DEPLOY_MOON_HQ'; transportId: number }
+  | { type: 'LAUNCH_ORBITAL'; transportId: number }
+  | { type: 'SEND_HE3'; transportId?: number; buildingId?: number };
+
+export type ClientMessage =
+  | {
+      type: 'CREATE_ROOM';
+      playerName?: string;
+      preferredColor?: TeamColorId;
+      continent?: EarthContinentId;
+    }
+  | { type: 'JOIN_ROOM'; roomCode: string; playerName?: string }
+  | { type: 'RECONNECT'; roomCode: string; sessionToken: string }
+  | { type: 'SELECT_COLOR'; color: TeamColorId }
+  | { type: 'SELECT_CONTINENT'; continent: EarthContinentId }
+  | { type: 'SET_READY'; ready: boolean }
+  | { type: 'START_MATCH' }
+  | { type: 'LEAVE_MATCH' }
+  | { type: 'COMMAND'; planet: PlanetId; intent: PlayerIntent }
+  | { type: 'PING'; clientTimeMs: number };
+
+export interface FilteredPlanetSnapshot {
+  planet: PlanetId;
+  buildings: BuildingEntity[];
+  units: UnitEntity[];
+  projectiles: CombatProjectile[];
+  explosions: ExplosionEffect[];
+  floatingTexts: FloatingText[];
+  zones: MapZone[];
+  oreOccupied: Record<string, number | null>;
+  fogVersion: number;
+  /** Run-Length-Encoded Fog-of-War (nur gesendet wenn fogVersion geändert oder Full-Resync) */
+  fogRle?: number[];
+}
+
+export interface FilteredMatchSnapshot {
+  tick: number;
+  serverNowMs: number;
+  simTimeSec: number;
+  playerEconomy: PlayerEconomy;
+  opponentLowPower: Record<PlanetId, boolean>;
+  orbitalMissions: OrbitalTransitMission[];
+  revealEnemyMoonHq: boolean;
+  matchResult: MatchResult | null;
+  planets: Record<PlanetId, FilteredPlanetSnapshot>;
+}
+
+export interface PauseStatePayload {
+  paused: boolean;
+  reason: string;
+  disconnectedSlot: OwnerId | null;
+  remainingSec: number;
+}
+
+export type ServerMessage =
+  | {
+      type: 'ROOM_JOINED';
+      roomCode: string;
+      sessionToken: string;
+      slot: OwnerId;
+      lobby: LobbyState;
+    }
+  | { type: 'LOBBY_UPDATE'; lobby: LobbyState }
+  | {
+      type: 'MATCH_STARTED';
+      roomCode: string;
+      slot: OwnerId;
+      continent: EarthContinentId;
+      playerColor: TeamColorId;
+      opponentColor: TeamColorId;
+      snapshot: FilteredMatchSnapshot;
+    }
+  | { type: 'STATE_SNAPSHOT'; snapshot: FilteredMatchSnapshot }
+  | { type: 'PAUSE_STATE'; pause: PauseStatePayload }
+  | { type: 'TOAST'; message: string; variant: 'info' | 'danger' }
+  | { type: 'COMMAND_REJECTED'; reason: string }
+  | { type: 'ERROR'; message: string }
+  | { type: 'PONG'; clientTimeMs: number; serverTimeMs: number };
+
+/**
+ * Komprimiert ein Fog-of-War Uint8Array (30.000 Felder mit Werten 0/1/2) per RLE
+ * als flaches Zahlenarray [wert, anzahl, wert, anzahl, ...].
+ */
+export function encodeFogRle(tiles: Uint8Array): number[] {
+  if (tiles.length === 0) return [];
+  const out: number[] = [];
+  let current = tiles[0];
+  let run = 1;
+  for (let i = 1; i < tiles.length; i++) {
+    const v = tiles[i];
+    if (v === current) {
+      run++;
+    } else {
+      out.push(current, run);
+      current = v;
+      run = 1;
+    }
+  }
+  out.push(current, run);
+  return out;
+}
+
+/**
+ * Dekodiert RLE-Fog-Daten direkt in das Ziel-Uint8Array (zero-allocation).
+ */
+export function decodeFogRle(rle: number[], target: Uint8Array): void {
+  let offset = 0;
+  for (let i = 0; i + 1 < rle.length; i += 2) {
+    const val = rle[i];
+    const count = rle[i + 1];
+    const end = Math.min(target.length, offset + count);
+    target.fill(val, offset, end);
+    offset = end;
+    if (offset >= target.length) break;
+  }
+}

@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <title>Moon in Conflict – Meilenstein 3</title>
+    <title>Moon in Conflict – Taktisches RTS (1v1 &amp; 1vComputer)</title>
   </head>
   <body>
     <div id="app">
@@ -19,6 +19,8 @@
             <span class="brand-dot" id="brand-dot"></span>
             <span class="brand-title">MOON IN CONFLICT</span>
           </div>
+
+          <span id="online-room-badge" class="online-badge hidden">1v1</span>
 
           <div class="planet-switcher" role="group" aria-label="Schauplatz wechseln (TAB)">
             <button id="btn-planet-earth" class="planet-btn active" type="button" title="Erde (Europa) · TAB">
@@ -51,7 +53,7 @@
         </div>
 
         <div class="hud-group">
-          <div class="color-picker" role="group" aria-label="Spielerfarbe">
+          <div id="hud-color-picker" class="color-picker" role="group" aria-label="Spielerfarbe">
             <button class="color-swatch active" data-color="cyan" title="Taktik-Cyan" type="button"></button>
             <button class="color-swatch" data-color="crimson" title="Signal-Karmesin" type="button"></button>
             <button class="color-swatch" data-color="amber" title="Solar-Amber" type="button"></button>
@@ -71,6 +73,10 @@
             <span id="zoom-label" class="zoom-label">100%</span>
             <button id="btn-zoom-in" class="hud-btn icon-btn" type="button" title="Hineinzoomen">+</button>
           </div>
+
+          <button id="btn-leave-match" class="hud-btn btn-deselect" type="button" title="Zurück ins Hauptmenü / Match verlassen">
+            Menü
+          </button>
         </div>
       </header>
 
@@ -149,15 +155,189 @@
         </div>
       </section>
 
+      <!-- Disconnect / Reconnect Pause Overlay (1v1 Online) -->
+      <section id="pause-overlay" class="hidden" aria-label="Verbindungs-Pause">
+        <div class="pause-card">
+          <h2 id="pause-title" class="pause-title">MATCH PAUSIERT</h2>
+          <p id="pause-reason" class="result-reason">Verbindung unterbrochen – Reconnect-Kulanzzeit aktiv.</p>
+          <div id="pause-countdown" class="pause-countdown">30 s</div>
+          <div class="pause-actions">
+            <button id="btn-pause-retry" class="hud-btn btn-orbital-action hidden" type="button">
+              Jetzt neu verbinden
+            </button>
+            <button id="btn-pause-leave" class="hud-btn btn-deselect" type="button">
+              Match verlassen
+            </button>
+          </div>
+        </div>
+      </section>
+
       <!-- Victory / Defeat Result Overlay -->
       <section id="match-result-overlay" class="hidden" aria-label="Match-Ergebnis">
         <div id="result-card" class="result-card">
           <h2 id="result-heading" class="result-heading">SIEG</h2>
           <p id="result-reason" class="result-reason"></p>
           <div id="result-stats" class="result-stats"></div>
-          <button id="btn-restart-match" class="hud-btn btn-restart" type="button">
-            Neues Match starten (1vComputer)
-          </button>
+          <div class="result-actions">
+            <button id="btn-restart-match" class="hud-btn btn-restart" type="button">
+              Neues Match starten (1vComputer)
+            </button>
+            <button id="btn-result-menu" class="hud-btn" type="button">
+              Zurück ins Hauptmenü
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Start Menu & 1v1 Multiplayer Lobby Overlay -->
+      <section id="lobby-overlay" aria-label="Startmenü und 1v1-Lobby">
+        <div class="lobby-shell">
+          <div class="lobby-hero">
+            <div class="lobby-eyebrow">CLEAN TACTICAL SCI-FI · 90° TOP-DOWN RTS</div>
+            <h1 class="lobby-title">MOON IN CONFLICT</h1>
+            <p class="lobby-subtitle">
+              200×150 Erde &amp; Mond · Autonome Erzsammler · 2-Stufen-Fog-of-War · 1vComputer &amp; 1v1 Online
+            </p>
+          </div>
+
+          <div id="lobby-error-box" class="lobby-error hidden" role="alert"></div>
+
+          <div id="reconnect-resume-banner" class="resume-banner hidden">
+            <span id="reconnect-resume-text" class="resume-banner-text"></span>
+            <div class="resume-banner-actions">
+              <button id="btn-resume-match" class="lobby-secondary-btn" type="button">Wieder beitreten</button>
+              <button id="btn-dismiss-resume" class="hud-btn btn-deselect" type="button">Verwerfen</button>
+            </div>
+          </div>
+
+          <!-- View A: Main Menu -->
+          <div id="menu-view" class="mode-grid">
+            <div class="lobby-card">
+              <div class="lobby-card-header">
+                <h2 class="lobby-card-title">1vComputer (Lokal)</h2>
+                <span class="mode-tag">Sofortspiel</span>
+              </div>
+              <p class="lobby-card-desc">
+                Trainiere Basisbau, Radar-Außenposten, Truppentransporter und Mond-Expansion lokal gegen den Computer-Gegner.
+              </p>
+
+              <div>
+                <div class="field-label"><span>Deine Teamfarbe</span></div>
+                <div id="local-color-grid" class="preset-color-grid"></div>
+              </div>
+
+              <div>
+                <div class="field-label"><span>Erdkontinent / Terrain-Theme</span></div>
+                <div id="local-continent-grid" class="continent-grid"></div>
+              </div>
+
+              <button id="btn-start-local" class="lobby-primary-btn" type="button">
+                1vComputer starten
+              </button>
+            </div>
+
+            <div class="lobby-card">
+              <div class="lobby-card-header">
+                <h2 class="lobby-card-title">1v1 Online-Multiplayer</h2>
+                <span class="mode-tag mode-tag-online">Autoritativer Server</span>
+              </div>
+              <p class="lobby-card-desc">
+                Erstelle einen 1v1-Raum mit kurzem Raum-Code oder tritt per Code/Einladungslink bei. Server-Fog-of-War &amp; 30s-Reconnect-Schutz inklusive.
+              </p>
+
+              <div>
+                <label class="field-label" for="mp-name-input"><span>Kommandanten-Name (optional)</span></label>
+                <input
+                  id="mp-name-input"
+                  class="lobby-input"
+                  type="text"
+                  maxlength="20"
+                  placeholder="z. B. Commander Nova"
+                />
+              </div>
+
+              <button id="btn-create-room" class="lobby-primary-btn" type="button">
+                1v1-Raum erstellen
+              </button>
+
+              <div class="lobby-divider">oder Raum beitreten</div>
+
+              <div class="join-row">
+                <input
+                  id="mp-code-input"
+                  class="lobby-input"
+                  type="text"
+                  maxlength="6"
+                  placeholder="CODE"
+                  aria-label="Raum-Code"
+                />
+                <button id="btn-join-room" class="lobby-secondary-btn" type="button">
+                  Beitreten
+                </button>
+              </div>
+
+              <details class="server-details">
+                <summary>WebSocket-Server-Adresse anpassen (WLAN / Remote)</summary>
+                <input
+                  id="mp-server-input"
+                  class="lobby-input"
+                  type="text"
+                  placeholder="ws://localhost:8080"
+                  aria-label="WebSocket-Server-URL"
+                />
+              </details>
+            </div>
+          </div>
+
+          <!-- View B: 1v1 Room Lobby -->
+          <div id="room-lobby-view" class="lobby-card hidden">
+            <div class="room-header-bar">
+              <div class="room-code-box">
+                <span class="room-code-label">Raum-Code</span>
+                <span id="lobby-room-code" class="room-code-value">-----</span>
+              </div>
+              <div class="room-copy-actions">
+                <button id="btn-copy-code" class="lobby-secondary-btn" type="button">Code kopieren</button>
+                <button id="btn-copy-link" class="lobby-secondary-btn" type="button">Einladungslink</button>
+              </div>
+            </div>
+
+            <div id="lobby-status-banner" class="lobby-status-banner">
+              Warte auf zweiten Spieler...
+            </div>
+
+            <div id="lobby-players-grid" class="players-grid"></div>
+
+            <div>
+              <div class="field-label">
+                <span>Exklusive Spielerfarbe (4 Presets)</span>
+                <span>Jede Farbe nur 1× pro Match</span>
+              </div>
+              <div id="lobby-color-grid" class="preset-color-grid"></div>
+            </div>
+
+            <div>
+              <div class="field-label">
+                <span>Erdkontinent / Terrain-Theme</span>
+                <span id="lobby-continent-hint">Host-Auswahl</span>
+              </div>
+              <div id="lobby-continent-grid" class="continent-grid"></div>
+            </div>
+
+            <div class="room-footer-actions">
+              <button id="btn-lobby-leave" class="hud-btn btn-deselect" type="button">
+                Raum verlassen
+              </button>
+              <div class="room-copy-actions">
+                <button id="btn-lobby-ready" class="lobby-secondary-btn" type="button">
+                  Bereit melden
+                </button>
+                <button id="btn-lobby-start" class="lobby-primary-btn" style="width: auto" type="button" disabled>
+                  Match starten
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
     </div>

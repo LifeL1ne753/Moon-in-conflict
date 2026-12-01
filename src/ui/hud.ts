@@ -7,7 +7,12 @@ import {
   UNIT_DISPLAY_NAMES,
   type UnitTypeId
 } from '../config';
-import { TEAM_COLOR_PRESETS } from '../config/themes';
+import {
+  EARTH_CONTINENT_THEMES,
+  TEAM_COLOR_PRESETS,
+  type EarthContinentId
+} from '../config/themes';
+import type { PauseStatePayload } from '../network/protocol';
 import { HARVESTER_STATE_LABELS } from '../simulation/harvester';
 import { getTransportCapacityInfo } from '../simulation/transport';
 import type {
@@ -44,6 +49,9 @@ export interface HudCallbacks extends UnitContextCallbacks, BuildingContextCallb
   onSelectVisibleType: (type: UnitTypeId) => void;
   onDeselect: () => void;
   onRestartMatch: () => void;
+  onBackToMenu: () => void;
+  onLeaveMatch: () => void;
+  onRetryReconnect: () => void;
 }
 
 export class HudController {
@@ -88,6 +96,18 @@ export class HudController {
   private readonly resultReason = document.getElementById('result-reason') as HTMLParagraphElement;
   private readonly resultStats = document.getElementById('result-stats') as HTMLDivElement;
   private readonly btnRestart = document.getElementById('btn-restart-match') as HTMLButtonElement;
+  private readonly btnResultMenu = document.getElementById('btn-result-menu') as HTMLButtonElement;
+
+  private readonly hudColorPicker = document.getElementById('hud-color-picker') as HTMLDivElement;
+  private readonly onlineRoomBadge = document.getElementById('online-room-badge') as HTMLSpanElement;
+  private readonly btnLeaveMatch = document.getElementById('btn-leave-match') as HTMLButtonElement;
+
+  private readonly pauseOverlay = document.getElementById('pause-overlay') as HTMLElement;
+  private readonly pauseTitle = document.getElementById('pause-title') as HTMLHeadingElement;
+  private readonly pauseReason = document.getElementById('pause-reason') as HTMLParagraphElement;
+  private readonly pauseCountdown = document.getElementById('pause-countdown') as HTMLDivElement;
+  private readonly btnPauseRetry = document.getElementById('btn-pause-retry') as HTMLButtonElement;
+  private readonly btnPauseLeave = document.getElementById('btn-pause-leave') as HTMLButtonElement;
 
   private readonly colorButtons: HTMLButtonElement[];
   private activeSelectType: UnitTypeId | null = null;
@@ -116,6 +136,10 @@ export class HudController {
     });
     this.btnDeselect.addEventListener('click', () => callbacks.onDeselect());
     this.btnRestart.addEventListener('click', () => callbacks.onRestartMatch());
+    this.btnResultMenu.addEventListener('click', () => callbacks.onBackToMenu());
+    this.btnLeaveMatch.addEventListener('click', () => callbacks.onLeaveMatch());
+    this.btnPauseRetry.addEventListener('click', () => callbacks.onRetryReconnect());
+    this.btnPauseLeave.addEventListener('click', () => callbacks.onLeaveMatch());
 
     for (const btn of this.colorButtons) {
       const colorId = btn.dataset.color as TeamColorId;
@@ -144,6 +168,35 @@ export class HudController {
 
   setGridVisible(visible: boolean): void {
     this.btnGrid.classList.toggle('active', visible);
+  }
+
+  setMatchContext(online: boolean, roomCode: string | null, continent: EarthContinentId): void {
+    this.hudColorPicker.classList.toggle('hidden', online);
+    this.onlineRoomBadge.classList.toggle('hidden', !online);
+    this.onlineRoomBadge.textContent = online && roomCode ? `1v1 · ${roomCode}` : '1v1';
+    this.btnLeaveMatch.textContent = online ? 'Aufgeben' : 'Menü';
+    this.btnRestart.classList.toggle('hidden', online);
+    this.btnPlanetEarth.title = `${EARTH_CONTINENT_THEMES[continent].name} · TAB`;
+  }
+
+  syncPauseState(pause: PauseStatePayload | null, isLocalReconnecting: boolean): void {
+    if (!pause?.paused && !isLocalReconnecting) {
+      this.pauseOverlay.classList.add('hidden');
+      return;
+    }
+    this.pauseOverlay.classList.remove('hidden');
+    if (isLocalReconnecting) {
+      this.pauseTitle.textContent = 'VERBINDUNG UNTERBROCHEN';
+      this.pauseReason.textContent =
+        'Automatischer Reconnect läuft (30s-Kulanzzeit aktiv). Dein Spielstand bleibt erhalten.';
+      this.pauseCountdown.textContent = 'Reconnect...';
+      this.btnPauseRetry.classList.remove('hidden');
+    } else if (pause) {
+      this.pauseTitle.textContent = 'MATCH PAUSIERT';
+      this.pauseReason.textContent = pause.reason;
+      this.pauseCountdown.textContent = `${Math.max(0, pause.remainingSec)} s`;
+      this.btnPauseRetry.classList.add('hidden');
+    }
   }
 
   setZoomPercent(zoom: number): void {
