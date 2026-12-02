@@ -125,6 +125,9 @@ export function drawEarthBuildingSprite(
     case 'airfield':
       drawAirfield(ctx, x, y, w, h, color, hazardPattern);
       break;
+    case 'wall':
+      drawWall(ctx, x, y, w, h, cx, cy, color, hazardPattern);
+      break;
     default:
       drawSpecialBuildingSprite(
         ctx,
@@ -317,4 +320,49 @@ function drawAirfield(
   ctx.lineTo(rx + rw - 22, midY + 7);
   ctx.closePath();
   ctx.fill();
+}
+
+/** Schutzmauer (1×1): Gepanzertes Barrikaden-Segment mit Warnkanten, Eckbolzen & Teamfarben-Kernlinie */
+function drawWall(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  cx: number,
+  cy: number,
+  color: TeamColorPreset,
+  hazardPattern: CanvasPattern | null
+): void {
+  if (hazardPattern) {
+    ctx.fillStyle = hazardPattern;
+    ctx.fillRect(x + 4, y + 4, w - 8, 4);
+    ctx.fillRect(x + 4, y + h - 8, w - 8, 4);
+  }
+
+  ctx.fillStyle = TACTICAL_COLORS.hullLight;
+  ctx.fillRect(x + 6, y + 8, w - 12, h - 16);
+  ctx.strokeStyle = TACTICAL_COLORS.outline;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x + 6, y + 8, w - 12, h - 16);
+
+  // Verstärkte Querstrebe + leuchtende Teamfarben-Energiefuge
+  ctx.fillStyle = TACTICAL_COLORS.hullMid;
+  ctx.fillRect(cx - 5, y + 5, 10, h - 10);
+  ctx.strokeRect(cx - 5, y + 5, 10, h - 10);
+
+  ctx.fillStyle = color.highlight;
+  ctx.fillRect(x + 9, cy - 2, w - 18, 4);
+
+  ctx.fillStyle = TACTICAL_COLORS.outline;
+  for (const [bx, by] of [
+    [x + 9, y + 11],
+    [x + w - 9, y + 11],
+    [x + 9, y + h - 11],
+    [x + w - 9, y + h - 11]
+  ]) {
+    ctx.beginPath();
+    ctx.arc(bx, by, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }

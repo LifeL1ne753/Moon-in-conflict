@@ -301,7 +301,7 @@ export class OrbitView3D {
           (b.footprint.minX + b.widthTiles * 0.5) / world.map.cols,
           (b.footprint.minY + b.heightTiles * 0.5) / world.map.rows,
           b.owner === 'player' ? pCol : eCol,
-          b.type === 'hq' ? 0.095 : 0.052
+          b.type === 'hq' || b.type === 'moon_outpost' ? 0.095 : 0.052
         );
       }
 

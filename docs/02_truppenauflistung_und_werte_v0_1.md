@@ -10,7 +10,7 @@
 
 Um harte, nachvollziehbare Konter zu garantieren, nutzt das Kampfsystem **5 Rüstungsklassen** und **6 Waffentypen**:
 
-* **Rüstungsklassen:** `Leicht` (Infanterie), `Leicht-Gepanzert` (Buggy, Flak-Panzer, **Erzsammler**), `Schwer-Gepanzert` (Kampfpanzer), `Luft` (alle 4 Lufteinheiten), `Struktur` (alle 12 Gebäude).
+* **Rüstungsklassen:** `Leicht` (Infanterie), `Leicht-Gepanzert` (Buggy, Flak-Panzer, **Erzsammler**), `Schwer-Gepanzert` (Kampfpanzer), `Luft` (alle 4 Lufteinheiten), `Struktur` (alle 14 Gebäude inkl. Mond-Außenposten & Schutzmauer).
 
 ### 1.1 Schadensmultiplikator-Matrix
 
@@ -29,6 +29,8 @@ Um harte, nachvollziehbare Konter zu garantieren, nutzt das Kampfsystem **5 Rüs
   2. **Unbewaffnete feindliche Einheiten** (Erzsammler, Taktische Transporter, Orbital-Transporter).
   3. **Unbewaffnete feindliche Gebäude** (Raffinerien, Radare, HQs usw.).
 * **Manuelle Übersteuerung:** Tippt ein Spieler gezielt auf einen feindlichen Erzsammler, Transporter oder ein Gebäude, übersteuert der manuelle Angriffsbefehl die Automatik sofort.
+* **Aktive Truppen-Verteidigung (Patch 1A):** Bewachende Kampfeinheiten merken sich ihren Ankerpunkt (`anchorPos`), reagieren auf Beschuss an sich selbst oder verbündeten Einheiten/Gebäuden im Sichtfeld, verfolgen Angreifer innerhalb eines **`$10$`-Felder-Freiraums** und kehren danach selbstständig zum Ankerpunkt zurück.
+* **Mauer-Schussumleitung (Patch 1B):** Kreuzt die Schusslinie einer **Bodeneinheit** ein feindliches, fertiges Mauersegment (`wall`), wird der Angriff automatisch auf das im Weg stehende Mauersegment umgeleitet. **Lufteinheiten** greifen ungehindert über Mauern hinweg an.
 
 ---
 
@@ -48,13 +50,13 @@ Um harte, nachvollziehbare Konter zu garantieren, nutzt das Kampfsystem **5 Rüs
 | **6** | **Kampfdrohne / Gunship** | Luft – Support *(Flugfeld)* | `Luft` | `$450$` | `$18\text{ s}$` | `$320$` | `$34$` *(Luft-Boden)* | `$4,2$` | `$9$` | `$3,8$` | **VTOL-Schwebe**; überfliegt Berge; Panzer- & Gebäudekiller |
 | **7** | **Abfangjäger** | Luft – Support *(Flugfeld)* | `Luft` | `$380$` | `$15\text{ s}$` | `$260$` | `$30$` *(Luft-Luft)* | `$5,0$` | `$12$` | `$5,6$` | **VTOL-Schwebe** & höchste Geschwindigkeit; reiner Luftüberlegenheitsjäger |
 | **8** | **Taktischer Transporter (Dropship)** | Luft – Transport *(Flugfeld)* | `Luft` | `$350$` | `$16\text{ s}$` | `$450$` | `$0$` *(unbewaffnet)* | `$0$` | `$8$` | `$3,5$` | **VTOL-Schwebe**; transportiert bis zu **6 Infanterie-Slots** oder **2 leichte Fahrzeuge** (Buggy/Flak) oder **1 Kampfpanzer** über Berge |
-| **9** | **Orbital-Transporter** *(Mond-Ausbaustufe)* | Luft/Orbit – Strategisch *(Raumhafen)* | `Luft` | `$750$` | `$30\text{ s}$` | `$900$` | `$0$` *(unbewaffnet)* | `$0$` | `$10$` | `$3,2$` | **VTOL-Schwebe**; wechselt zwischen Erde & Mond (Transitzeit `$15\text{ s}$`); lädt **4 Bodeneinheiten**, **1 Mond-HQ-Bausatz (`$1.000$` Metall, `$10\text{ s}$` Entfaltung, Transporter bleibt nutzbar)** oder **`$150\ ^3\text{He}$`** |
+| **9** | **Orbital-Transporter** *(Mond-Ausbaustufe)* | Luft/Orbit – Strategisch *(Raumhafen)* | `Luft` | `$750$` | `$30\text{ s}$` | `$900$` | `$0$` *(unbewaffnet)* | `$0$` | `$10$` | `$3,2$` | **VTOL-Schwebe**; wechselt zwischen Erde & Mond (Transitzeit `$15\text{ s}$`); lädt **4 Bodeneinheiten**, **1 Mond-Außenposten-Kit (`$1.000$` Metall, `$10\text{ s}$` Entfaltung, max. 1 gleichzeitig pro Spieler, Transporter bleibt nutzbar)** oder **`$150\ ^3\text{He}$`** |
 
 ### 2.2 Autonome Wirtschaftseinheit (1 Einheit – nicht manuell steuerbar)
 
 | # | Einheit | Gattung & Zuordnung | Rüstungsklasse | Kosten (Metall) | Respawn-Zeit | HP | Basis-DPS | Reichweite | Sichtweite | Tempo (`Felder/s`) | Autonome Funktionsweise |
 | :-: | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| **10** | **Erzsammler** *(autonom)* | Boden – Wirtschaft *(Metall-Raffinerie, nur Erde)* | `Leicht-Gepanzert` | `1.` gratis / Respawn **`$100$`** | **`$12\text{ s}$`** *(`$24\text{ s}$` bei Energiemangel)* | **`$400$`** | `$0$` *(unbewaffnet)* | `$0$` | **`$6$`** | **`$2,5$`** | **Nicht manuell steuerbar**; fährt selbstständig zur nächsten freien Erzquelle im **`$35$`-Felder-Radius**, baut dort ab (Stufe 1/2/3), entlädt an der Raffinerie (`$1\text{ s}$`) und wiederholt den Zyklus. Max. **`$1$` aktiver Sammler pro Erzquelle** (weitere warten am Rand). Respawn pausiert bei `< 100` Metall und ist per Raffinerie-Button **`Auto-Respawn: AN / AUS`** steuerbar. |
+| **10** | **Erzsammler** *(autonom)* | Boden – Wirtschaft *(Metall-Raffinerie, nur Erde)* | `Leicht-Gepanzert` | `1.` gratis / Respawn **`$100$`** | **`$12\text{ s}$`** *(`$24\text{ s}$` bei Energiemangel)* | **`$400$`** | `$0$` *(unbewaffnet)* | `$0$` | **`$6$`** | **`$2,5$`** | **Nicht manuell steuerbar**; fährt selbstständig zur nächsten gültigen Erzquelle im **`$35$`-Felder-Radius** (`< 3` zugewiesene Sammler), baut dort ab (`$1$` aktiver Sammler + max. `$2$` in geordneter FIFO-Warteschlange = **max. `$3$` Sammler/Quelle**), entlädt an der Raffinerie (`$1\text{ s}$`) und wiederholt den Zyklus. Ein **4. Sammler** wird automatisch zur nächstgelegenen freien Quelle umgeleitet (oder wartet an der Raffinerie). Respawn pausiert bei `< 100` Metall und ist per Raffinerie-Button **`Auto-Respawn: AN / AUS`** steuerbar. |
 
 ---
 

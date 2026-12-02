@@ -19,7 +19,7 @@
 Da die **irdischen** Energieressourcen nahezu erschöpft sind, entbrennt ein globaler Konflikt um die verbleibenden Metallvorkommen auf der Erde und das wertvolle **Helium-3 ($^3\text{He}$)** auf dem Mond. In klassischen, matchbasierten Gefechten (inspiriert von *Command & Conquer*) bauen Spieler zunächst ihre Basis auf der Erde auf, sichern über **autonome Erzsammler** und unbefestigte **Radar-Außenposten** lukrative Metallquellen im Zentrum und entsenden in der Vollversion Raumtransporter zum Mond, um dort $^3\text{He}$ abzubauen und zur Erde zurückzuschicken.
 
 ### Alleinstellungsmerkmale (USPs)
-1. **Hybrides Gameplay & klare Bauzonen:** Strukturierter, rasterbasierter Basisbau (Hauptbasis im `$41 \times 41$` HQ-Bauquadrat; Expansion auf der Erde ausschließlich über `$12 \times 12$` **Radar-Außenposten** für Raffinerien ohne Geschütztürme) kombiniert mit freier, rasterunabhängiger Echtzeitbewegung der Truppen.
+1. **Hybrides Gameplay & klare Bauzonen:** Strukturierter, rasterbasierter Basisbau (Hauptbasis im `$41 \times 41$` HQ- bzw. Mond-Außenposten-Bauquadrat; Expansion auf der Erde über `$12 \times 12$` **Radar-Außenposten** für Raffinerien, Mauern und Geschütztürme) kombiniert mit freier, rasterunabhängiger Echtzeitbewegung der Truppen.
 2. **Konsequentes Schere-Stein-Papier-System:** **9 steuerbare Kampfeinheiten** mit harten Kontern, Truppentransportern und schwebefähigen VTOL-Lufteinheiten – ergänzt durch **1 autonomen Erzsammler** für mobile-freundliche Wirtschaft ohne Klickstress.
 3. **Taktische Kartenkontrolle (Fog of War & 3-Stufen-Ökonomie):** Ein 2-Stufen-Nebel-des-Krieges, unendliche 3-Stufen-Erzquellen und eine `$20 \times 20$`-Sperrzone im Kartenzentrum erzwingen aktive Truppenpräsenz statt defensivem Einigeln.
 4. **Zwei-Planeten-Vision (Erde & Mond + 3D-Orbit):** Erde und Mond als drehbare 3D-Globen mit weichem Übergang ins `$90^\circ$`-Top-Down-2D-Schlachtfeld und direktem Planetenwechsel *(modular als Ausbaustufe konzipiert; siehe V1-Umfang in Abschnitt 2)*.
@@ -56,9 +56,9 @@ Da die **irdischen** Energieressourcen nahezu erschöpft sind, entbrennt ein glo
 * **Startbedingungen:** Alle Teilnehmer starten in festgelegten, punktsymmetrischen Eck-Startzonen (`$30$` Felder Abstand zur Kartenbegrenzung) mit identischen Startressourcen (`$1.000$` Metall) und identischem Abstand zur garantierten Stufe-1-Startquelle.
 
 ### 3.2 Siegbedingung
-* Ein Spieler (bzw. ein Team ab `2v2`) gewinnt das Match, sobald **alle Hauptquartiere (HQs)** der Gegenseite zerstört wurden.
-* **Auf der Erde:** Da auf der Erde **kein zweites HQ** gebaut werden kann, bedeutet der Verlust des Erd-HQs in einer reinen Erd-Partie (bzw. ohne aktives Mond-HQ) die sofortige Niederlage.
-* **Mit aktivem Mond-Schauplatz:** Wird das Erd-HQ eines Spielers zerstört, während er noch ein Mond-HQ besitzt, werden verbleibende gegnerische Mond-HQs automatisch auf der Karte/Minimap markiert, damit Partien sich nicht unnötig in die Länge ziehen.
+* Ein Spieler (bzw. ein Team ab `2v2`) gewinnt das Match, sobald **alle Hauptquartiere, Mond-Außenposten und Produktionsgebäude** der Gegenseite zerstört wurden.
+* **Auf der Erde:** Auf der Erde kann **kein zweites HQ** gebaut werden.
+* **Mit aktivem Mond-Schauplatz:** Auf dem Mond existiert pro Spieler maximal **1 Mond-Außenposten (`moon_outpost`) gleichzeitig**. Wird das Erd-HQ eines Spielers zerstört, während er noch einen Mond-Außenposten besitzt, wird dieser gegnerische Mond-Außenposten automatisch auf der Karte/Minimap aufgedeckt, damit Partien sich nicht unnötig in die Länge ziehen.
 
 ### 3.3 Disconnect-Regelung (Mobilfunk-Schutz)
 * **Reconnect-Fenster:** Verliert ein Spieler im Online-Match die Verbindung, wird das Match für bis zu **2 Minuten pausiert**, damit ein direkter Reconnect möglich ist.
@@ -75,10 +75,10 @@ Da die **irdischen** Energieressourcen nahezu erschöpft sind, entbrennt ein glo
    * Errichtung von **Kraftwerken**, **Kaserne**, **Fahrzeugfabrik**, **Luftwaffenstützpunkt**, **Radar-Station** und **Verteidigungstürmen** innerhalb der HQ-Bauzone.
 2. **Phase 2 – Expansion & Kampf um die Kartenmitte (Erde):**
    * Zur Erschließung der ergiebigeren **Stufe-2-Mittelquellen** und der stark umkämpften **Stufe-3-Zentrumsquelle** (umgeben von einer `$20 \times 20$` Gebäude-Sperrzone) errichten Spieler mithilfe vorgeschobener Truppen **Radar-Außenposten (`$12 \times 12$` Bauzone)**.
-   * Da an Außenposten **ausschließlich Metall-Raffinerien** (keine Türme) gebaut werden dürfen, entbrennen dynamische Gefechte um Konvoirouten, Sammler und Außenposten.
+   * In Radar-Außenposten dürfen neben **Metall-Raffinerien** auch **Schutzmauern** und **Geschütztürme** errichtet werden (keine Kraftwerke/Produktionsgebäude), sodass befestigte Vorposten entstehen, die dennoch auf das Erd-Stromnetz und mobile Truppen angewiesen sind.
 3. **Phase 3 – Mond-Expansion, $^3\text{He}$-Logistik & Eskalation *(Ausbaustufe / Meilenstein 3)*:**
-   * Bau des **Raumhafens**, Start eines **Orbital-Transporters** mit **Mond-HQ-Bausatz** zur Mondkarte und Errichtung einer Mondbasis mit eigenem Stromnetz und **$^3\text{He}$-Extraktoren & Frachtkatapulten**.
-   * Rücktransport von $^3\text{He}$ zur Erde für den **Fusionsreaktor-Boost** (`+25 %` Reaktor-Energie, `+30 %` Turm-Feuerrate, `+25 %` Turm-Schadensreduktion) bis zur Zerstörung aller gegnerischen HQs.
+   * Bau des **Raumhafens**, Start eines **Orbital-Transporters** mit **Mond-Außenposten-Kit** zur Mondkarte und Errichtung einer Mondbasis (**max. 1 Mond-Außenposten gleichzeitig pro Spieler**) mit eigenem Stromnetz und **$^3\text{He}$-Extraktoren & Frachtkatapulten**.
+   * Rücktransport von $^3\text{He}$ zur Erde für den **Fusionsreaktor-Boost** (`+25 %` Reaktor-Energie, `+30 %` Turm-Feuerrate, `+25 %` Turm-Schadensreduktion) bis zur Zerstörung aller gegnerischen HQs, Mond-Außenposten und Produktionsgebäude.
 
 ---
 
@@ -89,8 +89,8 @@ Alle Detailregeln und JSON-Konfigurationen befinden sich in den Dokumenten `02`,
 | Parameter | Verbindlicher Stand (`V0_1`) | Hinweis |
 | :--- | :---: | :--- |
 | **Kartengröße (Breite $\times$ Höhe)** | **`$200 \times 150$` Felder** | **`$30.000$` Rasterfelder** pro Himmelskörper |
-| **HQ-Bauquadrat (Mittelpunkt = HQ)** | **`$41 \times 41$` Felder** | Exakt symmetrisch (`$19$` freie Felder Rand um das `$3 \times 3$` HQ); kein zweites Erd-HQ |
-| **Radar-Außenposten (nur Erde)** | **`$12 \times 12$` Felder** | `$5$` Felder Rand um die `$2 \times 2$` Radar-Station; nur **Metall-Raffinerien** baubar |
+| **HQ- / Mond-Außenposten-Bauquadrat** | **`$41 \times 41$` Felder** | Exakt symmetrisch (`$19$` freie Felder Rand um `$3 \times 3$` HQ bzw. `moon_outpost`); kein 2. Erd-HQ, max. `1` Mond-Außenposten pro Spieler |
+| **Radar-Außenposten (nur Erde)** | **`$12 \times 12$` Felder** | `$5$` Felder Rand um die `$2 \times 2$` Radar-Station; erlaubt **Metall-Raffinerien, Mauern & Verteidigungstürme** |
 | **Zentrums-Sperrzone (nur Erde)** | **`$20 \times 20$` Felder** | `$9$` Felder Rand um die `$2 \times 2$` Zentrumsquelle; Außenposten-Radar deckt Quelle + `$1$` Feld dahinter auf |
 | **Zonen-Abgrenzung** | **Keine Überschneidung** | Bau- und Sperrzonen dürfen sich niemals überlappen (maximal Kante an Kante) |
 | **HQ-Randabstand & Spawns** | **`$30$` Felder Randabstand** | `1v1` / `1vComputer`: Links unten `(30, 119)` vs. Rechts oben `(169, 30)` *(ab V2 `2v2`: Links vs. Rechts)* |

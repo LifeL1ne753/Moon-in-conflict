@@ -15,7 +15,11 @@ export interface UnitContextCallbacks {
  * Erzeugt die Kontext-Schaltflächen für ausgewählte Transporter
  * (Taktischer Transporter / Dropship, Aufklärungs-Buggy, Orbital-Transporter).
  */
-export function buildUnitContextKey(unit: UnitEntity, economy: PlayerEconomy): string {
+export function buildUnitContextKey(
+  unit: UnitEntity,
+  economy: PlayerEconomy,
+  hasMoonOutpost = false
+): string {
   const cap = getTransportCapacityInfo(unit);
   if (!cap.isTransport) return '';
   const orb = unit.orbital;
@@ -29,6 +33,7 @@ export function buildUnitContextKey(unit: UnitEntity, economy: PlayerEconomy): s
     orb?.deployingHqSec !== null && orb?.deployingHqSec !== undefined
       ? Math.ceil(orb.deployingHqSec)
       : '-',
+    hasMoonOutpost ? 'mo1' : 'mo0',
     Math.floor(economy.metal / 50)
   ].join('|');
 }
@@ -37,7 +42,8 @@ export function renderUnitContextActions(
   container: HTMLElement,
   unit: UnitEntity,
   economy: PlayerEconomy,
-  callbacks: UnitContextCallbacks
+  callbacks: UnitContextCallbacks,
+  hasMoonOutpost = false
 ): void {
   const cap = getTransportCapacityInfo(unit);
   if (!cap.isTransport) {
@@ -81,10 +87,15 @@ export function renderUnitContextActions(
     const isDeploying = unit.orbital.deployingHqSec !== null;
 
     if (unit.planet === 'earth') {
+      const kitLabel = unit.orbital.hasMoonHqKit
+        ? 'Außenposten-Kit geladen'
+        : hasMoonOutpost
+          ? 'Max. 1 Mond-Außenposten'
+          : `Mond-Außenposten-Kit (${kitCost} M)`;
       addBtn(
-        unit.orbital.hasMoonHqKit ? 'Mond-HQ-Bausatz geladen' : `Mond-HQ-Kit (${kitCost} M)`,
+        kitLabel,
         'btn-orbital-action',
-        unit.orbital.hasMoonHqKit || unit.cargo.length > 0 || economy.metal < kitCost,
+        unit.orbital.hasMoonHqKit || hasMoonOutpost || unit.cargo.length > 0 || economy.metal < kitCost,
         () => callbacks.onLoadMoonHqKit(unit.id)
       );
       addBtn(
@@ -106,12 +117,15 @@ export function renderUnitContextActions(
       );
     } else {
       if (unit.orbital.hasMoonHqKit) {
+        const deployLabel = isDeploying
+          ? `Entfaltet Außenposten (${Math.ceil(unit.orbital.deployingHqSec!)}s)`
+          : hasMoonOutpost
+            ? 'Max. 1 Mond-Außenposten aktiv'
+            : `Mond-Außenposten entfalten (${def.moonHqDeploySec ?? 10}s)`;
         addBtn(
-          isDeploying
-            ? `Entfaltet Mond-HQ (${Math.ceil(unit.orbital.deployingHqSec!)}s)`
-            : `Mond-HQ entfalten (${def.moonHqDeploySec ?? 10}s)`,
+          deployLabel,
           'btn-orbital-action',
-          isDeploying,
+          isDeploying || hasMoonOutpost,
           () => callbacks.onDeployMoonHq(unit.id)
         );
       } else {

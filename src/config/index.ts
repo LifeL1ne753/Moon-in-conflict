@@ -43,11 +43,13 @@ export interface BuildingDefinition {
   buildableOnEarth?: boolean;
   moonKitCost?: number;
   moonDeploySec?: number;
+  maxPerPlayerOnMoon?: number;
   cost?: number;
   buildTime?: number;
   hp: number;
   energy: number;
   energyIdle?: number;
+  firingEnergySpike?: number;
   sight: number;
   passiveMetalPerSec?: number;
   sellable: boolean;
@@ -62,6 +64,7 @@ export interface BuildingDefinition {
   outpostAllowedBuildings?: BuildingTypeId[];
   radarInsideHqCreatesOutpostZone?: boolean;
   allowedInOutpostZone?: boolean;
+  blocksGroundLineOfFire?: boolean;
   spawnsHarvester?: UnitTypeId;
   harvesterAutoRespawnDefault?: boolean;
   dps?: number;
@@ -123,11 +126,13 @@ export const UNIT_COUNTER_HINTS: Record<UnitTypeId, string> = {
 
 export const BUILDING_DISPLAY_NAMES: Record<BuildingTypeId, string> = {
   hq: 'Hauptquartier (HQ)',
+  moon_outpost: 'Mond-Außenposten',
   reactor: 'Reaktor / Kraftwerk',
   metal_refinery: 'Metall-Raffinerie',
   barracks: 'Kaserne',
   factory: 'Fahrzeugfabrik',
   airfield: 'Luftwaffenstützpunkt',
+  wall: 'Schutzmauer',
   turret_ground: 'Geschützturm (Boden)',
   turret_aa: 'Geschützturm (Anti-Luft)',
   radar: 'Radar-Station',
@@ -138,11 +143,13 @@ export const BUILDING_DISPLAY_NAMES: Record<BuildingTypeId, string> = {
 
 export const BUILDING_SHORT_NAMES: Record<BuildingTypeId, string> = {
   hq: 'HQ',
+  moon_outpost: 'Mond-Außenp.',
   reactor: 'Reaktor',
   metal_refinery: 'Raffinerie',
   barracks: 'Kaserne',
   factory: 'Fabrik',
   airfield: 'Flugfeld',
+  wall: 'Mauer',
   turret_ground: 'Boden-Turm',
   turret_aa: 'Flak-Turm',
   radar: 'Radar',
@@ -156,6 +163,7 @@ export const EARTH_BUILDABLE_BUILDINGS: BuildingTypeId[] = [
   'reactor',
   'metal_refinery',
   'barracks',
+  'wall',
   'turret_ground',
   'turret_aa',
   'radar',
@@ -170,6 +178,7 @@ export const MOON_BUILDABLE_BUILDINGS: BuildingTypeId[] = [
   'reactor',
   'he3_extractor',
   'barracks',
+  'wall',
   'turret_ground',
   'turret_aa',
   'radar',

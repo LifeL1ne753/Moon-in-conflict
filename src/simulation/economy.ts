@@ -30,6 +30,7 @@ function createEmptyPlanetEnergy(): PlanetEnergyState {
     energyProduced: 0,
     energyConsumed: 0,
     energyBalance: 0,
+    turretSpikeEnergy: 0,
     isLowPower: false,
     speedMultiplier: 1.0
   };
@@ -82,6 +83,7 @@ export function recalculateEconomyStats(
   const calcPlanet = (planet: PlanetId, buildings: BuildingEntity[]): PlanetEnergyState => {
     let produced = 0;
     let consumed = 0;
+    let turretSpike = 0;
 
     for (const b of buildings) {
       if (b.owner !== economy.owner || b.status !== 'completed') continue;
@@ -103,6 +105,12 @@ export function recalculateEconomyStats(
       } else {
         consumed += Math.abs(effectiveEnergy);
       }
+
+      // Feuerspitze (+5 Energie) solange ein Verteidigungsturm aktiv auf ein Ziel feuert
+      if (b.isFiring && def.firingEnergySpike) {
+        consumed += def.firingEnergySpike;
+        turretSpike += def.firingEnergySpike;
+      }
     }
 
     const producedRounded = Math.round(produced * 10) / 10;
@@ -112,6 +120,7 @@ export function recalculateEconomyStats(
       energyProduced: producedRounded,
       energyConsumed: consumed,
       energyBalance: balance,
+      turretSpikeEnergy: turretSpike,
       isLowPower,
       speedMultiplier: isLowPower ? lowPowerMult : 1.0
     };

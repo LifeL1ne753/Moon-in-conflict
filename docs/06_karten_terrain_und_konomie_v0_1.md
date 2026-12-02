@@ -26,8 +26,8 @@ Alle Bau- und Sperrzonen sind als **achsenparallele Raster-Quadrate (AABB)** def
 
 | Zonen-Typ | Auslöser | Größe (Felder) | Randabstand | Erlaubte Gebäude |
 | :--- | :--- | :---: | :---: | :--- |
-| **HQ-Bauzone** | Hauptquartier (`$3 \times 3$`) | **`$41 \times 41$`** | `$19$` Felder in alle 4 Richtungen | Alle freigeschalteten Gebäude *(kein 2. Erd-HQ)* |
-| **Radar-Außenposten-Zone** *(nur Erde)* | Radar-Station (`$2 \times 2$`) außerhalb HQ-Zone *(eigene Einheit `$\le 12$` Felder)* | **`$12 \times 12$`** | `$5$` Felder in alle 4 Richtungen (`$140$` freie Felder) | **Ausschließlich `metal_refinery`** *(keine Türme!)* |
+| **HQ- / Mond-Außenposten-Bauzone** | Erd-HQ (`$3 \times 3$`) bzw. Mond-Außenposten (`moon_outpost`, max. `1`/Spieler) | **`$41 \times 41$`** | `$19$` Felder in alle 4 Richtungen | Alle freigeschalteten Gebäude *(kein 2. Erd-HQ; max. 1 Mond-Außenposten)* |
+| **Radar-Außenposten-Zone** *(nur Erde)* | Radar-Station (`$2 \times 2$`) außerhalb HQ-Zone *(eigene Einheit `$\le 12$` Felder)* | **`$12 \times 12$`** | `$5$` Felder in alle 4 Richtungen (`$140$` freie Felder) | **`metal_refinery`, `wall`, `turret_ground`, `turret_aa`** |
 | **Zentrums-Sperrzone** *(nur Erde)* | Feste Karte-Mitte rund um `$2 \times 2$` Zentrumsquelle `x ∈ [99, 100]`, `y ∈ [74, 75]` | **`$20 \times 20$`** *(`x ∈ [90, 109]`, `y ∈ [65, 84]`)* | `$9$` Felder in alle 4 Richtungen | **Keine** (absolutes Bauverbot) |
 
 ### 2.1 Verbindliche Nicht-Überschneidungsregel (Kante an Kante)
@@ -66,14 +66,14 @@ Liegt eine `$12 \times 12$` Radar-Außenposten-Zone bündig westlich an der `$20
 | Ressource | Geltungsbereich | Gewinnung | Verwendung | Besonderheit |
 | :--- | :---: | :--- | :--- | :--- |
 | **1. Metall** | **Global** *(Erde & Mond gemeinsam)* | Passiv über HQ (`$+5/\text{s}$`) + **Metall-Raffinerien mit autonomen Erzsammlern** (nur Erde) | Bau aller Gebäude, Einheiten & Sammler-Respawns | Startbestand: **`$1.000$` Metall**. |
-| **2. Energie** | **Getrennt pro Planet** *(Erd-Netz vs. Mond-Netz)* | HQ (`$+30$`), **Kraftwerke/Reaktoren** (`$+50$`), **Fusionsreaktor** (`$+120$` aktiv, nur Erde) | Versorgt Produktionsgebäude, Radar, Raumhafen & Türme des jeweiligen Planeten | **Lokale Low-Power-Strafe (`< 0`):** Auf dem betroffenen Planeten sinken Bau-, Produktions-, Sammler-Respawn-Geschwindigkeit & Turm-Feuerrate um **`$-50\ \%$`**; Radar-Aufklärung schaltet ab (`$12 \times 12$`-Bauzone bleibt bestehen). |
+| **2. Energie** | **Getrennt pro Planet** *(Erd-Netz vs. Mond-Netz)* | HQ / Mond-Außenposten (`$+30$`), **Kraftwerke/Reaktoren** (`$+50$`), **Fusionsreaktor** (`$+120$` aktiv, nur Erde) | Versorgt Produktionsgebäude, Radar, Raumhafen & Türme des jeweiligen Planeten (**`+5` Energie-Feuerspitze pro aktiv feuerndem Turm**) | **Lokale Low-Power-Strafe (`< 0`):** Auf dem betroffenen Planeten sinken Bau-, Produktions-, Sammler-Respawn-Geschwindigkeit & **Turm-Feuerrate um `$-50\ \%$` (`0,5×`)**; Radar-Aufklärung schaltet ab (`$12 \times 12$`-Bauzone bleibt bestehen). |
 | **3. Helium-3 ($^3\text{He}$)** *(Mond-Ausbaustufe)* | Mond-Abbau $\rightarrow$ Erd-Verbrauch | Exklusiv auf dem **Mond** über **$^3\text{He}$-Extraktoren** (`$+2,0/\text{s}$`) | Rücktransport zur Erde und Verbrauch im **Fusionsreaktor** (`$-1,5/\text{s}$`) | Startbestand: **`$0$`**. Aktiviert den Erd-Fusionsboost. |
 
 ### 4.2 Das 3-Stufen-Erzquellensystem & autonome Erzsammler (Erde)
 Alle Metall-Erzquellen auf der Erde sind **`$2 \times 2$` Rasterfelder** groß (unbebaubar, von allen angrenzenden Kacheln anfahrbar) und **unendlich ergiebig**.
 
-* **Autonomer Erzsammler:** Jede Metall-Raffinerie besitzt genau **1 eigenen Erzsammler** (`$400$` HP, `Leicht-Gepanzert`, `$2,5\text{ Felder/s}$`, **`$6$` Felder Sichtweite**, Entladezeit `$1\text{ s}$`). Er sucht automatisch die nächste Erzquelle im **`$35$`-Felder-Radius**.
-* **Maximal `$1$` aktiver Sammler pro Erzquelle (global):** Fährt ein weiterer eigener oder feindlicher Sammler dieselbe Quelle an, wartet er am Rand in einer Warteposition, bis der Slot frei ist (oder der gegnerische Sammler zerstört wird).
+* **Autonomer Erzsammler:** Jede Metall-Raffinerie besitzt genau **1 eigenen Erzsammler** (`$400$` HP, `Leicht-Gepanzert`, `$2,5\text{ Felder/s}$`, **`$6$` Felder Sichtweite**, Entladezeit `$1\text{ s}$`). Er sucht automatisch die nächste gültige Erzquelle im **`$35$`-Felder-Radius**.
+* **Warteschlange & 3er-Obergrenze pro Erzquelle (Patch 1B):** Maximal **`$1$` aktiver Sammler** baut gleichzeitig an einer Erzquelle ab; bis zu **`$2$` weitere Sammler** reihen sich geordnet in der FIFO-Warteschlange (`WAIT_FOR_SLOT`) vor der Quelle ein (**max. `$3$` zugewiesene Sammler pro Quelle**). Ein **4. Sammler** wird automatisch zur nächstgelegenen anderen gültigen Quelle (`< 3` Sammler) umgeleitet oder wartet an der Raffinerie, falls alle erreichbaren Quellen voll sind. Die Raffinerie-Vorschau zeigt die Belegung als `0/3` bis `3/3`.
 * **Zerstörung & Respawn:** Wird der Sammler zerstört, baut seine Raffinerie ihn in **`$12\text{ s}$`** (`$24\text{ s}$` bei Energiemangel) für **`$100$` Metall** automatisch neu. Bei `< 100` Metall pausiert der Timer ohne Negativkonto; per Button **`Auto-Respawn: AN / AUS`** lässt sich der Neubau jederzeit stoppen.
 
 | Quellen-Stufe | Lage & Symmetrie | Sperrzone | Metall / Ladung (`$L$`) | Abbauzeit (`$t_{\text{Abbau}}$`) | Einkommen ab Hauptbasis | Einkommen ab Radar-Außenposten | Amortisation Außenposten (`$650$` Metall) |
@@ -85,8 +85,8 @@ Alle Metall-Erzquellen auf der Erde sind **`$2 \times 2$` Rasterfelder** groß (
 *(Rechenweg Stufe 3 bei `$d = 10$`: `$\text{Zyklus} = \frac{2 \cdot 10}{2,5} + 10 + 1 = 19,0\text{ s}$` $\rightarrow$ `$\frac{600}{19,0} = \mathbf{31,6\text{ Metall/s}}$` – exakt **`$2,29\times$`** Startquelle und **`$+44\ \%$`** über der Mittelquelle.)*
 
 ### 4.3 Mond-Ökonomie & $^3\text{He}$-Logistik *(Mond-Ausbaustufe)*
-* **Klare Planeten-Trennung:** Auf dem **Mond** gibt es **keine** Metall-Raffinerien und **keine** Radar-Außenposten; die Mond-Wirtschaft läuft ausschließlich über **Mond-HQs (`$41 \times 41$` Bauzone)** und direkt auf $^3\text{He}$-Adern gebaute **$^3\text{He}$-Extraktoren**.
-* **Mond-Landung:** Ein leerer **Orbital-Transporter (`$750$` Metall)** lädt am Erd-Raumhafen einen **Mond-HQ-Bausatz (`$1.000$` Metall)**, fliegt in `$15\text{ s}$` zum Mond und entfaltet dort in `$10\text{ s}$` das Mond-HQ (Transporter bleibt danach leer weiter nutzbar).
+* **Klare Planeten-Trennung:** Auf dem **Mond** gibt es **keine** Metall-Raffinerien und **keine** Radar-Außenposten; die Mond-Wirtschaft läuft über den **Mond-Außenposten (`moon_outpost`, max. 1 gleichzeitig pro Spieler, `$41 \times 41$` Bauzone, `+5` Metall/s)** und direkt auf $^3\text{He}$-Adern gebaute **$^3\text{He}$-Extraktoren**.
+* **Mond-Landung:** Ein leerer **Orbital-Transporter (`$750$` Metall)** lädt am Erd-Raumhafen ein **Mond-Außenposten-Kit (`$1.000$` Metall)**, fliegt in `$15\text{ s}$` zum Mond und entfaltet dort in `$10\text{ s}$` den Mond-Außenposten (Transporter bleibt danach leer weiter nutzbar; blockiert, solange bereits 1 Mond-Außenposten existiert oder entfaltet wird).
 * **Rücktransport & Fusionsboost (Erde):** Frachtkatapulte schießen alle `$30\text{ s}$` automatisch `$60\ ^3\text{He}$` zur Erde (oder manuell `$150\ ^3\text{He}$` per Orbital-Transporter). Ein aktiver **Fusionsreaktor** (`$-1,5\ ^3\text{He}/\text{s}$`) liefert auf der Erde **`$+120$` Energie**, **`$+25\ \%$`** Reaktor-Output, **`$+30\ \%$`** Turm-Feuerrate und **`$+25\ \%$`** Turm-Schadensreduktion.
 
 ---
@@ -114,13 +114,13 @@ Alle Metall-Erzquellen auf der Erde sind **`$2 \times 2$` Rasterfelder** groß (
       "allowZoneOverlap": false,
       "allowEdgeAdjacency": true,
       "radarInsideHqCreatesOutpostZone": false,
-      "hqBuildZone": { "buildingId": "hq", "marginTiles": 19, "squareSize": 41 },
+      "hqBuildZone": { "buildingId": "hq", "moonBuildingId": "moon_outpost", "marginTiles": 19, "squareSize": 41 },
       "radarOutpostZone": {
         "buildingId": "radar",
         "planets": ["earth"],
         "marginTiles": 5,
         "squareSize": 12,
-        "allowedBuildings": ["metal_refinery"],
+        "allowedBuildings": ["metal_refinery", "wall", "turret_ground", "turret_aa"],
         "requiresFriendlyUnitRadiusOutsideHq": 12
       },
       "centerNoBuildZone": {
@@ -155,10 +155,12 @@ Alle Metall-Erzquellen auf der Erde sind **`$2 \times 2$` Rasterfelder** groß (
     "startMetal": 1000,
     "startHe3": 0,
     "lowPowerPenaltyMult": 0.5,
+    "turretFiringEnergySpike": 5,
     "oreDepositsEarth": {
       "footprint": [2, 2],
       "infinite": true,
       "maxActiveHarvestersPerDeposit": 1,
+      "maxAssignedHarvestersPerDeposit": 3,
       "queueIfOccupied": true,
       "tiers": {
         "tier1_start": { "countPerPlayer": 1, "distanceFromHqRange": [28, 32], "guaranteedWithinRadiusFromHq": 40, "outsideHqBuildZone": true, "payloadMetal": 180, "harvestTimeSec": 4 },

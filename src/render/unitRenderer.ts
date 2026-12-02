@@ -304,8 +304,8 @@ export class UnitRenderer {
       if (unit.orbital?.hasMoonHqKit) {
         badgeText =
           unit.orbital.deployingHqSec !== null
-            ? `HQ ${Math.ceil(unit.orbital.deployingHqSec)}s`
-            : 'HQ-KIT';
+            ? `AP ${Math.ceil(unit.orbital.deployingHqSec)}s`
+            : 'AP-KIT';
       } else if ((unit.orbital?.he3Cargo ?? 0) > 0) {
         badgeText = `${unit.orbital!.he3Cargo} ³He`;
       } else if (cap.usedSlots > 0) {

@@ -61,7 +61,9 @@ function createDeposit(
     tiles: makeFootprint2x2(topLeft),
     payloadMetal,
     harvestTimeSec,
-    occupiedByHarvesterId: null
+    occupiedByHarvesterId: null,
+    queuedHarvesterIds: [],
+    assignedHarvesterCount: 0
   };
 }
 

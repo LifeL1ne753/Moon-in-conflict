@@ -67,7 +67,7 @@ export function createInitialMatchStats(): MatchStats {
 
 /**
  * Prüft Sieg-/Niederlage-Bedingung über beide Planeten (Erde & Mond):
- * Zerstörung aller feindlichen Hauptquartiere UND Produktionsgebäude.
+ * Zerstörung aller feindlichen Hauptquartiere, Mond-Außenposten UND Produktionsgebäude.
  */
 export function evaluateMatchResult(
   earthBuildings: BuildingEntity[],
@@ -80,7 +80,7 @@ export function evaluateMatchResult(
         (b) =>
           b.owner === owner &&
           b.hp > 0 &&
-          (b.type === 'hq' || PRODUCTION_BUILDINGS.includes(b.type))
+          (b.type === 'hq' || b.type === 'moon_outpost' || PRODUCTION_BUILDINGS.includes(b.type))
       );
     return check(earthBuildings) || check(moonBuildings);
   };
@@ -91,14 +91,14 @@ export function evaluateMatchResult(
   if (!opponentAlive) {
     return {
       winner: 'player',
-      reason: 'Alle feindlichen Hauptquartiere und Produktionsgebäude wurden zerstört.',
+      reason: 'Alle feindlichen Hauptquartiere, Mond-Außenposten und Produktionsgebäude wurden zerstört.',
       stats: { ...stats }
     };
   }
   if (!playerAlive) {
     return {
       winner: 'opponent',
-      reason: 'Alle eigenen Hauptquartiere und Produktionsgebäude wurden zerstört.',
+      reason: 'Alle eigenen Hauptquartiere, Mond-Außenposten und Produktionsgebäude wurden zerstört.',
       stats: { ...stats }
     };
   }

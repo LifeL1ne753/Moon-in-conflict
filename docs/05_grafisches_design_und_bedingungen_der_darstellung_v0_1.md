@@ -73,13 +73,15 @@ Diese spezifisch abgenommenen Details müssen in der finalen Umsetzung exakt bei
 * **Raketentrupp:** Besteht aus 3 Soldaten in Top-Down-Ansicht. Der **linke Soldat trägt ein Gewehr und hat keinen Neonstreifen**. Nur die **beiden rechten Soldaten mit Raketenwerfern** tragen einen **dezenten, schmalen Neonstreifen in Teamfarbe oben auf dem Werferrohr**.
 * **Erzsammler (`ore_harvester`):** Kompakter Schwerlast-Sammler (`#2B3544`) mit gelb-schwarzer Frontschaufel, klarem Teamfarben-Leuchtstreifen auf der Kabine und offener Heck-Ladefläche, die sich beim Abbau sichtbar golden-metallisch füllt (sofort erkennbar, ob leer oder voll beladen).
 * **Luftwaffenstützpunkt (Flugfeld):** Die Start- und Landebahn wird von einer **deutlich sichtbaren, leuchtenden Neon-Begrenzungslinie in Teamfarbe** eingerahmt.
+* **Mond-Außenposten (`moon_outpost`, Patch 1B):** Eigenständiges `$3 \times 3$`-Design als achteckiger Druckrumpf mit 4 diagonalen Landestützen (Warnkappen), seitlichen Solar-/Thermalflügeln und pulsierendem Teamfarben-Dom (`M-AP`).
+* **Schutzmauer (`wall`, Patch 1B):** Kompaktes `$1 \times 1$`-Panzersegment mit Warnkanten oben/unten, 4 Eckbolzen und leuchtender Teamfarben-Energiefuge in der Mitte.
 * **3-Stufen-Metallquellen (`$2 \times 2$` Felder):** Alle drei Stufen nutzen dunkles Felsgestein (`#3B424C`) mit klar unterscheidbarer Metall-Dichte:
   * *Stufe 1 (Startquelle):* Kompakte, dezente silbrig-graue Erzadern (`#94A3B8`).
   * *Stufe 2 (Mittelquelle):* Ausgeprägtere silber-bronzene Kristalladern (`#CBD5E1` / `#D99B26`).
   * *Stufe 3 (Zentrumsquelle):* Markantes, reichhaltiges Erzmassiv mit kräftigem Gold-/Amber-Schimmer (`#F59E0B` / `#FDE68A`), sodass der hohe Wert sofort ins Auge fällt.
 * **Bau- & Sperrzonen-Overlays (im Baumodus):**
-  * **HQ-Bauzone (`$41 \times 41$`):** Deutlicher gestrichelter Rahmen in Teamfarbe.
-  * **Radar-Außenposten (`$12 \times 12$`):** Feinerer gestrichelter Rahmen in Teamfarbe mit kleinem Raffinerie-Indikator.
+  * **HQ- / Mond-Außenposten-Bauzone (`$41 \times 41$`):** Deutlicher gestrichelter Rahmen in Teamfarbe.
+  * **Radar-Außenposten (`$12 \times 12$`):** Feinerer gestrichelter Rahmen in Teamfarbe (Kennzeichnung `RAFF. / MAUER / TÜRME`).
   * **Zentrums-Sperrzone (`$20 \times 20$`):** Dezente signalrote, diagonal schraffierte Grenzlinie (`rgba(230, 57, 70, 0.45)`), die das Bauverbot unmissverständlich markiert.
-  * **Platzierungsvorschau:** Leuchtet **grün** (gültig, inkl. Kante-an-Kante-Kontakt) oder **rot** (blockiert, Zonen-Überschneidung oder fehlende Truppen in Reichweite).
+  * **Platzierungsvorschau:** Leuchtet **grün** (gültig, inkl. Kante-an-Kante-Kontakt) oder **rot** (blockiert, Zonen-Überschneidung, fehlende Truppen oder BFS-Durchgangspflicht verletzt). Raffinerie-Linie zeigt `0/3` bis `3/3`.
 * **Lebensbalken:** Kompakt direkt über Einheiten/Gebäuden platziert (bei voller Gesundheit erst bei Auswahl oder im Kampf eingeblendet, um das Bild ruhig zu halten).

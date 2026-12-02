@@ -1,4 +1,4 @@
-import { MAP_ECONOMY_CONFIG } from '../config';
+import { MAP_ECONOMY_CONFIG, type BuildingTypeId } from '../config';
 import type { GridAABB, MapZone, OwnerId, PlanetId, TileCoord } from '../types/game';
 
 /**
@@ -87,7 +87,7 @@ export function computeRadarOutpostBounds(radarTopLeft: TileCoord): GridAABB {
 }
 
 /**
- * Erzeugt eine 12×12 Radar-Außenposten-Zone (nur Erde, ausschließlich für Metall-Raffinerien).
+ * Erzeugt eine 12×12 Radar-Außenposten-Zone (nur Erde: Metall-Raffinerie, Mauern & Verteidigungstürme).
  */
 export function createRadarOutpostZone(
   id: string,
@@ -106,6 +106,13 @@ export function createRadarOutpostZone(
     planets: cfg.planets as PlanetId[],
     pending
   };
+}
+
+/**
+ * Prüft gemäß map_economy.json, ob ein Gebäudetyp in einer 12×12 Radar-Außenposten-Zone gebaut werden darf.
+ */
+export function isBuildingAllowedInRadarOutpost(buildingType: BuildingTypeId): boolean {
+  return MAP_ECONOMY_CONFIG.map.zones.radarOutpostZone.allowedBuildings.includes(buildingType);
 }
 
 /**

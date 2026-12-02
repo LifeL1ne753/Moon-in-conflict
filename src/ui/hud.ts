@@ -1,7 +1,5 @@
 import {
   BUILDING_DISPLAY_NAMES,
-  getBuildingDefinition,
-  getProducibleUnitsForBuilding,
   getUnitDefinition,
   UNIT_COUNTER_HINTS,
   UNIT_DISPLAY_NAMES,
@@ -28,6 +26,7 @@ import type {
 import {
   buildBuildingContextKey,
   buildProductionQueueKey,
+  formatBuildingSelectionMeta,
   renderBuildingContextActions,
   renderProductionQueueBand,
   type BuildingContextCallbacks
@@ -228,7 +227,8 @@ export class HudController {
     const metalInt = Math.floor(economy.metal);
     const he3Int = Math.floor(economy.he3);
     const totalRate = Math.round(economy.passiveMetalPerSec + economy.recentOreMetalPerSec);
-    const key = `${activePlanet}|${metalInt}|${totalRate}|${pEnergy.energyProduced}|${pEnergy.energyConsumed}|${he3Int}|${economy.he3BoostActive}`;
+    const spike = pEnergy.turretSpikeEnergy ?? 0;
+    const key = `${activePlanet}|${metalInt}|${totalRate}|${pEnergy.energyProduced}|${pEnergy.energyConsumed}|${spike}|${he3Int}|${economy.he3BoostActive}`;
     if (key === this.lastResourceKey) return;
     this.lastResourceKey = key;
 
@@ -238,7 +238,14 @@ export class HudController {
     this.energyLabel.textContent = activePlanet === 'earth' ? 'E (ERDE)' : 'E (MOND)';
     const bal = pEnergy.energyBalance;
     this.energyBalance.textContent = bal >= 0 ? `+${bal}` : `${bal}`;
-    this.energyDetail.textContent = `${pEnergy.energyProduced} / ${pEnergy.energyConsumed}`;
+    this.energyDetail.textContent =
+      spike > 0
+        ? `${pEnergy.energyProduced} / ${pEnergy.energyConsumed} (⚡+${spike})`
+        : `${pEnergy.energyProduced} / ${pEnergy.energyConsumed}`;
+    this.energyPill.title =
+      spike > 0
+        ? `Lokales Stromnetz · Aktive Turm-Feuerspitze: +${spike} Energieverbrauch`
+        : 'Lokales Planeten-Stromnetz (Energiemangel < 0: -50 % Bau-, Produktions- & Turm-Feuerrate)';
     this.energyPill.classList.toggle('low-power', pEnergy.isLowPower);
     this.lowPowerBadge.classList.toggle('hidden', !pEnergy.isLowPower);
 
@@ -250,7 +257,8 @@ export class HudController {
     selectedUnits: UnitEntity[],
     selectedBuilding: BuildingEntity | null,
     economy: PlayerEconomy,
-    activePlanet: PlanetId
+    activePlanet: PlanetId,
+    hasMoonOutpost = false
   ): void {
     if (selectedBuilding) {
       this.renderBuildingSelection(selectedBuilding, economy, activePlanet);
@@ -277,7 +285,9 @@ export class HudController {
       this.clearContextActions();
       this.activeSelectType = null;
       this.btnSelectVisibleType.disabled = true;
-      const stateLabel = HARVESTER_STATE_LABELS[first.harvester.state] ?? first.harvester.state;
+      const stateLabel = first.harvester.waitingAtRefinery
+        ? 'Wartet an Raffinerie (Quellen voll)'
+        : (HARVESTER_STATE_LABELS[first.harvester.state] ?? first.harvester.state);
       const cargoPct = Math.round(first.harvester.cargoRatio * 100);
       this.selectionTitle.textContent = `${UNIT_DISPLAY_NAMES.ore_harvester} (Autonom)`;
       this.selectionMeta.textContent = `HP ${Math.ceil(first.hp)}/${first.maxHp} · Status: ${stateLabel} · Ladung: ${cargoPct}%`;
@@ -305,10 +315,10 @@ export class HudController {
 
     if (count === 1) {
       this.clearProductionQueue();
-      const unitCtxKey = buildUnitContextKey(first, economy);
+      const unitCtxKey = buildUnitContextKey(first, economy, hasMoonOutpost);
       if (unitCtxKey !== this.lastContextKey) {
         this.lastContextKey = unitCtxKey;
-        renderUnitContextActions(this.contextActions, first, economy, this.callbacks);
+        renderUnitContextActions(this.contextActions, first, economy, this.callbacks, hasMoonOutpost);
       }
     } else {
       this.clearContextActions();
@@ -335,8 +345,6 @@ export class HudController {
     economy: PlayerEconomy,
     activePlanet: PlanetId
   ): void {
-    const def = getBuildingDefinition(building.type);
-    const pEnergy = economy.planets[activePlanet];
     this.activeSelectType = null;
     this.btnSelectVisibleType.disabled = true;
     this.btnDeselect.disabled = false;
@@ -349,40 +357,7 @@ export class HudController {
 
     this.selectionTitle.textContent =
       building.status === 'constructing' ? `${name} (Im Bau · ${progressPct}%)` : name;
-
-    const energyEff =
-      building.type === 'fusion_reactor'
-        ? economy.he3BoostActive
-          ? def.energy
-          : (def.energyIdle ?? 20)
-        : def.energy;
-    const energyLabel = energyEff >= 0 ? `+${energyEff} E` : `${energyEff} E`;
-    const producibleUnits = getProducibleUnitsForBuilding(building.type);
-
-    if (building.status === 'constructing') {
-      this.selectionMeta.textContent = `Bauzeit ${building.buildTimeSec}s${pEnergy.isLowPower ? ' (Energiemangel: -50%)' : ''} · HP ${Math.ceil(building.hp)}/${building.maxHp}`;
-    } else if (producibleUnits.length > 0) {
-      this.selectionMeta.textContent = `HP ${Math.ceil(building.hp)}/${building.maxHp} · ${energyLabel} · Kurzes Tippen auf Karte setzt Sammelpunkt`;
-    } else if (building.type === 'metal_refinery') {
-      const harvStatus = building.harvesterId
-        ? 'Erzsammler aktiv'
-        : building.harvesterRespawnActive
-          ? `Nachbau läuft (${Math.ceil(12 - building.harvesterRespawnTimer)}s)`
-          : building.autoRespawnEnabled
-            ? 'Wartet auf 100 Metall'
-            : 'Auto-Respawn pausiert';
-      this.selectionMeta.textContent = `HP ${Math.ceil(building.hp)}/${building.maxHp} · ${energyLabel} · ${harvStatus}`;
-    } else if (building.type === 'he3_extractor') {
-      const nextPodSec = Math.max(0, Math.ceil((def.catapultIntervalSec ?? 30) - building.catapultTimerSec));
-      this.selectionMeta.textContent = `HP ${Math.ceil(building.hp)}/${building.maxHp} · ${energyLabel} · Lager: ${Math.floor(building.storedHe3)} ³He · Katapult in ${nextPodSec}s`;
-    } else if (building.type === 'fusion_reactor') {
-      const status = economy.he3BoostActive
-        ? '³He-Fusionsboost AKTIV (+25% Reaktor-E · +30% Turm-Feuerrate · -25% Turm-Schaden)'
-        : 'Kein ³He auf Erde (Grundbetrieb +20 E)';
-      this.selectionMeta.textContent = `HP ${Math.ceil(building.hp)}/${building.maxHp} · ${energyLabel} · ${status}`;
-    } else {
-      this.selectionMeta.textContent = `HP ${Math.ceil(building.hp)}/${building.maxHp} · ${energyLabel} · Sicht ${def.sight}F`;
-    }
+    this.selectionMeta.textContent = formatBuildingSelectionMeta(building, economy, activePlanet);
 
     const contextKey = buildBuildingContextKey(building, economy);
     if (contextKey !== this.lastContextKey) {

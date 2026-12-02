@@ -8,15 +8,23 @@ import type {
   UnitEntity
 } from '../types/game';
 import { findFreeAdjacentTile } from './buildings';
-import { recordOreDelivery, spendMetal } from './economy';
+import { recordOreDelivery } from './economy';
+import { updateRefineryAutoRespawn } from './harvesterRespawn';
 import {
+  countAssignedHarvesters,
   findBestDepositForRefinery,
   findBestDockTileForDeposit,
   findNearestDepositToUnit,
   findNearestOwnRefinery,
-  requestHarvesterPath
+  findQueueWaitTileForDeposit,
+  getMaxAssignedHarvestersPerDeposit,
+  requestHarvesterPath,
+  syncDepositAssignments
 } from './harvesterRouting';
-import { createUnit, rotateToward } from './units';
+import { rotateToward } from './units';
+
+export { cleanupHarvesterFromDeposits } from './harvesterRouting';
+export { spawnHarvesterForRefinery } from './harvesterRespawn';
 
 export type OreDeliveredCallback = (
   refinery: BuildingEntity,
@@ -27,62 +35,15 @@ export type OreDeliveredCallback = (
 export const HARVESTER_STATE_LABELS: Record<string, string> = {
   SEEK_ORE: 'Sucht Erzquelle',
   MOVE_TO_ORE: 'Fährt zur Erzquelle',
-  WAIT_FOR_SLOT: 'Wartet an Erzquelle',
+  WAIT_FOR_SLOT: 'Wartet in Warteschlange',
   HARVEST: 'Baut Erz ab',
   RETURN_TO_REFINERY: 'Liefert zur Raffinerie',
   UNLOAD: 'Entlädt Metall'
 };
 
 /**
- * Erzeugt den autonomen Erzsammler einer Metall-Raffinerie auf einem freien Nachbarfeld.
- */
-export function spawnHarvesterForRefinery(
-  refinery: BuildingEntity,
-  map: GameMapData,
-  units: UnitEntity[]
-): UnitEntity | null {
-  const nearestDeposit = findBestDepositForRefinery(refinery, map);
-  const hintWorld = nearestDeposit
-    ? {
-        x: (nearestDeposit.topLeft.tx + 1) * map.tileSize,
-        y: (nearestDeposit.topLeft.ty + 1) * map.tileSize
-      }
-    : null;
-
-  const spawnTile = findFreeAdjacentTile(refinery.footprint, map, hintWorld, false);
-  if (!spawnTile) return null;
-
-  const unit = createUnit(
-    'ore_harvester',
-    refinery.owner,
-    'earth',
-    (spawnTile.tx + 0.5) * map.tileSize,
-    (spawnTile.ty + 0.5) * map.tileSize
-  );
-
-  unit.harvester = {
-    homeRefineryId: refinery.id,
-    state: 'SEEK_ORE',
-    targetDepositId: null,
-    targetRefineryId: refinery.id,
-    harvestTimer: 0,
-    unloadTimer: 0,
-    cargoMetal: 0,
-    cargoRatio: 0,
-    pathPending: false,
-    retryCooldown: 0
-  };
-
-  refinery.harvesterId = unit.id;
-  refinery.harvesterRespawnActive = false;
-  refinery.harvesterRespawnTimer = 0;
-  units.push(unit);
-  return unit;
-}
-
-/**
- * Aktualisiert alle autonomen Erzsammler (State Machine aus docs/07 Abschnitt 2.1)
- * sowie den automatischen Sammler-Nachbau an Metall-Raffinerien (inkl. Auto-Respawn-Toggle).
+ * Aktualisiert alle autonomen Erzsammler (max. 1 aktiv + max. 2 in Warteschlange pro Quelle,
+ * automatische Umleitung ab dem 4. Sammler) sowie den Auto-Respawn an Raffinerien.
  */
 export function updateHarvesters(
   dtSec: number,
@@ -94,60 +55,11 @@ export function updateHarvesters(
   pathfinder: AStarPathfinder,
   onOreDelivered?: OreDeliveredCallback
 ): void {
-  const harvDef = getUnitDefinition('ore_harvester');
-  const unloadTimeSec = harvDef.unloadTimeSec ?? 1.0;
-  const respawnCost = harvDef.respawnCost ?? 100;
-  const respawnTimeSec = harvDef.respawnTimeSec ?? 12;
+  const unloadTimeSec = getUnitDefinition('ore_harvester').unloadTimeSec ?? 1.0;
 
-  // 1. Raffinerie Auto-Respawn prüfen (pausiert bei < 100 Metall oder deaktiviertem Toggle)
-  for (const b of buildings) {
-    if (b.type !== 'metal_refinery' || b.status !== 'completed') continue;
+  updateRefineryAutoRespawn(dtSec, map, buildings, units, economies);
+  syncDepositAssignments(map, units);
 
-    const hasAliveHarvester = b.harvesterId !== null && units.some((u) => u.id === b.harvesterId);
-    if (hasAliveHarvester) {
-      b.harvesterRespawnActive = false;
-      b.harvesterRespawnTimer = 0;
-      continue;
-    }
-
-    b.harvesterId = null;
-    if (!b.autoRespawnEnabled) {
-      b.harvesterRespawnActive = false;
-      continue;
-    }
-
-    const econ = economies[b.owner];
-    if (econ.metal < respawnCost) {
-      b.harvesterRespawnActive = false;
-      continue;
-    }
-
-    b.harvesterRespawnActive = true;
-    b.harvesterRespawnTimer += dtSec * econ.planets.earth.speedMultiplier;
-
-    if (b.harvesterRespawnTimer >= respawnTimeSec && spendMetal(econ, respawnCost)) {
-      const spawned = spawnHarvesterForRefinery(b, map, units);
-      if (!spawned) {
-        econ.metal += respawnCost;
-        b.harvesterRespawnTimer = respawnTimeSec - 0.5;
-      }
-    }
-  }
-
-  // 2. Verwaiste Belegungen an Erzquellen aufräumen
-  for (const dep of map.oreDeposits) {
-    if (dep.occupiedByHarvesterId === null) continue;
-    const holder = units.find((u) => u.id === dep.occupiedByHarvesterId);
-    if (
-      !holder?.harvester ||
-      holder.harvester.state !== 'HARVEST' ||
-      holder.harvester.targetDepositId !== dep.id
-    ) {
-      dep.occupiedByHarvesterId = null;
-    }
-  }
-
-  // 3. Zustandsmaschine jedes einzelnen Erzsammlers
   for (const unit of units) {
     if (unit.type !== 'ore_harvester' || !unit.harvester) continue;
     stepHarvesterFsm(
@@ -157,11 +69,14 @@ export function updateHarvesters(
       unloadTimeSec,
       map,
       buildings,
+      units,
       economies,
       pathfinder,
       onOreDelivered
     );
   }
+
+  syncDepositAssignments(map, units);
 }
 
 function stepHarvesterFsm(
@@ -171,6 +86,7 @@ function stepHarvesterFsm(
   unloadTimeSec: number,
   map: GameMapData,
   buildings: BuildingEntity[],
+  units: UnitEntity[],
   economies: Record<OwnerId, PlayerEconomy>,
   pathfinder: AStarPathfinder,
   onOreDelivered?: OreDeliveredCallback
@@ -178,27 +94,44 @@ function stepHarvesterFsm(
   const h = unit.harvester!;
   if (h.retryCooldown > 0) h.retryCooldown = Math.max(0, h.retryCooldown - dtSec);
 
+  const maxAssigned = getMaxAssignedHarvestersPerDeposit();
+  const homeRef =
+    buildings.find(
+      (b) => b.id === h.homeRefineryId && b.type === 'metal_refinery' && b.status === 'completed'
+    ) ?? findNearestOwnRefinery(unit, buildings, map.tileSize);
+
   switch (h.state) {
     case 'SEEK_ORE': {
       if (h.retryCooldown > 0 || h.pathPending) return;
-      const refBuilding =
-        buildings.find(
-          (b) =>
-            b.id === h.homeRefineryId && b.type === 'metal_refinery' && b.status === 'completed'
-        ) ?? findNearestOwnRefinery(unit, buildings, map.tileSize);
 
-      const deposit = refBuilding
-        ? findBestDepositForRefinery(refBuilding, map)
-        : findNearestDepositToUnit(unit, map);
+      const deposit = homeRef
+        ? findBestDepositForRefinery(homeRef, map, units, unit.id)
+        : findNearestDepositToUnit(unit, map, units);
 
       if (!deposit) {
-        h.retryCooldown = 1.5;
+        // Alle erreichbaren Erzquellen sind voll (3/3): an der Raffinerie warten
+        h.targetDepositId = null;
+        h.waitingAtRefinery = true;
+        h.retryCooldown = 1.2;
+        if (homeRef && unit.path.length === 0) {
+          const refCx = (homeRef.footprint.minX + homeRef.footprint.maxX + 1) * 0.5 * map.tileSize;
+          const refCy = (homeRef.footprint.minY + homeRef.footprint.maxY + 1) * 0.5 * map.tileSize;
+          if (Math.hypot(unit.x - refCx, unit.y - refCy) / map.tileSize > 3.2) {
+            const parkTile = findFreeAdjacentTile(homeRef.footprint, map, { x: unit.x, y: unit.y }, false);
+            if (parkTile) {
+              h.pathPending = true;
+              requestHarvesterPath(unit, parkTile, map, pathfinder);
+            }
+          }
+        }
         return;
       }
 
+      h.waitingAtRefinery = false;
       h.targetDepositId = deposit.id;
       const dockTile = findBestDockTileForDeposit(deposit, unit, map);
       if (!dockTile) {
+        h.targetDepositId = null;
         h.retryCooldown = 1.0;
         return;
       }
@@ -213,21 +146,54 @@ function stepHarvesterFsm(
       if (h.pathPending) return;
       const deposit = map.oreDeposits.find((d) => d.id === h.targetDepositId);
       if (!deposit) {
+        h.targetDepositId = null;
         h.state = 'SEEK_ORE';
         return;
       }
 
-      const depCenterX = (deposit.topLeft.tx + 1) * map.tileSize;
-      const depCenterY = (deposit.topLeft.ty + 1) * map.tileSize;
-      const distTiles = Math.hypot(unit.x - depCenterX, unit.y - depCenterY) / map.tileSize;
+      // Sicherheits-Check: Falls Quelle inzwischen überbelegt ist (> 3), sofort umleiten
+      if (
+        deposit.occupiedByHarvesterId !== unit.id &&
+        countAssignedHarvesters(deposit.id, units, unit.id) >= maxAssigned
+      ) {
+        h.targetDepositId = null;
+        unit.path = [];
+        h.state = 'SEEK_ORE';
+        h.retryCooldown = 0.2;
+        return;
+      }
+
+      const depCx = (deposit.topLeft.tx + 1) * map.tileSize;
+      const depCy = (deposit.topLeft.ty + 1) * map.tileSize;
+      const distTiles = Math.hypot(unit.x - depCx, unit.y - depCy) / map.tileSize;
+
+      // Frühzeitig in die Warteschlange einreihen, sobald die Quelle besetzt und nahe ist
+      const canTakeActiveSlot =
+        deposit.occupiedByHarvesterId === unit.id ||
+        (deposit.occupiedByHarvesterId === null &&
+          (deposit.queuedHarvesterIds.length === 0 || deposit.queuedHarvesterIds[0] === unit.id));
+
+      if (!canTakeActiveSlot && distTiles <= 4.2) {
+        if (!deposit.queuedHarvesterIds.includes(unit.id)) {
+          deposit.queuedHarvesterIds.push(unit.id);
+        }
+        unit.path = [];
+        h.state = 'WAIT_FOR_SLOT';
+        return;
+      }
 
       if (unit.path.length === 0) {
         if (distTiles <= 2.65) {
-          if (deposit.occupiedByHarvesterId === null || deposit.occupiedByHarvesterId === unit.id) {
+          if (canTakeActiveSlot) {
             deposit.occupiedByHarvesterId = unit.id;
+            const qIdx = deposit.queuedHarvesterIds.indexOf(unit.id);
+            if (qIdx >= 0) deposit.queuedHarvesterIds.splice(qIdx, 1);
             h.harvestTimer = 0;
             h.state = 'HARVEST';
           } else {
+            if (!deposit.queuedHarvesterIds.includes(unit.id)) {
+              deposit.queuedHarvesterIds.push(unit.id);
+            }
             h.state = 'WAIT_FOR_SLOT';
           }
         } else if (h.retryCooldown <= 0) {
@@ -246,21 +212,67 @@ function stepHarvesterFsm(
     case 'WAIT_FOR_SLOT': {
       const deposit = map.oreDeposits.find((d) => d.id === h.targetDepositId);
       if (!deposit) {
+        h.targetDepositId = null;
         h.state = 'SEEK_ORE';
         return;
       }
-      const depCenterX = (deposit.topLeft.tx + 1) * map.tileSize;
-      const depCenterY = (deposit.topLeft.ty + 1) * map.tileSize;
-      unit.angle = rotateToward(
-        unit.angle,
-        Math.atan2(depCenterY - unit.y, depCenterX - unit.x),
-        dtSec * 5.0
-      );
 
-      if (deposit.occupiedByHarvesterId === null) {
+      if (!deposit.queuedHarvesterIds.includes(unit.id)) {
+        if (deposit.queuedHarvesterIds.length >= maxAssigned - 1) {
+          h.targetDepositId = null;
+          unit.path = [];
+          h.state = 'SEEK_ORE';
+          h.retryCooldown = 0.25;
+          return;
+        }
+        deposit.queuedHarvesterIds.push(unit.id);
+      }
+
+      const queueIndex = deposit.queuedHarvesterIds.indexOf(unit.id);
+      const depCx = (deposit.topLeft.tx + 1) * map.tileSize;
+      const depCy = (deposit.topLeft.ty + 1) * map.tileSize;
+
+      // Erster in der Warteschlange rückt sofort nach, sobald die Quelle frei wird
+      if (deposit.occupiedByHarvesterId === null && queueIndex === 0) {
+        deposit.queuedHarvesterIds.shift();
         deposit.occupiedByHarvesterId = unit.id;
-        h.harvestTimer = 0;
-        h.state = 'HARVEST';
+        const distTiles = Math.hypot(unit.x - depCx, unit.y - depCy) / map.tileSize;
+        if (distTiles <= 2.65) {
+          unit.path = [];
+          h.harvestTimer = 0;
+          h.state = 'HARVEST';
+        } else {
+          const dockTile = findBestDockTileForDeposit(deposit, unit, map);
+          h.state = 'MOVE_TO_ORE';
+          if (dockTile) {
+            h.pathPending = true;
+            requestHarvesterPath(unit, dockTile, map, pathfinder);
+          }
+        }
+        return;
+      }
+
+      // Ordentlich auf dem zugewiesenen Warteschlangen-Slot vor der Quelle einreihen
+      if (!h.pathPending && unit.path.length === 0 && h.retryCooldown <= 0) {
+        const waitTile = findQueueWaitTileForDeposit(deposit, queueIndex, unit, map, homeRef);
+        if (waitTile) {
+          const wx = (waitTile.tx + 0.5) * map.tileSize;
+          const wy = (waitTile.ty + 0.5) * map.tileSize;
+          if (Math.hypot(unit.x - wx, unit.y - wy) > map.tileSize * 0.65) {
+            h.pathPending = true;
+            h.retryCooldown = 0.5;
+            requestHarvesterPath(unit, waitTile, map, pathfinder);
+            return;
+          }
+        }
+      }
+
+      if (unit.path.length === 0) {
+        unit.angle = rotateToward(
+          unit.angle,
+          Math.atan2(depCy - unit.y, depCx - unit.x),
+          dtSec * 5.0
+        );
       }
       return;
     }
@@ -268,15 +280,16 @@ function stepHarvesterFsm(
     case 'HARVEST': {
       const deposit = map.oreDeposits.find((d) => d.id === h.targetDepositId);
       if (!deposit) {
+        h.targetDepositId = null;
         h.state = 'SEEK_ORE';
         return;
       }
       deposit.occupiedByHarvesterId = unit.id;
-      const depCenterX = (deposit.topLeft.tx + 1) * map.tileSize;
-      const depCenterY = (deposit.topLeft.ty + 1) * map.tileSize;
+      const depCx = (deposit.topLeft.tx + 1) * map.tileSize;
+      const depCy = (deposit.topLeft.ty + 1) * map.tileSize;
       unit.angle = rotateToward(
         unit.angle,
-        Math.atan2(depCenterY - unit.y, depCenterX - unit.x),
+        Math.atan2(depCy - unit.y, depCx - unit.x),
         dtSec * 5.5
       );
 
@@ -313,21 +326,16 @@ function stepHarvesterFsm(
         h.targetRefineryId = targetRef.id;
       }
 
-      const refCenterX = (targetRef.footprint.minX + targetRef.footprint.maxX + 1) * 0.5 * map.tileSize;
-      const refCenterY = (targetRef.footprint.minY + targetRef.footprint.maxY + 1) * 0.5 * map.tileSize;
-      const distTiles = Math.hypot(unit.x - refCenterX, unit.y - refCenterY) / map.tileSize;
+      const refCx = (targetRef.footprint.minX + targetRef.footprint.maxX + 1) * 0.5 * map.tileSize;
+      const refCy = (targetRef.footprint.minY + targetRef.footprint.maxY + 1) * 0.5 * map.tileSize;
+      const distTiles = Math.hypot(unit.x - refCx, unit.y - refCy) / map.tileSize;
 
       if (unit.path.length === 0) {
         if (distTiles <= 2.65) {
           h.unloadTimer = 0;
           h.state = 'UNLOAD';
         } else if (h.retryCooldown <= 0) {
-          const dockTile = findFreeAdjacentTile(
-            targetRef.footprint,
-            map,
-            { x: unit.x, y: unit.y },
-            false
-          );
+          const dockTile = findFreeAdjacentTile(targetRef.footprint, map, { x: unit.x, y: unit.y }, false);
           if (dockTile) {
             h.pathPending = true;
             requestHarvesterPath(unit, dockTile, map, pathfinder);
@@ -353,11 +361,11 @@ function stepHarvesterFsm(
         return;
       }
 
-      const refCenterX = (targetRef.footprint.minX + targetRef.footprint.maxX + 1) * 0.5 * map.tileSize;
-      const refCenterY = (targetRef.footprint.minY + targetRef.footprint.maxY + 1) * 0.5 * map.tileSize;
+      const refCx = (targetRef.footprint.minX + targetRef.footprint.maxX + 1) * 0.5 * map.tileSize;
+      const refCy = (targetRef.footprint.minY + targetRef.footprint.maxY + 1) * 0.5 * map.tileSize;
       unit.angle = rotateToward(
         unit.angle,
-        Math.atan2(refCenterY - unit.y, refCenterX - unit.x),
+        Math.atan2(refCy - unit.y, refCx - unit.x),
         dtSec * 6.0
       );
 

@@ -51,6 +51,7 @@ export function createInitialHqBuildings(map: GameMapData): BuildingEntity[] {
     sellingRemainingSec: null,
     attackCooldownSec: 0,
     turretAngle: -Math.PI * 0.25,
+    isFiring: false,
     lastDamagedAtMs: -10000,
     lastAttackerUnitId: null,
     catapultTimerSec: 0,
@@ -59,9 +60,9 @@ export function createInitialHqBuildings(map: GameMapData): BuildingEntity[] {
 }
 
 /**
- * Erstellt ein entfaltetes Mond-HQ (3×3) inklusive 41×41 HQ-Bauzone auf der Mond-Karte.
+ * Erstellt einen entfalteten Mond-Außenposten (3×3) inklusive 41×41 Mond-Bauzone auf der Mond-Karte.
  */
-export function createDeployedMoonHq(
+export function createDeployedMoonOutpost(
   owner: OwnerId,
   topLeft: TileCoord,
   moonMap: GameMapData,
@@ -69,17 +70,17 @@ export function createDeployedMoonHq(
   moonUnits: UnitEntity[],
   pathfinder: AStarPathfinder
 ): BuildingEntity {
-  const hqDef = getBuildingDefinition('hq');
+  const outpostDef = getBuildingDefinition('moon_outpost');
   const id = allocateBuildingId();
-  const footprint = makeFootprintAABB(topLeft, hqDef.size[0], hqDef.size[1]);
+  const footprint = makeFootprintAABB(topLeft, outpostDef.size[0], outpostDef.size[1]);
   const centerTx = topLeft.tx + 1;
   const centerTy = topLeft.ty + 1;
-  const zoneId = `moon_hq_zone_${owner}_${id}`;
+  const zoneId = `moon_outpost_zone_${owner}_${id}`;
   const buildZone = createHqBuildZone(zoneId, owner, centerTx, centerTy);
 
   moonMap.zones.push(buildZone);
   moonMap.hqs.push({
-    id: `moon_hq_${owner}_${id}`,
+    id: `moon_outpost_${owner}_${id}`,
     owner,
     centerTile: { tx: centerTx, ty: centerTy },
     footprint,
@@ -89,17 +90,17 @@ export function createDeployedMoonHq(
   setFootprintBlocked(moonMap, footprint, 2);
   rerouteUnitsBlockedByFootprint(moonUnits, footprint, moonMap, pathfinder);
 
-  const hq: BuildingEntity = {
+  const outpost: BuildingEntity = {
     id,
-    type: 'hq',
+    type: 'moon_outpost',
     owner,
     planet: 'moon',
     topLeft: { ...topLeft },
-    widthTiles: hqDef.size[0],
-    heightTiles: hqDef.size[1],
+    widthTiles: outpostDef.size[0],
+    heightTiles: outpostDef.size[1],
     footprint,
-    hp: hqDef.hp,
-    maxHp: hqDef.hp,
+    hp: outpostDef.hp,
+    maxHp: outpostDef.hp,
     status: 'completed',
     buildProgressSec: 0,
     buildTimeSec: 0,
@@ -113,13 +114,14 @@ export function createDeployedMoonHq(
     sellingRemainingSec: null,
     attackCooldownSec: 0,
     turretAngle: -Math.PI * 0.25,
+    isFiring: false,
     lastDamagedAtMs: -10000,
     lastAttackerUnitId: null,
     catapultTimerSec: 0,
     storedHe3: 0
   };
-  moonBuildings.push(hq);
-  return hq;
+  moonBuildings.push(outpost);
+  return outpost;
 }
 
 /**
@@ -129,11 +131,12 @@ export function cleanupDestroyedBuilding(building: BuildingEntity, map: GameMapD
   if (building.status === 'completed') {
     setFootprintBlocked(map, building.footprint, 0);
   }
-  if (building.zoneId && (building.isOutpostRadar || building.type === 'hq')) {
+  const isCommandBase = building.type === 'hq' || building.type === 'moon_outpost';
+  if (building.zoneId && (building.isOutpostRadar || isCommandBase)) {
     const zIdx = map.zones.findIndex((z) => z.id === building.zoneId);
     if (zIdx >= 0) map.zones.splice(zIdx, 1);
   }
-  if (building.type === 'hq') {
+  if (isCommandBase) {
     const hIdx = map.hqs.findIndex(
       (h) =>
         h.owner === building.owner &&

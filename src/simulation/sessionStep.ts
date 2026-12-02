@@ -12,7 +12,7 @@ import type { SkirmishBotAI } from './botAi';
 import { cleanupDestroyedBuilding, updateBuildings } from './buildings';
 import { getBuildingCenterPx, updatePlanetCombat } from './combat';
 import { updateEconomy } from './economy';
-import { spawnHarvesterForRefinery, updateHarvesters } from './harvester';
+import { cleanupHarvesterFromDeposits, spawnHarvesterForRefinery, updateHarvesters } from './harvester';
 import { evaluateMatchResult, type PlanetWorldState } from './matchState';
 import { updateOrbitalAndHe3 } from './orbital';
 import { updateTransports } from './transport';
@@ -133,8 +133,8 @@ export function runSessionStep(
           createdAtMs: nowMs
         });
       },
-      onMoonHqDeployed: (hq) => {
-        emitNotify(hq.owner, 'Mond-HQ entfaltet! 41×41 Mond-Bauzone aktiv', 'info');
+      onMoonHqDeployed: (outpost) => {
+        emitNotify(outpost.owner, 'Mond-Außenposten entfaltet! 41×41 Mond-Bauzone aktiv', 'info');
       },
       onHe3CatapultLaunched: (ext, amount) => {
         const c = getBuildingCenterPx(ext, moon.map.tileSize);
@@ -191,9 +191,7 @@ export function runSessionStep(
           ctx.stats.unitsLost[u.owner]++;
           if (u.id === ctx.unloadModeTransportId) ctx.clearUnloadMode();
           if (u.type === 'ore_harvester') {
-            for (const dep of world.map.oreDeposits) {
-              if (dep.occupiedByHarvesterId === u.id) dep.occupiedByHarvesterId = null;
-            }
+            cleanupHarvesterFromDeposits(u.id, world.map);
             emitNotify(u.owner, 'Erzsammler zerstört – Raffinerie prüft Auto-Respawn', 'danger');
           }
         },
@@ -206,7 +204,8 @@ export function runSessionStep(
         },
         onPlanetUnderAttack: (planet, victimOwner, x, y) => {
           emitAlert(victimOwner, { planet, x, y, kind: 'attack', createdAtMs: nowMs });
-        }
+        },
+        onEconomyDirty: (owner) => ctx.syncEconomy(owner)
       }
     );
 

@@ -50,24 +50,30 @@ export function drawPlacementPreview(
     ctx.strokeRect(ox + 1, oy + 1, ow - 2, oh - 2);
     ctx.setLineDash([]);
 
-    ctx.fillStyle = 'rgba(11, 15, 23, 0.85)';
-    ctx.fillRect(ox + 6, oy + 6, 224, 20);
-    ctx.fillStyle = validation.valid ? '#86EFAC' : '#FCA5A5';
+    const outpostLabel = 'RADAR-AUSSENPOSTEN 12×12 (RAFF. · MAUER · TÜRME)';
     ctx.font = '700 11px ui-monospace, monospace';
+    const labelW = Math.ceil(ctx.measureText(outpostLabel).width + 14);
+    ctx.fillStyle = 'rgba(11, 15, 23, 0.85)';
+    ctx.fillRect(ox + 6, oy + 6, labelW, 20);
+    ctx.fillStyle = validation.valid ? '#86EFAC' : '#FCA5A5';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText('RADAR-AUSSENPOSTEN 12×12 (NUR RAFF.)', ox + 12, oy + 16);
+    ctx.fillText(outpostLabel, ox + 12, oy + 16);
   }
 
-  // 2. Bei Metall-Raffinerie: dünne Vorschau-Linie zur nächsten Erzquelle im 35-Felder-Radius
+  // 2. Bei Metall-Raffinerie: dünne Vorschau-Linie zur nächsten gültigen Erzquelle im 35-Felder-Radius (0/3 .. 3/3)
   if (buildingType === 'metal_refinery' && validation.nearestOreInRadius) {
-    const { deposit, distanceTiles, occupied } = validation.nearestOreInRadius;
+    const { deposit, distanceTiles, assignedCount, maxAssigned, redirectedFromFull } =
+      validation.nearestOreInRadius;
+    const isFull = assignedCount >= maxAssigned;
+    const isBusy = assignedCount > 0 && !isFull;
     const cx = x + w * 0.5;
     const cy = y + h * 0.5;
     const ox = (deposit.topLeft.tx + 1) * ts;
     const oy = (deposit.topLeft.ty + 1) * ts;
 
-    ctx.strokeStyle = occupied ? '#FBBF24' : '#86EFAC';
+    const lineColor = isFull ? '#EF4444' : isBusy ? '#FBBF24' : '#86EFAC';
+    ctx.strokeStyle = lineColor;
     ctx.lineWidth = Math.max(2, 2.2 / zoom);
     ctx.setLineDash([8, 6]);
     ctx.lineDashOffset = -timeSec * 28;
@@ -79,14 +85,22 @@ export function drawPlacementPreview(
 
     const mx = (cx + ox) * 0.5;
     const my = (cy + oy) * 0.5;
-    const badge = `${occupied ? '1/1 belegt' : '0/1 frei'} · ${Math.round(distanceTiles)}F`;
-    ctx.fillStyle = 'rgba(11, 15, 23, 0.86)';
-    ctx.fillRect(mx - 58, my - 10, 116, 20);
-    ctx.strokeStyle = occupied ? '#FBBF24' : '#22C55E';
-    ctx.lineWidth = 1.4;
-    ctx.strokeRect(mx - 58, my - 10, 116, 20);
-    ctx.fillStyle = occupied ? '#FDE68A' : '#BBF7D0';
+    const statusWord = isFull
+      ? 'voll'
+      : redirectedFromFull
+        ? 'Umleitung'
+        : assignedCount === 0
+          ? 'frei'
+          : 'belegt';
+    const badge = `${assignedCount}/${maxAssigned} ${statusWord} · ${Math.round(distanceTiles)}F`;
     ctx.font = '700 10px ui-monospace, monospace';
+    const badgeW = Math.max(118, Math.ceil(ctx.measureText(badge).width + 18));
+    ctx.fillStyle = 'rgba(11, 15, 23, 0.88)';
+    ctx.fillRect(mx - badgeW * 0.5, my - 10, badgeW, 20);
+    ctx.strokeStyle = isFull ? '#EF4444' : isBusy ? '#FBBF24' : '#22C55E';
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(mx - badgeW * 0.5, my - 10, badgeW, 20);
+    ctx.fillStyle = isFull ? '#FCA5A5' : isBusy ? '#FDE68A' : '#BBF7D0';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(badge, mx, my);

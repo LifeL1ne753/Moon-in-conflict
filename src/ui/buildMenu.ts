@@ -6,6 +6,7 @@ import {
   type BuildingTypeId
 } from '../config';
 import { TEAM_COLOR_PRESETS, type TeamColorPreset } from '../config/themes';
+import { isBuildingAllowedInRadarOutpost } from '../map/zones';
 import { renderBuildingMenuIconUrl } from '../render/buildingSprites';
 import { checkTechRequirements } from '../simulation/buildingPlacement';
 import type {
@@ -91,9 +92,18 @@ export class BuildMenuController {
       btn.className = 'build-card';
 
       const energyVal = type === 'fusion_reactor' ? (def.energyIdle ?? 20) : def.energy;
-      const energyText = energyVal >= 0 ? `+${energyVal} E` : `${energyVal} E`;
+      const energyText =
+        energyVal === 0 ? '0 E' : energyVal > 0 ? `+${energyVal} E` : `${energyVal} E`;
       const energyClass = energyVal >= 0 ? 'stat-energy-pos' : 'stat-energy-neg';
       const iconUrl = renderBuildingMenuIconUrl(type, this.playerColor, 44);
+      const outpostHint =
+        planet === 'earth' && isBuildingAllowedInRadarOutpost(type)
+          ? ' · Auch in 12×12 Radar-Außenposten baubar'
+          : '';
+      const spikeHint = def.firingEnergySpike
+        ? ` · +${def.firingEnergySpike} E Verbrauch beim Feuern`
+        : '';
+      btn.title = `${BUILDING_DISPLAY_NAMES[type]}${outpostHint}${spikeHint}`;
 
       btn.innerHTML = `
         <div class="build-card-icon">
@@ -152,7 +162,7 @@ export class BuildMenuController {
       this.lastSyncKey = key;
       for (const item of this.items) {
         const def = getBuildingDefinition(item.type);
-        const tech = checkTechRequirements('player', item.type, buildings);
+        const tech = checkTechRequirements('player', item.type, buildings, planet);
         const affordable = economy.metal >= (def.cost ?? 0);
 
         item.button.classList.toggle('active', activeType === item.type);

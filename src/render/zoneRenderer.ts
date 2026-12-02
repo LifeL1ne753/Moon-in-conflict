@@ -36,14 +36,15 @@ export class ZoneRenderer {
       ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
       ctx.setLineDash([]);
 
-      this.drawZoneTag(
-        ctx,
-        x + 8,
-        y + 8,
-        zone.owner === 'player' ? 'EIGENE HQ-ZONE 41×41' : 'GEGNER HQ-ZONE 41×41',
-        color.primary,
-        color.highlight
-      );
+      const isMoonOutpost = zone.id.startsWith('moon_outpost');
+      const hqLabel = isMoonOutpost
+        ? zone.owner === 'player'
+          ? 'MOND-AUSSENPOSTEN 41×41'
+          : 'GEGNER MOND-AUSSENPOSTEN 41×41'
+        : zone.owner === 'player'
+          ? 'EIGENE HQ-ZONE 41×41'
+          : 'GEGNER HQ-ZONE 41×41';
+      this.drawZoneTag(ctx, x + 8, y + 8, hqLabel, color.primary, color.highlight);
     } else if (zone.kind === 'radar_outpost') {
       const color = zone.owner === 'player' ? playerColor : opponentColor;
       const [r, g, b] = color.rgb;
@@ -60,7 +61,7 @@ export class ZoneRenderer {
 
       const label = zone.pending
         ? 'AUSSENPOSTEN 12×12 (IM BAU)'
-        : 'AUSSENPOSTEN 12×12 · NUR RAFF.';
+        : 'AUSSENPOSTEN 12×12 · RAFF. / MAUER / TÜRME';
       this.drawZoneTag(ctx, x + 6, y + 6, label, color.primary, color.highlight);
     } else if (zone.kind === 'center_no_build') {
       ctx.fillStyle = this.noBuildPattern ?? theme.zoneNoBuildFill;

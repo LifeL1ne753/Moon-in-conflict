@@ -126,13 +126,13 @@ export function syncFogOfWarIfDirty(
     dirty = true;
   }
 
-  // Kompakte Signatur für eigene Gebäude + ggf. aufgedeckte gegnerische Mond-HQs
+  // Kompakte Signatur für eigene Gebäude + ggf. aufgedeckten gegnerischen Mond-Außenposten
   let buildingSig = '';
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
     if (b.owner === owner) {
       buildingSig += `${b.id}:${b.status === 'completed' ? 1 : 0};`;
-    } else if (revealEnemyMoonHqs && map.planet === 'moon' && b.type === 'hq') {
+    } else if (revealEnemyMoonHqs && map.planet === 'moon' && b.type === 'moon_outpost') {
       buildingSig += `e${b.id};`;
     }
   }
@@ -213,11 +213,11 @@ export function recomputeFogOfWar(
     }
   }
 
-  // Sonderregel docs/01 Abschnitt 3.2: Ist das gegnerische Erd-HQ zerstört, werden Mond-HQs markiert/aufgedeckt
+  // Sonderregel docs/01 Abschnitt 3.2: Ist das gegnerische Erd-HQ zerstört, wird der Mond-Außenposten aufgedeckt
   if (revealEnemyMoonHqs && map.planet === 'moon') {
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
-      if (b.owner !== owner && b.type === 'hq') {
+      if (b.owner !== owner && b.type === 'moon_outpost') {
         const cx = Math.floor((b.footprint.minX + b.footprint.maxX + 1) * 0.5);
         const cy = Math.floor((b.footprint.minY + b.footprint.maxY + 1) * 0.5);
         if (stampPrecomputedCircle(tiles, cols, rows, cx, cy, 5)) {
@@ -290,7 +290,7 @@ export function isBuildingVisibleTo(
   map: GameMapData,
   revealEnemyMoonHq: boolean
 ): boolean {
-  if (revealEnemyMoonHq && map.planet === 'moon' && building.type === 'hq') {
+  if (revealEnemyMoonHq && map.planet === 'moon' && building.type === 'moon_outpost') {
     return true;
   }
   for (let ty = building.footprint.minY; ty <= building.footprint.maxY; ty++) {

@@ -18,13 +18,13 @@
       "allowZoneOverlap": false,
       "allowEdgeAdjacency": true,
       "radarInsideHqCreatesOutpostZone": false,
-      "hqBuildZone": { "buildingId": "hq", "marginTiles": 19, "squareSize": 41 },
+      "hqBuildZone": { "buildingId": "hq", "moonBuildingId": "moon_outpost", "marginTiles": 19, "squareSize": 41 },
       "radarOutpostZone": {
         "buildingId": "radar",
         "planets": ["earth"],
         "marginTiles": 5,
         "squareSize": 12,
-        "allowedBuildings": ["metal_refinery"],
+        "allowedBuildings": ["metal_refinery", "wall", "turret_ground", "turret_aa"],
         "requiresFriendlyUnitRadiusOutsideHq": 12
       },
       "centerNoBuildZone": {
@@ -59,10 +59,12 @@
     "startMetal": 1000,
     "startHe3": 0,
     "lowPowerPenaltyMult": 0.5,
+    "turretFiringEnergySpike": 5,
     "oreDepositsEarth": {
       "footprint": [2, 2],
       "infinite": true,
       "maxActiveHarvestersPerDeposit": 1,
+      "maxAssignedHarvestersPerDeposit": 3,
       "queueIfOccupied": true,
       "tiers": {
         "tier1_start": { "countPerPlayer": 1, "distanceFromHqRange": [28, 32], "guaranteedWithinRadiusFromHq": 40, "outsideHqBuildZone": true, "payloadMetal": 180, "harvestTimeSec": 4 },

@@ -25,11 +25,12 @@ import {
 } from './buildingLifecycle';
 import { validateBuildingPlacement } from './buildingPlacement';
 import { refundMetal, spendMetal } from './economy';
+import { cleanupHarvesterFromDeposits } from './harvesterRouting';
 import { createUnit, issueMoveOrder, rerouteUnitsBlockedByFootprint } from './units';
 
 export {
   cleanupDestroyedBuilding,
-  createDeployedMoonHq,
+  createDeployedMoonOutpost,
   createInitialHqBuildings,
   findFreeAdjacentTile,
   setFootprintBlocked
@@ -118,6 +119,7 @@ export function placeBuilding(
     sellingRemainingSec: null,
     attackCooldownSec: 0,
     turretAngle: -Math.PI * 0.25,
+    isFiring: false,
     lastDamagedAtMs: -10000,
     lastAttackerUnitId: null,
     catapultTimerSec: 0,
@@ -299,12 +301,7 @@ function completeSellBuilding(
   if (building.type === 'metal_refinery' && building.harvesterId !== null) {
     const hIdx = units.findIndex((u) => u.id === building.harvesterId);
     if (hIdx >= 0) {
-      const harv = units[hIdx];
-      for (const dep of map.oreDeposits) {
-        if (dep.occupiedByHarvesterId === harv.id) {
-          dep.occupiedByHarvesterId = null;
-        }
-      }
+      cleanupHarvesterFromDeposits(units[hIdx].id, map);
       units.splice(hIdx, 1);
     }
   }

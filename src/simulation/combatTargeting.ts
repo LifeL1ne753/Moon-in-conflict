@@ -156,6 +156,116 @@ export function findBestAutoTarget(
 }
 
 /**
+ * Prüft per exaktem Slab-Schnitt (Linie gegen AABB), ob die Boden-Schusslinie von
+ * `(fromX, fromY)` zu `(target.x, target.y)` ein gegnerisches, fertiges Mauersegment kreuzt.
+ * Falls ja, wird das dem Angreifer nächste Mauersegment zurückgegeben (Schussumleitung).
+ * Luftziele und Luftangreifer werden nicht von Mauern blockiert.
+ */
+export function findBlockingEnemyWallOnLine(
+  fromX: number,
+  fromY: number,
+  target: CombatTarget,
+  enemyOwner: OwnerId,
+  buildings: BuildingEntity[],
+  ts: number
+): CombatTarget | null {
+  if (target.kind === 'unit' && target.unit) {
+    if (getUnitDefinition(target.unit.type).domain === 'air') return null;
+  }
+
+  const dx = target.x - fromX;
+  const dy = target.y - fromY;
+  if (Math.abs(dx) < 1e-4 && Math.abs(dy) < 1e-4) return null;
+
+  const excludeId = target.kind === 'building' ? target.building?.id : undefined;
+  let closestWall: BuildingEntity | null = null;
+  let closestT = 1;
+
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    if (
+      b.owner !== enemyOwner ||
+      b.type !== 'wall' ||
+      b.status !== 'completed' ||
+      b.hp <= 0 ||
+      b.id === excludeId
+    ) {
+      continue;
+    }
+
+    const minX = b.footprint.minX * ts;
+    const maxX = (b.footprint.maxX + 1) * ts;
+    const minY = b.footprint.minY * ts;
+    const maxY = (b.footprint.maxY + 1) * ts;
+
+    const tHit = segmentIntersectsRect(fromX, fromY, dx, dy, minX, minY, maxX, maxY);
+    if (tHit !== null && tHit < closestT) {
+      closestT = tHit;
+      closestWall = b;
+    }
+  }
+
+  if (!closestWall) return null;
+  const c = getBuildingCenterPx(closestWall, ts);
+  return {
+    kind: 'building',
+    building: closestWall,
+    x: c.x,
+    y: c.y,
+    distPx: Math.hypot(c.x - fromX, c.y - fromY),
+    priority: target.priority
+  };
+}
+
+function segmentIntersectsRect(
+  x0: number,
+  y0: number,
+  dx: number,
+  dy: number,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number
+): number | null {
+  let tMin = 0.001;
+  let tMax = 0.999;
+
+  if (Math.abs(dx) < 1e-6) {
+    if (x0 < minX || x0 > maxX) return null;
+  } else {
+    const invDx = 1 / dx;
+    let t1 = (minX - x0) * invDx;
+    let t2 = (maxX - x0) * invDx;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+    }
+    if (t1 > tMin) tMin = t1;
+    if (t2 < tMax) tMax = t2;
+    if (tMin > tMax) return null;
+  }
+
+  if (Math.abs(dy) < 1e-6) {
+    if (y0 < minY || y0 > maxY) return null;
+  } else {
+    const invDy = 1 / dy;
+    let t1 = (minY - y0) * invDy;
+    let t2 = (maxY - y0) * invDy;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+    }
+    if (t1 > tMin) tMin = t1;
+    if (t2 < tMax) tMax = t2;
+    if (tMin > tMax) return null;
+  }
+
+  return tMin;
+}
+
+/**
  * Verfolgt ein Ziel:
  * - Lufteinheiten: strikt O(1) direkte Vektorbewegung mit Ziel-Spreizung (ohne A*).
  * - Bodeneinheiten: Frame-budgetiertes A* mit Repath-Cooldown.

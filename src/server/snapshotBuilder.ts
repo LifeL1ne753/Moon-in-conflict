@@ -182,13 +182,21 @@ function buildPlanetSnapshot(
     }
   }
 
-  // 7. Erzquellen-Belegung nur für sichtbare Sammler
+  // 7. Erzquellen-Belegung & sichtbare Zuweisungszahl (0..3) nur für sichtbare Sammler
   const oreOccupied: Record<string, number | null> = {};
+  const oreAssignedCount: Record<string, number> = {};
   for (const dep of map.oreDeposits) {
     oreOccupied[dep.id] =
       dep.occupiedByHarvesterId !== null && visibleUnitIds.has(dep.occupiedByHarvesterId)
         ? dep.occupiedByHarvesterId
         : null;
+    let count = 0;
+    for (const u of visibleUnits) {
+      if (u.type === 'ore_harvester' && u.harvester?.targetDepositId === dep.id) {
+        count++;
+      }
+    }
+    oreAssignedCount[dep.id] = count;
   }
 
   // 8. Fog-of-War RLE-Delta (nur senden wenn Version geändert oder Full-Resync, RLE gecacht)
@@ -207,6 +215,7 @@ function buildPlanetSnapshot(
     floatingTexts: visibleFloatingTexts,
     zones: visibleZones,
     oreOccupied,
+    oreAssignedCount,
     fogVersion: viewerFog.version,
     fogRle
   };

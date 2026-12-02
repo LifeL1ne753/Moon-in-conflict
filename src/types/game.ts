@@ -54,6 +54,10 @@ export interface OreDeposit {
   harvestTimeSec: number;
   /** ID des aktuell abbauenden Erzsammlers (max. 1 aktiver Sammler pro Quelle) */
   occupiedByHarvesterId: number | null;
+  /** Geordnete FIFO-Warteschlange wartender Erzsammler (max. 2 wartend, gesamt max. 3) */
+  queuedHarvesterIds: number[];
+  /** Gesamtanzahl der aktuell dieser Quelle zugewiesenen Sammler (0..3) */
+  assignedHarvesterCount: number;
 }
 
 export interface MoonCrater {
@@ -108,6 +112,8 @@ export interface HarvesterData {
   cargoRatio: number;
   pathPending: boolean;
   retryCooldown: number;
+  /** True, wenn alle erreichbaren Erzquellen voll (3/3) sind und der Sammler an der Raffinerie wartet */
+  waitingAtRefinery?: boolean;
 }
 
 export interface OrbitalUnitData {
@@ -202,6 +208,7 @@ export interface BuildingEntity {
   /** Kampf & Verteidigungstürme */
   attackCooldownSec: number;
   turretAngle: number;
+  isFiring: boolean;
   lastDamagedAtMs: number;
   lastAttackerUnitId: number | null;
   /** Mond ³He-Extraktor & Katapult */
@@ -213,6 +220,7 @@ export interface PlanetEnergyState {
   energyProduced: number;
   energyConsumed: number;
   energyBalance: number;
+  turretSpikeEnergy: number;
   isLowPower: boolean;
   speedMultiplier: number;
 }
@@ -274,6 +282,9 @@ export interface PlacementValidationResult {
     deposit: OreDeposit;
     distanceTiles: number;
     occupied: boolean;
+    assignedCount: number;
+    maxAssigned: number;
+    redirectedFromFull: boolean;
   } | null;
 }
 

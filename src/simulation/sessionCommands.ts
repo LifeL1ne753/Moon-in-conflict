@@ -154,7 +154,13 @@ export function cmdUnloadTransport(host: CommandHost, transportId: number): void
 export function cmdLoadMoonHqKit(host: CommandHost, transportId: number): void {
   const t = host.planets.earth.units.find((u) => u.id === transportId && u.owner === 'player');
   if (!t) return;
-  const res = loadMoonHqKitOntoTransporter(t, host.economies.player, host.planets.earth.buildings);
+  const res = loadMoonHqKitOntoTransporter(
+    t,
+    host.economies.player,
+    host.planets.earth.buildings,
+    host.planets.moon.buildings,
+    host.planets.moon.units
+  );
   host.notify(res.reason, res.ok ? 'info' : 'danger');
 }
 
@@ -176,7 +182,12 @@ export function cmdLaunchOrbital(host: CommandHost, transportId: number): void {
 export function cmdDeployMoonHq(host: CommandHost, transportId: number): void {
   const t = host.planets.moon.units.find((u) => u.id === transportId && u.owner === 'player');
   if (!t) return;
-  const res = startMoonHqDeployment(t, host.planets.moon.map, host.planets.moon.buildings);
+  const res = startMoonHqDeployment(
+    t,
+    host.planets.moon.map,
+    host.planets.moon.buildings,
+    host.planets.moon.units
+  );
   host.notify(res.reason, res.ok ? 'info' : 'danger');
 }
 

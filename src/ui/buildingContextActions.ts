@@ -6,7 +6,69 @@ import {
   UNIT_SHORT_NAMES,
   type UnitTypeId
 } from '../config';
-import type { BuildingEntity, PlayerEconomy } from '../types/game';
+import type { BuildingEntity, PlanetId, PlayerEconomy } from '../types/game';
+
+/**
+ * Formatiert die kompakte Detailzeile für das aktuell ausgewählte Gebäude im unteren HUD.
+ */
+export function formatBuildingSelectionMeta(
+  building: BuildingEntity,
+  economy: PlayerEconomy,
+  activePlanet: PlanetId
+): string {
+  const def = getBuildingDefinition(building.type);
+  const pEnergy = economy.planets[activePlanet];
+  const energyEff =
+    building.type === 'fusion_reactor'
+      ? economy.he3BoostActive
+        ? def.energy
+        : (def.energyIdle ?? 20)
+      : def.energy;
+  const energyLabel = energyEff === 0 ? '0 E' : energyEff > 0 ? `+${energyEff} E` : `${energyEff} E`;
+  const hpText = `HP ${Math.ceil(building.hp)}/${building.maxHp}`;
+
+  if (building.status === 'constructing') {
+    return `Bauzeit ${building.buildTimeSec}s${pEnergy.isLowPower ? ' (Energiemangel: -50%)' : ''} · ${hpText}`;
+  }
+  if (getProducibleUnitsForBuilding(building.type).length > 0) {
+    return `${hpText} · ${energyLabel} · Kurzes Tippen auf Karte setzt Sammelpunkt`;
+  }
+  if (building.type === 'metal_refinery') {
+    const harvStatus = building.harvesterId
+      ? 'Erzsammler aktiv'
+      : building.harvesterRespawnActive
+        ? `Nachbau läuft (${Math.ceil(12 - building.harvesterRespawnTimer)}s)`
+        : building.autoRespawnEnabled
+          ? 'Wartet auf 100 Metall'
+          : 'Auto-Respawn pausiert';
+    return `${hpText} · ${energyLabel} · ${harvStatus}`;
+  }
+  if (building.type === 'he3_extractor') {
+    const nextPodSec = Math.max(0, Math.ceil((def.catapultIntervalSec ?? 30) - building.catapultTimerSec));
+    return `${hpText} · ${energyLabel} · Lager: ${Math.floor(building.storedHe3)} ³He · Katapult in ${nextPodSec}s`;
+  }
+  if (building.type === 'fusion_reactor') {
+    const status = economy.he3BoostActive
+      ? '³He-Fusionsboost AKTIV (+25% Reaktor-E · +30% Turm-Feuerrate · -25% Turm-Schaden)'
+      : 'Kein ³He auf Erde (Grundbetrieb +20 E)';
+    return `${hpText} · ${energyLabel} · ${status}`;
+  }
+  if (building.type === 'turret_ground' || building.type === 'turret_aa') {
+    const spike = def.firingEnergySpike ?? 5;
+    const fireEnergy = building.isFiring
+      ? `${energyEff - spike} E (FEUERT +${spike} E)`
+      : `${energyLabel} (+${spike} E im Feuer)`;
+    const lowPowerNote = pEnergy.isLowPower ? ' · Energiemangel: -50 % Feuerrate' : '';
+    return `${hpText} · ${fireEnergy} · RW ${def.range}F${lowPowerNote}`;
+  }
+  if (building.type === 'wall') {
+    return `${hpText} · 0 E · Blockiert Bodentruppen & lenkt Bodenfeuer um`;
+  }
+  if (building.type === 'moon_outpost') {
+    return `${hpText} · ${energyLabel} · +${def.passiveMetalPerSec ?? 5} M/s · 41×41 Mond-Bauzone (max. 1)`;
+  }
+  return `${hpText} · ${energyLabel} · Sicht ${def.sight}F`;
+}
 
 export interface BuildingContextCallbacks {
   onEnqueueUnit: (buildingId: number, unitType: UnitTypeId) => void;

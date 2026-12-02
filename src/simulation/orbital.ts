@@ -1,15 +1,8 @@
 import { getBuildingDefinition, getUnitDefinition } from '../config';
-import {
-  createHqBuildZone,
-  doZonesOverlap,
-  isAABBInMapBounds,
-  makeFootprintAABB
-} from '../map/zones';
 import type { AStarPathfinder } from '../pathfinding/astar';
 import type {
   BuildingEntity,
   GameMapData,
-  GridAABB,
   OrbitalTransitMission,
   OwnerId,
   PlanetId,
@@ -17,14 +10,21 @@ import type {
   TileCoord,
   UnitEntity
 } from '../types/game';
-import { createDeployedMoonHq } from './buildings';
+import { createDeployedMoonOutpost } from './buildings';
 import { deliverHe3ToEarth, spendMetal } from './economy';
+import {
+  hasMoonOutpostOrDeploying,
+  pickOrbitalLandingPoint,
+  validateMoonHqDeployTile
+} from './moonOutpostRules';
+
+export { hasMoonOutpostOrDeploying, validateMoonHqDeployTile } from './moonOutpostRules';
 
 let nextMissionId = 1;
 
 export interface OrbitalUpdateCallbacks {
   onTransitArrived: (unit: UnitEntity, toPlanet: PlanetId, he3Delivered: number) => void;
-  onMoonHqDeployed: (hq: BuildingEntity, transporter: UnitEntity) => void;
+  onMoonHqDeployed: (outpost: BuildingEntity, transporter: UnitEntity) => void;
   onHe3CatapultLaunched: (extractor: BuildingEntity, amount: number) => void;
   onEconomyDirty: (owner: OwnerId) => void;
 }
@@ -32,19 +32,27 @@ export interface OrbitalUpdateCallbacks {
 export function loadMoonHqKitOntoTransporter(
   transporter: UnitEntity,
   economy: PlayerEconomy,
-  earthBuildings: BuildingEntity[]
+  earthBuildings: BuildingEntity[],
+  moonBuildings: BuildingEntity[],
+  moonUnits: UnitEntity[]
 ): { ok: boolean; reason: string } {
   if (transporter.type !== 'orbital_transporter' || !transporter.orbital) {
     return { ok: false, reason: 'Kein Orbital-Transporter' };
   }
   if (transporter.planet !== 'earth') {
-    return { ok: false, reason: 'Mond-HQ-Bausatz kann nur auf der Erde geladen werden' };
+    return { ok: false, reason: 'Mond-Außenposten-Kit kann nur auf der Erde geladen werden' };
   }
   if (transporter.orbital.hasMoonHqKit) {
-    return { ok: false, reason: 'Mond-HQ-Bausatz ist bereits geladen' };
+    return { ok: false, reason: 'Mond-Außenposten-Kit ist bereits geladen' };
+  }
+  if (hasMoonOutpostOrDeploying(transporter.owner, moonBuildings, moonUnits)) {
+    return {
+      ok: false,
+      reason: 'Maximal 1 Mond-Außenposten gleichzeitig erlaubt (bereits aktiv oder in Entfaltung)'
+    };
   }
   if (transporter.cargo.length > 0 || transporter.orbital.he3Cargo > 0) {
-    return { ok: false, reason: 'Frachtraum erst entladen, bevor HQ-Bausatz geladen wird' };
+    return { ok: false, reason: 'Frachtraum erst entladen, bevor Außenposten-Kit geladen wird' };
   }
   const hasSpaceport = earthBuildings.some(
     (b) => b.owner === transporter.owner && b.type === 'spaceport' && b.status === 'completed'
@@ -53,14 +61,15 @@ export function loadMoonHqKitOntoTransporter(
     return { ok: false, reason: 'Fertiger Raumhafen auf der Erde erforderlich' };
   }
 
-  const def = getUnitDefinition('orbital_transporter');
-  const kitCost = def.moonHqKitCost ?? 1000;
+  const outpostDef = getBuildingDefinition('moon_outpost');
+  const unitDef = getUnitDefinition('orbital_transporter');
+  const kitCost = outpostDef.moonKitCost ?? unitDef.moonHqKitCost ?? 1000;
   if (!spendMetal(economy, kitCost)) {
     return { ok: false, reason: `Nicht genug Metall (${kitCost} M benötigt)` };
   }
 
   transporter.orbital.hasMoonHqKit = true;
-  return { ok: true, reason: `Mond-HQ-Bausatz geladen (-${kitCost} M)` };
+  return { ok: true, reason: `Mond-Außenposten-Kit geladen (-${kitCost} M)` };
 }
 
 export function loadHe3FromMoonExtractors(
@@ -117,7 +126,7 @@ export function launchOrbitalMission(
     return { ok: false, reason: 'Nur Orbital-Transporter können den Planeten wechseln' };
   }
   if (transporter.orbital.deployingHqSec !== null) {
-    return { ok: false, reason: 'Mond-HQ-Entfaltung läuft bereits' };
+    return { ok: false, reason: 'Mond-Außenposten-Entfaltung läuft bereits' };
   }
 
   const idx = sourceUnits.findIndex((u) => u.id === transporter.id);
@@ -146,73 +155,29 @@ export function launchOrbitalMission(
   };
 }
 
-export function validateMoonHqDeployTile(
-  topLeft: TileCoord,
-  moonMap: GameMapData,
-  moonBuildings: BuildingEntity[]
-): { valid: boolean; reason: string } {
-  const footprint = makeFootprintAABB(topLeft, 3, 3);
-  if (!isAABBInMapBounds(footprint, moonMap.cols, moonMap.rows)) {
-    return { valid: false, reason: 'Außerhalb der Mondkarte' };
-  }
-
-  const zone = createHqBuildZone('check', 'player', topLeft.tx + 1, topLeft.ty + 1);
-  if (!isAABBInMapBounds(zone.bounds, moonMap.cols, moonMap.rows)) {
-    return { valid: false, reason: '41×41 Mond-HQ-Bauzone ragt über den Kartenrand' };
-  }
-
-  for (const existing of moonMap.zones) {
-    if (doZonesOverlap(zone.bounds, existing.bounds)) {
-      return { valid: false, reason: '41×41 Mond-HQ-Zone überschneidet bestehende Bauzone' };
-    }
-  }
-
-  for (let ty = footprint.minY; ty <= footprint.maxY; ty++) {
-    for (let tx = footprint.minX; tx <= footprint.maxX; tx++) {
-      const idx = ty * moonMap.cols + tx;
-      if (moonMap.mountainLevel[idx] > 0 || moonMap.blocked[idx] !== 0) {
-        return { valid: false, reason: 'Landefläche durch Kraterwall oder Gebäude blockiert' };
-      }
-    }
-  }
-
-  for (const b of moonBuildings) {
-    if (doZonesOverlap(footprint, b.footprint)) {
-      return { valid: false, reason: 'Überschneidung mit bestehendem Mondgebäude' };
-    }
-  }
-
-  for (const vein of moonMap.he3Veins) {
-    const veinBox: GridAABB = {
-      minX: vein.topLeft.tx,
-      maxX: vein.topLeft.tx + 1,
-      minY: vein.topLeft.ty,
-      maxY: vein.topLeft.ty + 1
-    };
-    if (doZonesOverlap(footprint, veinBox)) {
-      return { valid: false, reason: 'Mond-HQ nicht direkt auf einer ³He-Ader entfalten' };
-    }
-  }
-
-  return { valid: true, reason: 'Gültiger Landeplatz für Mond-HQ' };
-}
-
 export function startMoonHqDeployment(
   transporter: UnitEntity,
   moonMap: GameMapData,
-  moonBuildings: BuildingEntity[]
+  moonBuildings: BuildingEntity[],
+  moonUnits: UnitEntity[]
 ): { ok: boolean; reason: string } {
   if (transporter.type !== 'orbital_transporter' || !transporter.orbital) {
     return { ok: false, reason: 'Kein Orbital-Transporter' };
   }
   if (transporter.planet !== 'moon') {
-    return { ok: false, reason: 'Mond-HQ kann nur auf dem Mond entfaltet werden' };
+    return { ok: false, reason: 'Mond-Außenposten kann nur auf dem Mond entfaltet werden' };
   }
   if (!transporter.orbital.hasMoonHqKit) {
-    return { ok: false, reason: 'Kein Mond-HQ-Bausatz geladen' };
+    return { ok: false, reason: 'Kein Mond-Außenposten-Kit geladen' };
   }
   if (transporter.orbital.deployingHqSec !== null) {
     return { ok: false, reason: 'Entfaltung läuft bereits' };
+  }
+  if (hasMoonOutpostOrDeploying(transporter.owner, moonBuildings, moonUnits)) {
+    return {
+      ok: false,
+      reason: 'Maximal 1 Mond-Außenposten gleichzeitig auf dem Mond erlaubt'
+    };
   }
 
   const baseTx = Math.floor(transporter.x / moonMap.tileSize) - 1;
@@ -245,19 +210,20 @@ export function startMoonHqDeployment(
     };
   }
 
-  const deploySec = getUnitDefinition('orbital_transporter').moonHqDeploySec ?? 10;
+  const outpostDef = getBuildingDefinition('moon_outpost');
+  const deploySec = outpostDef.moonDeploySec ?? getUnitDefinition('orbital_transporter').moonHqDeploySec ?? 10;
   transporter.path = [];
   transporter.x = (chosen.tx + 1.5) * moonMap.tileSize;
   transporter.y = (chosen.ty + 1.5) * moonMap.tileSize;
   transporter.orbital.deployingHqSec = deploySec;
   transporter.orbital.deployTargetTopLeft = chosen;
 
-  return { ok: true, reason: `Mond-HQ wird entfaltet (${deploySec}s)...` };
+  return { ok: true, reason: `Mond-Außenposten wird entfaltet (${deploySec}s)...` };
 }
 
 /**
  * Aktualisiert ³He-Extraktoren & Frachtkatapulte auf dem Mond, aktive Orbital-Transits
- * sowie laufende Mond-HQ-Entfaltungen.
+ * sowie laufende Mond-Außenposten-Entfaltungen (max. 1 gleichzeitig pro Spieler).
  */
 export function updateOrbitalAndHe3(
   dtSec: number,
@@ -272,7 +238,6 @@ export function updateOrbitalAndHe3(
   missions: OrbitalTransitMission[],
   callbacks: OrbitalUpdateCallbacks
 ): void {
-  // 1. Mond ³He-Extraktoren (+2.0 ³He/s & automatisches Katapult alle 30s -> 60 ³He zur Erde)
   const extDef = getBuildingDefinition('he3_extractor');
   const he3PerSec = extDef.he3PerSec ?? 2.0;
   const catapultInterval = extDef.catapultIntervalSec ?? 30;
@@ -297,7 +262,6 @@ export function updateOrbitalAndHe3(
     }
   }
 
-  // 2. Laufende Orbital-Transits (15s Erde <-> Mond)
   for (let i = missions.length - 1; i >= 0; i--) {
     const m = missions[i];
     m.remainingSec -= dtSec;
@@ -328,7 +292,6 @@ export function updateOrbitalAndHe3(
     callbacks.onTransitArrived(m.unit, m.toPlanet, he3Delivered);
   }
 
-  // 3. Laufende Mond-HQ-Entfaltungen (10s, Transporter bleibt nutzbar!)
   for (const unit of moonUnits) {
     if (!unit.orbital || unit.orbital.deployingHqSec === null || !unit.orbital.deployTargetTopLeft) {
       continue;
@@ -340,10 +303,13 @@ export function updateOrbitalAndHe3(
     unit.orbital.deployingHqSec = null;
     unit.orbital.deployTargetTopLeft = null;
 
+    const alreadyExists = moonBuildings.some(
+      (b) => b.owner === unit.owner && b.type === 'moon_outpost' && b.hp > 0
+    );
     const check = validateMoonHqDeployTile(target, moonMap, moonBuildings);
-    if (check.valid) {
+    if (!alreadyExists && check.valid) {
       unit.orbital.hasMoonHqKit = false;
-      const hq = createDeployedMoonHq(
+      const outpost = createDeployedMoonOutpost(
         unit.owner,
         target,
         moonMap,
@@ -351,35 +317,10 @@ export function updateOrbitalAndHe3(
         moonUnits,
         moonPathfinder
       );
-      // Transporter schwebt leicht neben dem entfalteten HQ und bleibt weiter nutzbar!
       unit.x = (target.tx + 4.5) * moonMap.tileSize;
       unit.y = (target.ty + 1.5) * moonMap.tileSize;
       callbacks.onEconomyDirty(unit.owner);
-      callbacks.onMoonHqDeployed(hq, unit);
+      callbacks.onMoonHqDeployed(outpost, unit);
     }
   }
-}
-
-function pickOrbitalLandingPoint(
-  owner: OwnerId,
-  map: GameMapData,
-  buildings: BuildingEntity[]
-): { x: number; y: number } {
-  const ts = map.tileSize;
-  const anchor =
-    buildings.find((b) => b.owner === owner && b.type === 'spaceport' && b.status === 'completed') ??
-    buildings.find((b) => b.owner === owner && b.type === 'hq' && b.status === 'completed');
-
-  if (anchor) {
-    return {
-      x: (anchor.footprint.maxX + 2.5) * ts,
-      y: (anchor.footprint.minY + 1.5) * ts
-    };
-  }
-
-  // Standard-Landeplateau auf dem Mond (nahe punktsymmetrischen ³He-Adern)
-  if (owner === 'player') {
-    return { x: 30.5 * ts, y: 119.5 * ts };
-  }
-  return { x: 169.5 * ts, y: 30.5 * ts };
 }

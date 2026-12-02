@@ -80,6 +80,7 @@ export interface FilteredPlanetSnapshot {
   floatingTexts: FloatingText[];
   zones: MapZone[];
   oreOccupied: Record<string, number | null>;
+  oreAssignedCount?: Record<string, number>;
   fogVersion: number;
   /** Run-Length-Encoded Fog-of-War (nur gesendet wenn fogVersion geändert oder Full-Resync) */
   fogRle?: number[];

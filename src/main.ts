@@ -14,6 +14,7 @@ import { GameWsClient, type ConnectionState } from './network/wsClient';
 import { BattlefieldRenderer } from './render/frameRenderer';
 import { OrbitView3D } from './render/orbitView3d';
 import { GameSession } from './simulation/gameSession';
+import { hasMoonOutpostOrDeploying } from './simulation/orbital';
 import type { ISimulationSession } from './simulation/sessionInterface';
 import type { OwnerId, PlanetId, TeamColorId } from './types/game';
 import { BuildMenuController } from './ui/buildMenu';
@@ -73,11 +74,17 @@ function bootstrap(): void {
   const battlefield = new BattlefieldRenderer(minimapCanvas, session, camera);
 
   const syncSelectionHud = (): void => {
+    const hasMoonOutpost = hasMoonOutpostOrDeploying(
+      'player',
+      session.planets.moon.buildings,
+      session.planets.moon.units
+    );
     hud.updateSelection(
       session.getSelectedUnits(),
       session.getSelectedBuilding(),
       session.economies.player,
-      session.activePlanet
+      session.activePlanet,
+      hasMoonOutpost
     );
   };
 
@@ -249,7 +256,9 @@ function bootstrap(): void {
     onZoomOut: () => camera.zoomByStep(-1),
     onJumpHq: () => {
       const world = session.getActiveWorld();
-      const ownHq = world.buildings.find((b) => b.owner === 'player' && b.type === 'hq');
+      const ownHq = world.buildings.find(
+        (b) => b.owner === 'player' && (b.type === 'hq' || b.type === 'moon_outpost')
+      );
       const isNE = localSlot === 'opponent';
       const tx = ownHq ? ownHq.footprint.minX + 1.5 : isNE ? 169.5 : 30.5;
       const ty = ownHq ? ownHq.footprint.minY + 1.5 : isNE ? 30.5 : 119.5;

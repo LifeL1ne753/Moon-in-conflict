@@ -1,7 +1,6 @@
 import {
   BUILDING_DISPLAY_NAMES,
   getBuildingDefinition,
-  getUnitDefinition,
   MAP_ECONOMY_CONFIG,
   type BuildingTypeId
 } from '../config';
@@ -9,6 +8,7 @@ import {
   computeRadarOutpostBounds,
   doZonesOverlap,
   isAABBInMapBounds,
+  isBuildingAllowedInRadarOutpost,
   isFootprintInsideAABB,
   isTileInAABB,
   makeFootprintAABB
@@ -18,13 +18,17 @@ import type {
   GameMapData,
   GridAABB,
   He3Vein,
-  OreDeposit,
   OwnerId,
   PlacementValidationResult,
+  PlanetId,
   PlayerEconomy,
   TileCoord,
   UnitEntity
 } from '../types/game';
+import { findNearestOreInRefineryRadius } from './harvesterRouting';
+import { checkWallPassageRule } from './wallPassageCheck';
+
+export { findNearestOreInRefineryRadius } from './harvesterRouting';
 
 export interface TechCheckResult {
   unlocked: boolean;
@@ -33,54 +37,30 @@ export interface TechCheckResult {
 
 /**
  * Prüft die Tech-Tree-Voraussetzungen aus src/config/buildings.json auf dem jeweiligen Planeten.
+ * Auf dem Mond erfüllt der Mond-Außenposten (`moon_outpost`) die Basis-Voraussetzung `hq`.
  */
 export function checkTechRequirements(
   owner: OwnerId,
   buildingType: BuildingTypeId,
-  buildings: BuildingEntity[]
+  buildings: BuildingEntity[],
+  planet: PlanetId = 'earth'
 ): TechCheckResult {
   const def = getBuildingDefinition(buildingType);
   const requires = def.requires ?? [];
   const missing: BuildingTypeId[] = [];
 
   for (const reqType of requires) {
-    const hasCompleted = buildings.some(
-      (b) => b.owner === owner && b.type === reqType && b.status === 'completed'
-    );
+    const hasCompleted = buildings.some((b) => {
+      if (b.owner !== owner || b.status !== 'completed') return false;
+      if (reqType === 'hq') return b.type === 'hq' || b.type === 'moon_outpost';
+      return b.type === reqType;
+    });
     if (!hasCompleted) {
-      missing.push(reqType);
+      missing.push(reqType === 'hq' && planet === 'moon' ? 'moon_outpost' : reqType);
     }
   }
 
   return { unlocked: missing.length === 0, missing };
-}
-
-/**
- * Findet die nächste Erzquelle innerhalb des Sammler-Suchradius (35 Felder) ab Raffinerie-Mitte.
- */
-export function findNearestOreInRefineryRadius(
-  footprint: GridAABB,
-  map: GameMapData
-): { deposit: OreDeposit; distanceTiles: number; occupied: boolean } | null {
-  if (map.planet !== 'earth') return null;
-  const searchRadius = getUnitDefinition('ore_harvester').autoSearchRadiusTiles ?? 35;
-  const cx = (footprint.minX + footprint.maxX + 1) * 0.5;
-  const cy = (footprint.minY + footprint.maxY + 1) * 0.5;
-
-  let best: { deposit: OreDeposit; distanceTiles: number; occupied: boolean } | null = null;
-  for (const dep of map.oreDeposits) {
-    const dx = dep.topLeft.tx + 1 - cx;
-    const dy = dep.topLeft.ty + 1 - cy;
-    const dist = Math.hypot(dx, dy);
-    if (dist <= searchRadius && (!best || dist < best.distanceTiles)) {
-      best = {
-        deposit: dep,
-        distanceTiles: dist,
-        occupied: dep.occupiedByHarvesterId !== null
-      };
-    }
-  }
-  return best;
 }
 
 function findCoveredHe3Vein(footprint: GridAABB, map: GameMapData): He3Vein | null {
@@ -91,19 +71,17 @@ function findCoveredHe3Vein(footprint: GridAABB, map: GameMapData): He3Vein | nu
       minY: vein.topLeft.ty,
       maxY: vein.topLeft.ty + 1
     };
-    if (isFootprintInsideAABB(veinAABB, footprint)) {
-      return vein;
-    }
+    if (isFootprintInsideAABB(veinAABB, footprint)) return vein;
   }
   return null;
 }
 
 /**
- * Verbindlicher AABB-Bauzonen- & Platzierungs-Validator für Erde & Mond gemäß docs/03 & docs/06:
- * - Kein 2. Erd-HQ; Mond-HQs werden über Orbital-Transporter entfaltet
- * - 41×41 HQ-Bauzone (Erde & Mond)
- * - 12×12 Radar-Außenposten exklusiv auf der Erde (nur Metall-Raffinerien, Einheit <= 12 F, keine Überlappung)
- * - ³He-Extraktor exklusiv auf dem Mond direkt über einer 2×2 ³He-Ader innerhalb eigener HQ-Zone
+ * Verbindlicher AABB-Bauzonen- & Platzierungs-Validator für Erde & Mond:
+ * - 41×41 HQ-Bauzone (Erde) bzw. Mond-Außenposten-Bauzone (Mond, max. 1 gleichzeitig)
+ * - 12×12 Radar-Außenposten (Erde): erlaubt Metall-Raffinerien, Mauern und Verteidigungstürme
+ * - Durchgangspflicht per BFS beim Platzieren von Mauern (mind. 1 Feld frei für HQ/Radar)
+ * - ³He-Extraktor exklusiv auf dem Mond direkt über einer 2×2 ³He-Ader
  */
 export function validateBuildingPlacement(
   owner: OwnerId,
@@ -138,13 +116,13 @@ export function validateBuildingPlacement(
     nearestOreInRadius
   });
 
-  if (buildingType === 'hq' || !def.planets.includes(map.planet)) {
+  if (buildingType === 'hq' || buildingType === 'moon_outpost' || !def.planets.includes(map.planet)) {
     return fail(
-      map.planet === 'earth' ? 'Auf der Erde nicht baubar' : 'Auf dem Mond nicht baubar'
+      map.planet === 'earth' ? 'Auf der Erde nicht baubar' : 'Auf dem Mond nicht direkt baubar'
     );
   }
 
-  const tech = checkTechRequirements(owner, buildingType, buildings);
+  const tech = checkTechRequirements(owner, buildingType, buildings, map.planet);
   if (!tech.unlocked) {
     const names = tech.missing.map((id) => BUILDING_DISPLAY_NAMES[id]).join(' & ');
     return fail(`Benötigt: ${names}`);
@@ -154,7 +132,6 @@ export function validateBuildingPlacement(
     return fail('Außerhalb der Kartenbegrenzung');
   }
 
-  // Zentrums-Sperrzone (nur Erde)
   const centerZone = map.zones.find(
     (z) => z.kind === 'center_no_build' && z.planets.includes(map.planet)
   );
@@ -162,16 +139,11 @@ export function validateBuildingPlacement(
     return fail('Zentrums-Sperrzone (20×20): absolutes Bauverbot');
   }
 
-  // Berge & blockierte Felder
   for (let ty = footprint.minY; ty <= footprint.maxY; ty++) {
     for (let tx = footprint.minX; tx <= footprint.maxX; tx++) {
       const idx = ty * map.cols + tx;
-      if (map.mountainLevel[idx] > 0) {
-        return fail('Feld durch Gebirge blockiert');
-      }
-      if (map.blocked[idx] !== 0) {
-        return fail('Feld durch Gebäude blockiert');
-      }
+      if (map.mountainLevel[idx] > 0) return fail('Feld durch Gebirge blockiert');
+      if (map.blocked[idx] !== 0) return fail('Feld durch Gebäude blockiert');
     }
   }
 
@@ -181,7 +153,6 @@ export function validateBuildingPlacement(
     }
   }
 
-  // Erzadern (Erde) sind niemals bebaubar
   if (map.planet === 'earth') {
     for (const dep of map.oreDeposits) {
       const depAABB: GridAABB = {
@@ -194,34 +165,29 @@ export function validateBuildingPlacement(
         return fail('Erzader ist unbebaubar (Raffinerie daneben bauen)');
       }
     }
+  } else if (buildingType === 'he3_extractor') {
+    if (!findCoveredHe3Vein(footprint, map)) {
+      return fail('Muss direkt auf einer 2×2 ³He-Ader platziert werden');
+    }
   } else {
-    // Auf dem Mond: ³He-Extraktor MUSS eine 2×2 ³He-Ader abdecken; andere Gebäude dürfen Adern nicht blockieren
-    if (buildingType === 'he3_extractor') {
-      const vein = findCoveredHe3Vein(footprint, map);
-      if (!vein) {
-        return fail('Muss direkt auf einer 2×2 ³He-Ader platziert werden');
-      }
-    } else {
-      for (const vein of map.he3Veins) {
-        const veinAABB: GridAABB = {
-          minX: vein.topLeft.tx,
-          maxX: vein.topLeft.tx + 1,
-          minY: vein.topLeft.ty,
-          maxY: vein.topLeft.ty + 1
-        };
-        if (doZonesOverlap(footprint, veinAABB)) {
-          return fail('³He-Ader ist für ³He-Extraktoren reserviert');
-        }
+    for (const vein of map.he3Veins) {
+      const veinAABB: GridAABB = {
+        minX: vein.topLeft.tx,
+        maxX: vein.topLeft.tx + 1,
+        minY: vein.topLeft.ty,
+        maxY: vein.topLeft.ty + 1
+      };
+      if (doZonesOverlap(footprint, veinAABB)) {
+        return fail('³He-Ader ist für ³He-Extraktoren reserviert');
       }
     }
   }
 
-  // Eigene HQ-Bauzonen auf diesem Planeten prüfen
   const ownHqZones = map.zones.filter((z) => z.kind === 'hq_build' && z.owner === owner);
   if (ownHqZones.length === 0) {
     return fail(
       map.planet === 'moon'
-        ? 'Kein Mond-HQ vorhanden (per Orbital-Transporter landen)'
+        ? 'Kein Mond-Außenposten vorhanden (per Orbital-Transporter landen)'
         : 'Kein eigenes HQ vorhanden'
     );
   }
@@ -233,10 +199,7 @@ export function validateBuildingPlacement(
     if (isInsideOwnHqZone) {
       const cost = def.cost ?? 0;
       if (checkCost && economy.metal < cost) {
-        return fail(`Nicht genug Metall (${cost} benötigt)`, {
-          isInsideOwnHqZone: true,
-          createsOutpostZone: false
-        });
+        return fail(`Nicht genug Metall (${cost} benötigt)`, { isInsideOwnHqZone: true });
       }
       return {
         valid: true,
@@ -270,12 +233,12 @@ export function validateBuildingPlacement(
     const reqRadius =
       def.outsideHqRequiresFriendlyUnitRadius ??
       MAP_ECONOMY_CONFIG.map.zones.radarOutpostZone.requiresFriendlyUnitRadiusOutsideHq;
-    const radarCenterX = (topLeft.tx + 1) * map.tileSize;
-    const radarCenterY = (topLeft.ty + 1) * map.tileSize;
+    const radarCx = (topLeft.tx + 1) * map.tileSize;
+    const radarCy = (topLeft.ty + 1) * map.tileSize;
     const maxDistPx = reqRadius * map.tileSize;
 
     const hasNearbyUnit = units.some(
-      (u) => u.owner === owner && Math.hypot(u.x - radarCenterX, u.y - radarCenterY) <= maxDistPx
+      (u) => u.owner === owner && Math.hypot(u.x - radarCx, u.y - radarCy) <= maxDistPx
     );
     if (!hasNearbyUnit) {
       return fail(`Eigene Einheit im Radius ≤ ${reqRadius} Felder erforderlich`, {
@@ -294,7 +257,7 @@ export function validateBuildingPlacement(
 
     return {
       valid: true,
-      reason: 'Gültiger 12×12 Radar-Außenposten (nur Raffinerien)',
+      reason: 'Gültiger 12×12 Radar-Außenposten (Raffinerie, Mauer, Türme)',
       footprint,
       isInsideOwnHqZone: false,
       createsOutpostZone: true,
@@ -303,15 +266,19 @@ export function validateBuildingPlacement(
     };
   }
 
-  // Alle anderen Gebäude (und Radar auf dem Mond): innerhalb eigener HQ-Zone oder (Erde-Raffinerie) Außenposten
+  // Alle anderen Gebäude: innerhalb eigener HQ-Zone oder (Erde) fertigem 12×12 Radar-Außenposten
   if (!isInsideOwnHqZone) {
     const allowedInOutpost =
       map.planet === 'earth' &&
       def.allowedInOutpostZone === true &&
-      MAP_ECONOMY_CONFIG.map.zones.radarOutpostZone.allowedBuildings.includes(buildingType);
+      isBuildingAllowedInRadarOutpost(buildingType);
 
     if (!allowedInOutpost) {
-      return fail('Nur innerhalb der eigenen 41×41 HQ-Bauzone baubar');
+      return fail(
+        map.planet === 'moon'
+          ? 'Nur innerhalb der eigenen 41×41 Mond-Außenposten-Zone baubar'
+          : 'Nur innerhalb der eigenen 41×41 HQ-Bauzone baubar'
+      );
     }
 
     const insideOwnOutpost = map.zones.some(
@@ -323,7 +290,20 @@ export function validateBuildingPlacement(
     );
 
     if (!insideOwnOutpost) {
-      return fail('Raffinerie nur in HQ-Zone oder fertigem 12×12 Radar-Außenposten');
+      return fail('Nur in HQ-Zone oder fertigem 12×12 Radar-Außenposten baubar');
+    }
+  }
+
+  // Durchgangspflicht per BFS: Mauer (oder weiteres Gebäude bei bestehenden Mauern) darf HQ/Radar nicht einmauern
+  if (
+    buildingType === 'wall' ||
+    buildings.some((b) => b.owner === owner && b.type === 'wall')
+  ) {
+    const passage = checkWallPassageRule(owner, footprint, map, buildings);
+    if (!passage.valid) {
+      return fail(passage.reason ?? 'Mindestens 1 Durchgangsfeld muss frei bleiben', {
+        isInsideOwnHqZone
+      });
     }
   }
 
@@ -338,7 +318,9 @@ export function validateBuildingPlacement(
       buildingType === 'he3_extractor'
         ? 'Bereit zum Bauen (³He-Ader abgedeckt · +2,0 ³He/s)'
         : isInsideOwnHqZone
-          ? 'Bereit zum Bauen (HQ-Bauzone)'
+          ? map.planet === 'moon'
+            ? 'Bereit zum Bauen (Mond-Außenposten-Zone)'
+            : 'Bereit zum Bauen (HQ-Bauzone)'
           : 'Bereit zum Bauen (Radar-Außenposten)',
     footprint,
     isInsideOwnHqZone,
@@ -348,9 +330,6 @@ export function validateBuildingPlacement(
   };
 }
 
-/**
- * Sucht ausgehend von einer Wunsch-Tile-Position die nächstgelegene gültige Baufläche.
- */
 export function findNearestValidPlacement(
   owner: OwnerId,
   buildingType: BuildingTypeId,
@@ -398,9 +377,7 @@ export function findBuildingAtTile(
 ): BuildingEntity | null {
   for (const b of buildings) {
     if (owner && b.owner !== owner) continue;
-    if (isTileInAABB(tx, ty, b.footprint)) {
-      return b;
-    }
+    if (isTileInAABB(tx, ty, b.footprint)) return b;
   }
   return null;
 }

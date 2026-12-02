@@ -257,7 +257,13 @@ export function executeAuthoritativeIntent(
     case 'LOAD_MOON_HQ_KIT': {
       const t = host.planets.earth.units.find((u) => u.id === intent.transportId && u.owner === owner);
       if (!t) return { ok: false, reason: 'Orbital-Transporter nicht auf der Erde gefunden' };
-      const res = loadMoonHqKitOntoTransporter(t, economy, host.planets.earth.buildings);
+      const res = loadMoonHqKitOntoTransporter(
+        t,
+        economy,
+        host.planets.earth.buildings,
+        host.planets.moon.buildings,
+        host.planets.moon.units
+      );
       if (res.ok) host.notifyOwner(owner, res.reason, 'info');
       return res.ok ? { ok: true } : { ok: false, reason: res.reason };
     }
@@ -265,7 +271,12 @@ export function executeAuthoritativeIntent(
     case 'DEPLOY_MOON_HQ': {
       const t = host.planets.moon.units.find((u) => u.id === intent.transportId && u.owner === owner);
       if (!t) return { ok: false, reason: 'Orbital-Transporter nicht auf dem Mond gefunden' };
-      const res = startMoonHqDeployment(t, host.planets.moon.map, host.planets.moon.buildings);
+      const res = startMoonHqDeployment(
+        t,
+        host.planets.moon.map,
+        host.planets.moon.buildings,
+        host.planets.moon.units
+      );
       if (res.ok) host.notifyOwner(owner, res.reason, 'info');
       return res.ok ? { ok: true } : { ok: false, reason: res.reason };
     }

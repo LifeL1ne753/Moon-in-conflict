@@ -111,6 +111,8 @@ export function applyPlanetSnapshotToWorld(
 
   for (const dep of world.map.oreDeposits) {
     dep.occupiedByHarvesterId = snap.oreOccupied[dep.id] ?? null;
+    dep.assignedHarvesterCount =
+      snap.oreAssignedCount?.[dep.id] ?? (dep.occupiedByHarvesterId !== null ? 1 : 0);
   }
 
   world.projectiles = snap.projectiles.map((p) => ({
