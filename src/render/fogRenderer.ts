@@ -2,14 +2,14 @@ import type { FogOfWarState, GameMapData } from '../types/game';
 
 /**
  * Mobilfreundlicher Offscreen-Canvas-Renderer für den 3-stufigen Nebel des Krieges:
- * - 0 (unerkundet): dunkler Schleier (alpha ~0.58, Konturen bleiben grob orientierbar)
- * - 1 (erkundet): abgedunkelt (alpha ~0.34, Terrain/Berge/Quellen klar lesbar, Gegner verborgen)
- * - 2 (aktiv sichtbar): vollständig klar (alpha 0)
+ * - Synchronisiert ImageData nur bei geänderter `fog.version` (Dirty-Flag in `fogOfWar.ts`).
+ * - Nutzt eine 32-Bit-Uint32Array-View (1 Schreibvorgang pro Feld statt 4 Byte-Writes).
  */
 export class FogRenderer {
   private readonly offscreen: HTMLCanvasElement;
   private readonly offCtx: CanvasRenderingContext2D;
   private imageData: ImageData | null = null;
+  private pixelBuf32: Uint32Array | null = null;
   private lastVersion = -1;
   private lastPlanetKey = '';
 
@@ -29,32 +29,29 @@ export class FogRenderer {
       this.offscreen.width = fog.cols;
       this.offscreen.height = fog.rows;
       this.imageData = null;
+      this.pixelBuf32 = null;
     }
 
-    if (!this.imageData) {
+    if (!this.imageData || !this.pixelBuf32) {
       this.imageData = this.offCtx.createImageData(fog.cols, fog.rows);
+      this.pixelBuf32 = new Uint32Array(this.imageData.data.buffer);
     }
 
-    const data = this.imageData.data;
+    const buf32 = this.pixelBuf32;
     const tiles = fog.tiles;
     const isMoon = planetKey === 'moon';
     const r = isMoon ? 6 : 11;
     const g = isMoon ? 9 : 15;
     const b = isMoon ? 16 : 23;
 
+    // Little-endian ABGR-Packing für schnelle 32-Bit-Pixel-Zuweisung
+    const unexploredColor = ((isMoon ? 175 : 152) << 24) | (b << 16) | (g << 8) | r;
+    const exploredColor = ((isMoon ? 105 : 92) << 24) | (b << 16) | (g << 8) | r;
+    const visibleColor = (b << 16) | (g << 8) | r; // alpha = 0
+
     for (let i = 0; i < tiles.length; i++) {
       const state = tiles[i];
-      const off = i * 4;
-      data[off] = r;
-      data[off + 1] = g;
-      data[off + 2] = b;
-      if (state === 2) {
-        data[off + 3] = 0;
-      } else if (state === 1) {
-        data[off + 3] = isMoon ? 105 : 92; // erkundet / abgedunkelt (~36–41%)
-      } else {
-        data[off + 3] = isMoon ? 175 : 152; // unerkundet (~60–68%)
-      }
+      buf32[i] = state === 2 ? visibleColor : state === 1 ? exploredColor : unexploredColor;
     }
 
     this.offCtx.putImageData(this.imageData, 0, 0);

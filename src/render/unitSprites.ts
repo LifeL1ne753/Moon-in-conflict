@@ -8,8 +8,47 @@ import {
   drawOreHarvester
 } from './airAndHarvesterSprites';
 
+const SPRITE_WORLD_SIZE = 64;
+const SPRITE_HALF = SPRITE_WORLD_SIZE * 0.5;
+const SPRITE_DPR = 2;
+const SPRITE_PX = SPRITE_WORLD_SIZE * SPRITE_DPR;
+
+const UNIT_SPRITE_CACHE = new Map<string, HTMLCanvasElement>();
+
+function getOrBakeSprite(
+  cacheKey: string,
+  drawFn: (offCtx: CanvasRenderingContext2D) => void
+): HTMLCanvasElement {
+  let cached = UNIT_SPRITE_CACHE.get(cacheKey);
+  if (cached) return cached;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = SPRITE_PX;
+  canvas.height = SPRITE_PX;
+  const offCtx = canvas.getContext('2d')!;
+  offCtx.scale(SPRITE_DPR, SPRITE_DPR);
+  offCtx.translate(SPRITE_HALF, SPRITE_HALF);
+  drawFn(offCtx);
+
+  UNIT_SPRITE_CACHE.set(cacheKey, canvas);
+  return canvas;
+}
+
+function drawCachedRotated(
+  ctx: CanvasRenderingContext2D,
+  sprite: HTMLCanvasElement,
+  angle: number
+): void {
+  ctx.save();
+  ctx.rotate(angle);
+  ctx.drawImage(sprite, -SPRITE_HALF, -SPRITE_HALF, SPRITE_WORLD_SIZE, SPRITE_WORLD_SIZE);
+  ctx.restore();
+}
+
 /**
- * Strikt 90°-Top-Down-Vektorsprites im Clean-Tactical-Sci-Fi-Stil (docs/02 & docs/05).
+ * Strikt 90°-Top-Down-Einheiten-Sprites im Clean-Tactical-Sci-Fi-Stil (docs/02 & docs/05),
+ * gecacht inklusive Teamfarbe auf kleinen Offscreen-Canvases (64×64 @ 2× Retina)
+ * für konstante 60 FPS auch bei 12+ Drohnen und großen Armeen.
  */
 export function drawUnitSprite(
   ctx: CanvasRenderingContext2D,
@@ -19,55 +58,103 @@ export function drawUnitSprite(
   timeSec: number
 ): void {
   switch (unit.type) {
-    case 'storm_infantry':
-      drawStormInfantry(ctx, unit.angle, color);
+    case 'storm_infantry': {
+      const sprite = getOrBakeSprite(`storm|${color.id}`, (c) => drawStormInfantry(c, color));
+      drawCachedRotated(ctx, sprite, unit.angle);
       break;
-    case 'rocket_squad':
-      drawRocketSquad(ctx, unit.angle, color);
+    }
+    case 'rocket_squad': {
+      const sprite = getOrBakeSprite(`rocket|${color.id}`, (c) => drawRocketSquad(c, color));
+      drawCachedRotated(ctx, sprite, unit.angle);
       break;
-    case 'recon_buggy':
-      drawReconBuggy(ctx, unit.angle, unit.turretAngle, color);
+    }
+    case 'recon_buggy': {
+      const hull = getOrBakeSprite(`buggy_h|${color.id}`, (c) => drawReconBuggyHull(c));
+      const turret = getOrBakeSprite(`buggy_t|${color.id}`, (c) => drawReconBuggyTurret(c, color));
+      drawCachedRotated(ctx, hull, unit.angle);
+      drawCachedRotated(ctx, turret, unit.turretAngle);
       break;
-    case 'battle_tank':
-      drawBattleTank(ctx, unit.angle, unit.turretAngle, color);
+    }
+    case 'battle_tank': {
+      const hull = getOrBakeSprite(`tank_h|${color.id}`, (c) => drawBattleTankHull(c));
+      const turret = getOrBakeSprite(`tank_t|${color.id}`, (c) => drawBattleTankTurret(c, color));
+      drawCachedRotated(ctx, hull, unit.angle);
+      drawCachedRotated(ctx, turret, unit.turretAngle);
       break;
-    case 'flak_tank':
-      drawFlakTank(ctx, unit.angle, unit.turretAngle, color, timeSec);
-      break;
-    case 'gunship':
-      drawGunship(ctx, unit.angle, color, timeSec);
-      break;
-    case 'interceptor':
-      drawInterceptor(ctx, unit.angle, color, timeSec);
-      break;
-    case 'tactical_dropship':
-      drawDropship(ctx, unit.angle, color, timeSec);
-      break;
-    case 'orbital_transporter':
-      drawOrbitalTransporter(
-        ctx,
-        unit.angle,
-        color,
-        timeSec,
-        unit.orbital?.hasMoonHqKit ?? false
+    }
+    case 'flak_tank': {
+      const hull = getOrBakeSprite(`flak_h|${color.id}`, (c) => drawFlakTankHull(c));
+      const frame = Math.floor(timeSec * 8) & 3;
+      const turret = getOrBakeSprite(`flak_t|${color.id}|${frame}`, (c) =>
+        drawFlakTankTurret(c, color, (frame * Math.PI) * 0.5)
       );
+      drawCachedRotated(ctx, hull, unit.angle);
+      drawCachedRotated(ctx, turret, unit.turretAngle);
       break;
-    case 'ore_harvester':
-      drawOreHarvester(ctx, unit.angle, color, unit.harvester?.cargoRatio ?? 0);
+    }
+    case 'gunship': {
+      const frame = Math.floor(timeSec * 16) & 3;
+      const sprite = getOrBakeSprite(`gunship|${color.id}|${frame}`, (c) =>
+        drawGunship(c, 0, color, (frame * Math.PI) / (4 * 18))
+      );
+      drawCachedRotated(ctx, sprite, unit.angle);
       break;
-    default:
-      drawGenericUnit(ctx, radius, color);
+    }
+    case 'interceptor': {
+      const frame = Math.floor(timeSec * 10) & 1;
+      const sprite = getOrBakeSprite(`interceptor|${color.id}|${frame}`, (c) =>
+        drawInterceptor(c, 0, color, frame === 0 ? 0.04 : 0.14)
+      );
+      drawCachedRotated(ctx, sprite, unit.angle);
       break;
+    }
+    case 'tactical_dropship': {
+      const frame = Math.floor(timeSec * 8) & 1;
+      const sprite = getOrBakeSprite(`dropship|${color.id}|${frame}`, (c) =>
+        drawDropship(c, 0, color, frame === 0 ? 0.05 : 0.2)
+      );
+      drawCachedRotated(ctx, sprite, unit.angle);
+      break;
+    }
+    case 'orbital_transporter': {
+      const hasKit = unit.orbital?.hasMoonHqKit ? 1 : 0;
+      const frame = Math.floor(timeSec * 8) & 1;
+      const sprite = getOrBakeSprite(`orbital|${color.id}|${hasKit}|${frame}`, (c) =>
+        drawOrbitalTransporter(c, 0, color, frame === 0 ? 0.04 : 0.16, hasKit === 1)
+      );
+      drawCachedRotated(ctx, sprite, unit.angle);
+      break;
+    }
+    case 'ore_harvester': {
+      const sprite = getOrBakeSprite(`harvester|${color.id}`, (c) =>
+        drawOreHarvester(c, 0, color, 0)
+      );
+      ctx.save();
+      ctx.rotate(unit.angle);
+      ctx.drawImage(sprite, -SPRITE_HALF, -SPRITE_HALF, SPRITE_WORLD_SIZE, SPRITE_WORLD_SIZE);
+      const cargoRatio = unit.harvester?.cargoRatio ?? 0;
+      if (cargoRatio > 0.02) {
+        const fillW = Math.max(2, 12.5 * Math.min(1, cargoRatio));
+        ctx.fillStyle = '#D99B26';
+        ctx.fillRect(-12.5, -6.5, fillW, 13);
+        ctx.fillStyle = '#FDE68A';
+        ctx.fillRect(-11.5, -4.5, fillW * 0.72, 4);
+      }
+      ctx.restore();
+      break;
+    }
+    default: {
+      const sprite = getOrBakeSprite(`generic|${color.id}|${radius}`, (c) =>
+        drawGenericUnit(c, radius, color)
+      );
+      ctx.drawImage(sprite, -SPRITE_HALF, -SPRITE_HALF, SPRITE_WORLD_SIZE, SPRITE_WORLD_SIZE);
+      break;
+    }
   }
 }
 
 /** Sturminfanterie: 3 kreisförmige Soldaten in Taktik-Formation (docs/02 Abschnitt 3.1) */
-function drawStormInfantry(
-  ctx: CanvasRenderingContext2D,
-  angle: number,
-  color: TeamColorPreset
-): void {
-  ctx.rotate(angle);
+function drawStormInfantry(ctx: CanvasRenderingContext2D, color: TeamColorPreset): void {
   for (const p of [
     { x: 6, y: 0 },
     { x: -6, y: -6.5 },
@@ -96,12 +183,7 @@ function drawStormInfantry(
  * Linker Soldat mit Gewehr KOMPLETT OHNE Neonstreifen; nur die beiden rechten Soldaten
  * mit Raketenwerfern tragen einen dezenten, schmalen Neonstreifen in Teamfarbe oben drauf.
  */
-function drawRocketSquad(
-  ctx: CanvasRenderingContext2D,
-  angle: number,
-  color: TeamColorPreset
-): void {
-  ctx.rotate(angle);
+function drawRocketSquad(ctx: CanvasRenderingContext2D, color: TeamColorPreset): void {
   const leftRifle = { x: -4, y: -7.5 };
 
   ctx.strokeStyle = TACTICAL_COLORS.outline;
@@ -155,15 +237,7 @@ function drawSoldierHelmet(
   ctx.stroke();
 }
 
-/** Aufklärungs-Buggy: 4 Reifen, offenes Heck, leuchtender Teamfarben-Ring rund um Dach-Geschütz */
-function drawReconBuggy(
-  ctx: CanvasRenderingContext2D,
-  angle: number,
-  turretAngle: number,
-  color: TeamColorPreset
-): void {
-  ctx.save();
-  ctx.rotate(angle);
+function drawReconBuggyHull(ctx: CanvasRenderingContext2D): void {
   ctx.fillStyle = '#0F172A';
   for (const [wx, wy] of [
     [8, -11],
@@ -186,10 +260,9 @@ function drawReconBuggy(
   ctx.fillRect(-12, -6, 10, 12);
   ctx.fillStyle = TACTICAL_COLORS.hazardYellow;
   ctx.fillRect(11, -5, 2.5, 10);
-  ctx.restore();
+}
 
-  ctx.save();
-  ctx.rotate(turretAngle);
+function drawReconBuggyTurret(ctx: CanvasRenderingContext2D, color: TeamColorPreset): void {
   ctx.fillStyle = TACTICAL_COLORS.hullLight;
   ctx.strokeStyle = color.highlight;
   ctx.lineWidth = 2.6;
@@ -210,18 +283,9 @@ function drawReconBuggy(
   ctx.moveTo(4, 0);
   ctx.lineTo(14.5, 0);
   ctx.stroke();
-  ctx.restore();
 }
 
-/** Kampfpanzer: Breite Ketten, abgeschrägter Turm, langes Geschützrohr mit Teamfarben-Leiste */
-function drawBattleTank(
-  ctx: CanvasRenderingContext2D,
-  angle: number,
-  turretAngle: number,
-  color: TeamColorPreset
-): void {
-  ctx.save();
-  ctx.rotate(angle);
+function drawBattleTankHull(ctx: CanvasRenderingContext2D): void {
   ctx.fillStyle = '#111827';
   ctx.strokeStyle = TACTICAL_COLORS.outline;
   ctx.lineWidth = 2;
@@ -237,10 +301,9 @@ function drawBattleTank(
   ctx.stroke();
   ctx.fillStyle = TACTICAL_COLORS.hazardYellow;
   ctx.fillRect(-14.5, -7.5, 3, 15);
-  ctx.restore();
+}
 
-  ctx.save();
-  ctx.rotate(turretAngle);
+function drawBattleTankTurret(ctx: CanvasRenderingContext2D, color: TeamColorPreset): void {
   ctx.fillStyle = TACTICAL_COLORS.hullMid;
   ctx.strokeStyle = TACTICAL_COLORS.outline;
   ctx.lineWidth = 2.4;
@@ -260,19 +323,9 @@ function drawBattleTank(
   ctx.fillStyle = color.highlight;
   ctx.fillRect(-6, -1.6, 11, 3.2);
   ctx.fillRect(9, -1.0, 11, 2.0);
-  ctx.restore();
 }
 
-/** Flak-Panzer (docs/02 Abschnitt 3.2): Kettenwanne, Zwillings-Flak & Zielradar */
-function drawFlakTank(
-  ctx: CanvasRenderingContext2D,
-  angle: number,
-  turretAngle: number,
-  color: TeamColorPreset,
-  timeSec: number
-): void {
-  ctx.save();
-  ctx.rotate(angle);
+function drawFlakTankHull(ctx: CanvasRenderingContext2D): void {
   ctx.fillStyle = '#111827';
   ctx.strokeStyle = TACTICAL_COLORS.outline;
   ctx.lineWidth = 2;
@@ -286,10 +339,13 @@ function drawFlakTank(
   ctx.roundRect(-14, -9, 28, 18, 3);
   ctx.fill();
   ctx.stroke();
-  ctx.restore();
+}
 
-  ctx.save();
-  ctx.rotate(turretAngle);
+function drawFlakTankTurret(
+  ctx: CanvasRenderingContext2D,
+  color: TeamColorPreset,
+  radarAngle: number
+): void {
   ctx.fillStyle = TACTICAL_COLORS.hullLight;
   ctx.strokeStyle = TACTICAL_COLORS.outline;
   ctx.lineWidth = 2.2;
@@ -309,13 +365,12 @@ function drawFlakTank(
 
   ctx.save();
   ctx.translate(-5.5, 0);
-  ctx.rotate(timeSec * 4.5);
+  ctx.rotate(radarAngle);
   ctx.strokeStyle = color.highlight;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.arc(0, 0, 4, -1.1, 1.1);
   ctx.stroke();
-  ctx.restore();
   ctx.restore();
 }
 

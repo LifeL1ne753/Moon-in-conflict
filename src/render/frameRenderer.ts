@@ -1,5 +1,9 @@
 import type { Camera2D } from '../camera/camera';
 import type { EarthContinentId, TeamColorPreset } from '../config/themes';
+import {
+  renderSelectionOverlay,
+  type SelectionOverlayState
+} from '../input/lassoGeometry';
 import type { ISimulationSession } from '../simulation/sessionInterface';
 import { CombatRenderer } from './combatRenderer';
 import { FogRenderer } from './fogRenderer';
@@ -15,6 +19,7 @@ export interface SceneFrameParams {
   opponentColor: TeamColorPreset;
   timeSec: number;
   nowMs: number;
+  selectionOverlay?: SelectionOverlayState | null;
 }
 
 /**
@@ -86,6 +91,17 @@ export class BattlefieldRenderer {
     );
 
     this.fogRenderer.renderWorld(ctx, world.fog.player, world.map);
+
+    if (params.selectionOverlay) {
+      renderSelectionOverlay(
+        ctx,
+        params.selectionOverlay,
+        playerColor,
+        camera.zoom,
+        timeSec
+      );
+    }
+
     ctx.restore();
 
     this.minimapRenderer.render(

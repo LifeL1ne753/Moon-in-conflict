@@ -40,6 +40,7 @@ export interface ISimulationSession {
   cancelPlacement(): void;
   deselectAll(): void;
   selectSingleUnit(target: UnitEntity): void;
+  selectUnits(targets: UnitEntity[]): void;
   selectBuilding(building: BuildingEntity): void;
   selectAllVisibleOfType(type: UnitTypeId, isVisible: (wx: number, wy: number) => boolean): void;
   startPlacement(type: BuildingTypeId, cameraWorldCenter: Vec2): void;

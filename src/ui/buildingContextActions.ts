@@ -15,17 +15,34 @@ export interface BuildingContextCallbacks {
   onToggleSellBuilding: (buildingId: number) => void;
 }
 
+/**
+ * Schlüssel ausschließlich für die festen unteren Gebäude-Schaltflächen (ohne Warteschlangen-Fortschritt),
+ * damit Rekrutierungsbuttons beim Hinzufügen oder Trainieren weder verrutschen noch neu gebaut werden.
+ */
 export function buildBuildingContextKey(building: BuildingEntity, economy: PlayerEconomy): string {
-  const queueKey = building.productionQueue
-    .map((q) => `${q.id}:${Math.floor((q.elapsedSec / Math.max(0.1, q.totalTimeSec)) * 20)}`)
-    .join(',');
   const sellKey = building.sellingRemainingSec !== null ? building.sellingRemainingSec.toFixed(0) : '-';
-  return `B|${building.id}|${building.status}|${building.autoRespawnEnabled}|${sellKey}|${queueKey}|${Math.floor(economy.metal / 20)}`;
+  return `B|${building.id}|${building.status}|${building.autoRespawnEnabled}|${sellKey}|${Math.floor(economy.metal / 20)}`;
 }
 
 /**
- * Erzeugt die Kontext-Schaltflächen für ausgewählte Gebäude
- * (Einheitenproduktion & Warteschlange, Raffinerie Auto-Respawn-Toggle, Gebäude-Abriss).
+ * Separater Schlüssel für das Warteschlangen-Band direkt über den Rekrutierungsbuttons.
+ */
+export function buildProductionQueueKey(building: BuildingEntity): string {
+  if (building.status !== 'completed' || building.productionQueue.length === 0) {
+    return '';
+  }
+  return building.productionQueue
+    .map((q, idx) =>
+      idx === 0
+        ? `${q.id}:${Math.floor((q.elapsedSec / Math.max(0.1, q.totalTimeSec)) * 25)}`
+        : `${q.id}`
+    )
+    .join(',');
+}
+
+/**
+ * Erzeugt ausschließlich die fest positionierten unteren Kontext-Schaltflächen
+ * (Rekrutierung für Kaserne / Fabrik / Luftwaffenstützpunkt / Raumhafen, Auto-Respawn, Abriss).
  */
 export function renderBuildingContextActions(
   container: HTMLElement,
@@ -55,24 +72,6 @@ export function renderBuildingContextActions(
       prodRow.appendChild(btn);
     }
     container.appendChild(prodRow);
-
-    if (building.productionQueue.length > 0) {
-      const qRow = document.createElement('div');
-      qRow.className = 'queue-strip';
-      building.productionQueue.forEach((item, idx) => {
-        const pill = document.createElement('button');
-        pill.type = 'button';
-        pill.className = idx === 0 ? 'queue-pill queue-active' : 'queue-pill';
-        const pct = Math.round((item.elapsedSec / Math.max(0.1, item.totalTimeSec)) * 100);
-        pill.textContent =
-          idx === 0
-            ? `${UNIT_SHORT_NAMES[item.unitType]} ${pct}% ✕`
-            : `${UNIT_SHORT_NAMES[item.unitType]} ✕`;
-        pill.addEventListener('click', () => callbacks.onCancelQueueItem(building.id, idx));
-        qRow.appendChild(pill);
-      });
-      container.appendChild(qRow);
-    }
   }
 
   if (building.type === 'metal_refinery' && building.status === 'completed') {
@@ -101,4 +100,48 @@ export function renderBuildingContextActions(
     sellBtn.addEventListener('click', () => callbacks.onToggleSellBuilding(building.id));
     container.appendChild(sellBtn);
   }
+}
+
+/**
+ * Rendert das getrennte Produktions-Warteschlangen-Band direkt über den festen Rekrutierungsbuttons.
+ */
+export function renderProductionQueueBand(
+  queueBar: HTMLElement,
+  building: BuildingEntity,
+  callbacks: BuildingContextCallbacks
+): void {
+  if (building.status !== 'completed' || building.productionQueue.length === 0) {
+    queueBar.classList.add('hidden');
+    queueBar.innerHTML = '';
+    return;
+  }
+
+  queueBar.innerHTML = '';
+  queueBar.classList.remove('hidden');
+
+  const label = document.createElement('span');
+  label.className = 'queue-band-label';
+  label.textContent = `WARTESCHLANGE (${building.productionQueue.length}/6)`;
+  queueBar.appendChild(label);
+
+  const strip = document.createElement('div');
+  strip.className = 'queue-strip';
+
+  building.productionQueue.forEach((item, idx) => {
+    const pill = document.createElement('button');
+    pill.type = 'button';
+    pill.className = idx === 0 ? 'queue-pill queue-active' : 'queue-pill';
+    const pct = Math.min(100, Math.round((item.elapsedSec / Math.max(0.1, item.totalTimeSec)) * 100));
+    if (idx === 0) {
+      pill.style.setProperty('--queue-progress', `${pct}%`);
+      pill.textContent = `${UNIT_SHORT_NAMES[item.unitType]} ${pct}% ✕`;
+    } else {
+      pill.textContent = `${UNIT_SHORT_NAMES[item.unitType]} ✕`;
+    }
+    pill.title = 'Klicken zum Abbrechen (100 % Metall erstattet)';
+    pill.addEventListener('click', () => callbacks.onCancelQueueItem(building.id, idx));
+    strip.appendChild(pill);
+  });
+
+  queueBar.appendChild(strip);
 }

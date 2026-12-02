@@ -1,6 +1,6 @@
 import type { PlayerIntent } from '../network/protocol';
 import { createPlayerEconomy, recalculateEconomyStats } from '../simulation/economy';
-import { recomputeFogOfWar } from '../simulation/fogOfWar';
+import { syncFogOfWarIfDirty } from '../simulation/fogOfWar';
 import {
   createInitialMatchStats,
   createPlanetWorld,
@@ -147,7 +147,7 @@ export class AuthoritativeSimulation {
     const revealPlayerMoonToEnemy = hasNoEarthHq('player', this.planets.earth.buildings);
 
     for (const world of [this.planets.earth, this.planets.moon]) {
-      recomputeFogOfWar(
+      syncFogOfWarIfDirty(
         world.fog.player,
         'player',
         world.map,
@@ -156,7 +156,7 @@ export class AuthoritativeSimulation {
         this.economies.player.planets[world.planet].isLowPower,
         revealEnemyMoonToPlayer
       );
-      recomputeFogOfWar(
+      syncFogOfWarIfDirty(
         world.fog.opponent,
         'opponent',
         world.map,

@@ -171,6 +171,7 @@ export function runSessionStep(
   for (const world of [earth, moon]) {
     world.pathfinder.processFrameBudget();
     updateUnits(world.units, dtSec, world.map.tileSize);
+    world.separator.separate(world.units, world.map, dtSec);
     updateTransports(world.units, world.map, world.pathfinder);
 
     updatePlanetCombat(

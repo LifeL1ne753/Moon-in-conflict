@@ -19,6 +19,8 @@ import type {
 } from '../types/game';
 import {
   chaseTarget,
+  collectDistressedAllies,
+  evaluateActiveDefense,
   findBestAutoTarget,
   getBuildingCenterPx,
   repairAirUnitsNearAirfields,
@@ -82,6 +84,9 @@ export function issueManualAttackOrder(
     }
     unit.boardingTargetId = null;
     unit.unloadDestination = null;
+    unit.aggroTargetUnitId = null;
+    unit.returningToAnchor = false;
+    unit.anchorPos = { x: unit.x, y: unit.y };
     unit.manualTargetUnitId = target.kind === 'unit' ? target.unit.id : null;
     unit.manualTargetBuildingId = target.kind === 'building' ? target.building.id : null;
     unit.chaseRepathCooldown = 0;
@@ -114,7 +119,17 @@ export function updatePlanetCombat(
 
   repairAirUnitsNearAirfields(dtSec, ts, units, buildings);
 
-  // 1. Einheiten-Kampf & manuelle Verfolgung
+  // Einmalig pro Tick: Index für O(1)-Unit-Lookup & Liste kürzlich beschossener Verbündeter
+  const unitById = new Map<number, UnitEntity>();
+  for (let i = 0; i < units.length; i++) {
+    unitById.set(units[i].id, units[i]);
+  }
+  const distressedByOwner: Record<OwnerId, ReturnType<typeof collectDistressedAllies>> = {
+    player: collectDistressedAllies('player', nowMs, units, buildings, ts),
+    opponent: collectDistressedAllies('opponent', nowMs, units, buildings, ts)
+  };
+
+  // 1. Einheiten-Kampf, manuelle Verfolgung & aktive Truppen-Verteidigung (10-Felder-Freiraum)
   for (const unit of units) {
     if (unit.hp <= 0) continue;
     const def = getUnitDefinition(unit.type);
@@ -123,7 +138,9 @@ export function updatePlanetCombat(
     if (unit.attackCooldownSec > 0) unit.attackCooldownSec = Math.max(0, unit.attackCooldownSec - dtSec);
     if (unit.chaseRepathCooldown > 0) unit.chaseRepathCooldown = Math.max(0, unit.chaseRepathCooldown - dtSec);
 
+    const isAir = def.domain === 'air';
     const rangePx = def.range * ts;
+    const sightPx = def.sight * ts;
     const enemyOwner: OwnerId = unit.owner === 'player' ? 'opponent' : 'player';
     const ownerFog = fogByOwner[unit.owner];
 
@@ -140,24 +157,49 @@ export function updatePlanetCombat(
     if (chosen) {
       const targetRadiusPad = chosen.kind === 'building' ? ts * 0.85 : ts * 0.25;
       if (chosen.distPx > rangePx + targetRadiusPad) {
-        chaseTarget(unit, chosen.x, chosen.y, def.domain === 'air', map, pathfinder);
+        chaseTarget(unit, chosen.x, chosen.y, isAir, map, pathfinder);
         chosen = null;
       } else if (unit.path.length > 0) {
         unit.path = [];
       }
     } else {
-      chosen = findBestAutoTarget(
-        unit.x,
-        unit.y,
-        rangePx,
-        def.weapon,
-        enemyOwner,
-        units,
-        buildings,
-        ts,
-        ownerFog,
-        map
-      );
+      const isGuarding =
+        def.controllable &&
+        unit.boardingTargetId === null &&
+        (unit.path.length === 0 || unit.aggroTargetUnitId !== null || unit.returningToAnchor);
+
+      if (isGuarding) {
+        chosen = evaluateActiveDefense(
+          unit,
+          def.weapon,
+          rangePx,
+          sightPx,
+          isAir,
+          enemyOwner,
+          distressedByOwner[unit.owner],
+          units,
+          unitById,
+          ts,
+          ownerFog,
+          map,
+          pathfinder
+        );
+      }
+
+      if (!chosen) {
+        chosen = findBestAutoTarget(
+          unit.x,
+          unit.y,
+          rangePx,
+          def.weapon,
+          enemyOwner,
+          units,
+          buildings,
+          ts,
+          ownerFog,
+          map
+        );
+      }
     }
 
     if (!chosen) continue;
@@ -173,6 +215,7 @@ export function updatePlanetCombat(
       unit.attackCooldownSec = interval;
       fireWeapon(
         unit.owner,
+        unit.id,
         planet,
         unit.x,
         unit.y,
@@ -231,6 +274,7 @@ export function updatePlanetCombat(
 
       fireWeapon(
         b.owner,
+        null,
         planet,
         center.x,
         center.y,
@@ -298,6 +342,7 @@ export function updatePlanetCombat(
 
 function fireWeapon(
   attackerOwner: OwnerId,
+  attackerUnitId: number | null,
   planet: PlanetId,
   fromX: number,
   fromY: number,
@@ -336,6 +381,7 @@ function fireWeapon(
     const dmg = Math.max(1, Math.round(baseDamage * getDamageMultiplier(weapon, uDef.armor)));
     target.unit.hp -= dmg;
     target.unit.lastDamagedAtMs = nowMs;
+    target.unit.lastAttackerUnitId = attackerUnitId;
     callbacks.onPlanetUnderAttack(planet, target.unit.owner, target.x, target.y);
   } else if (target.kind === 'building' && target.building) {
     let dmg = baseDamage * getDamageMultiplier(weapon, 'structure');
@@ -349,6 +395,7 @@ function fireWeapon(
     }
     target.building.hp -= Math.max(1, Math.round(dmg));
     target.building.lastDamagedAtMs = nowMs;
+    target.building.lastAttackerUnitId = attackerUnitId;
     callbacks.onPlanetUnderAttack(planet, target.building.owner, target.x, target.y);
   }
 

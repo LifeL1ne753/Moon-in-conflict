@@ -1,4 +1,5 @@
 import './ui/styles.css';
+import './ui/hudDock.css';
 import './ui/buildMenu.css';
 import './ui/overlays.css';
 import './ui/lobby.css';
@@ -50,6 +51,7 @@ function bootstrap(): void {
 
   let hud!: HudController;
   let lobby!: LobbyController;
+  let input!: InputController;
   let session: ISimulationSession = new GameSession((msg, v) => hud.showToast(msg, v));
   let remoteSession: RemoteGameSession | null = null;
   let activeContinent: EarthContinentId = 'europa';
@@ -112,6 +114,7 @@ function bootstrap(): void {
     session = new GameSession((msg, variant) => hud.showToast(msg, variant));
     resetCameraToSession('player');
     hud.setTeamColor(playerColorId);
+    buildMenu.setTeamColor(TEAM_COLOR_PRESETS[playerColorId]);
     hud.setMatchContext(false, null, activeContinent);
     hud.syncPauseState(null, false);
     hud.syncMatchResult(null, 0);
@@ -160,6 +163,7 @@ function bootstrap(): void {
 
       resetCameraToSession(payload.slot);
       hud.setTeamColor(playerColorId);
+      buildMenu.setTeamColor(TEAM_COLOR_PRESETS[playerColorId]);
       hud.setMatchContext(true, payload.roomCode, activeContinent);
       hud.syncPauseState(null, false);
       hud.syncMatchResult(session.matchResult, session.economies.player.he3TotalHarvested);
@@ -228,6 +232,7 @@ function bootstrap(): void {
       playerColorId = color;
       opponentColorId = getOpponentColor(color).id;
       hud.setTeamColor(color);
+      buildMenu.setTeamColor(TEAM_COLOR_PRESETS[color]);
     },
     onSwitchPlanet: (planet) => switchPlanetView(planet),
     onOpenOrbitView: () =>
@@ -270,6 +275,7 @@ function bootstrap(): void {
       session.deselectAll();
       syncSelectionHud();
     },
+    onLassoHoldChange: (held) => input?.setTouchLassoHeld(held),
     onEnqueueUnit: (id, t) => { session.enqueueUnit(id, t); syncSelectionHud(); },
     onCancelQueueItem: (id, idx) => { session.cancelQueue(id, idx); syncSelectionHud(); },
     onToggleHarvesterRespawn: (id) => { session.toggleHarvesterRespawn(id); syncSelectionHud(); },
@@ -296,12 +302,13 @@ function bootstrap(): void {
   });
 
   hud.setTeamColor(playerColorId);
+  buildMenu.setTeamColor(TEAM_COLOR_PRESETS[playerColorId]);
   hud.setGridVisible(showGrid);
   hud.setMatchContext(false, null, activeContinent);
   lobby.showMainMenu();
   syncSelectionHud();
 
-  const input = new InputController(gameCanvas, camera, {
+  input = new InputController(gameCanvas, camera, {
     getMap: () => session.getActiveWorld().map,
     getUnits: () => session.getActiveWorld().units,
     getBuildings: () => session.getActiveWorld().buildings,
@@ -314,6 +321,7 @@ function bootstrap(): void {
       !inMatch || lobby.isVisible() || orbitView.openState || pauseState !== null,
     onPlacementTap: (worldPos) => session.setPlacementFromWorldTap(worldPos),
     onSingleSelectUnit: (u) => { session.selectSingleUnit(u); syncSelectionHud(); },
+    onSelectUnits: (units) => { session.selectUnits(units); syncSelectionHud(); },
     onSelectVisibleType: (type) => {
       session.selectAllVisibleOfType(type, (wx, wy) => camera.isWorldPointVisible(wx, wy, 12));
       syncSelectionHud();
@@ -356,7 +364,8 @@ function bootstrap(): void {
         playerColor: TEAM_COLOR_PRESETS[playerColorId],
         opponentColor: TEAM_COLOR_PRESETS[opponentColorId],
         timeSec: nowMs * 0.001,
-        nowMs
+        nowMs,
+        selectionOverlay: input.getSelectionOverlay()
       });
     }
 

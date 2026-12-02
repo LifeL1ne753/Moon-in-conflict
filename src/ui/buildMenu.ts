@@ -5,6 +5,8 @@ import {
   getBuildingDefinition,
   type BuildingTypeId
 } from '../config';
+import { TEAM_COLOR_PRESETS, type TeamColorPreset } from '../config/themes';
+import { renderBuildingMenuIconUrl } from '../render/buildingSprites';
 import { checkTechRequirements } from '../simulation/buildingPlacement';
 import type {
   BuildingEntity,
@@ -22,11 +24,13 @@ export interface BuildMenuCallbacks {
 interface BuildButtonRefs {
   type: BuildingTypeId;
   button: HTMLButtonElement;
+  iconImg: HTMLImageElement;
   lockEl: HTMLDivElement;
 }
 
 /**
  * Steuert das mobile-freundliche, ausklappbare Baumenü (dynamisch für Erde & Mond)
+ * mit 44×44 px Top-Down-Gebäudegrafiken in Spielerfarbe und vergrößertem Touch-Toggle
  * sowie die feste Platzierungs-Bestätigungsleiste.
  */
 export class BuildMenuController {
@@ -45,6 +49,7 @@ export class BuildMenuController {
 
   private items: BuildButtonRefs[] = [];
   private activePlanet: PlanetId = 'earth';
+  private playerColor: TeamColorPreset = TEAM_COLOR_PRESETS.cyan;
   private collapsed = false;
   private lastSyncKey = '';
 
@@ -64,10 +69,18 @@ export class BuildMenuController {
     this.rebuildList('earth');
   }
 
+  setTeamColor(color: TeamColorPreset): void {
+    if (this.playerColor.id === color.id) return;
+    this.playerColor = color;
+    for (const item of this.items) {
+      item.iconImg.src = renderBuildingMenuIconUrl(item.type, this.playerColor, 44);
+    }
+  }
+
   private rebuildList(planet: PlanetId): void {
     this.activePlanet = planet;
     this.lastSyncKey = '';
-    this.titleEl.textContent = planet === 'earth' ? 'BAUMENÜ (ERDE)' : 'BAUMENÜ (MOND)';
+    this.titleEl.textContent = planet === 'earth' ? 'BAUMENÜ · ERDE' : 'BAUMENÜ · MOND';
     this.listEl.innerHTML = '';
     this.items = [];
 
@@ -80,20 +93,27 @@ export class BuildMenuController {
       const energyVal = type === 'fusion_reactor' ? (def.energyIdle ?? 20) : def.energy;
       const energyText = energyVal >= 0 ? `+${energyVal} E` : `${energyVal} E`;
       const energyClass = energyVal >= 0 ? 'stat-energy-pos' : 'stat-energy-neg';
+      const iconUrl = renderBuildingMenuIconUrl(type, this.playerColor, 44);
 
       btn.innerHTML = `
-        <div class="build-card-top">
-          <span class="build-card-name">${BUILDING_SHORT_NAMES[type]}</span>
-          <span class="build-card-size">${def.size[0]}×${def.size[1]}</span>
+        <div class="build-card-icon">
+          <img class="build-card-img" src="${iconUrl}" width="44" height="44" alt="" draggable="false" />
         </div>
-        <div class="build-card-stats">
-          <span class="stat-cost">${def.cost ?? 0} M</span>
-          <span class="${energyClass}">${energyText}</span>
-          <span class="stat-time">${def.buildTime ?? 0}s</span>
+        <div class="build-card-body">
+          <div class="build-card-top">
+            <span class="build-card-name">${BUILDING_SHORT_NAMES[type]}</span>
+            <span class="build-card-size">${def.size[0]}×${def.size[1]}</span>
+          </div>
+          <div class="build-card-stats">
+            <span class="stat-cost">${def.cost ?? 0} M</span>
+            <span class="${energyClass}">${energyText}</span>
+            <span class="stat-time">${def.buildTime ?? 0}s</span>
+          </div>
+          <div class="build-card-lock hidden"></div>
         </div>
-        <div class="build-card-lock hidden"></div>
       `;
 
+      const iconImg = btn.querySelector('.build-card-img') as HTMLImageElement;
       const lockEl = btn.querySelector('.build-card-lock') as HTMLDivElement;
 
       btn.addEventListener('click', () => {
@@ -105,7 +125,7 @@ export class BuildMenuController {
       });
 
       this.listEl.appendChild(btn);
-      this.items.push({ type, button: btn, lockEl });
+      this.items.push({ type, button: btn, iconImg, lockEl });
     }
   }
 

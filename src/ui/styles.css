@@ -41,11 +41,7 @@ body,
   width: 100%;
   height: 100%;
   touch-action: none;
-  cursor: grab;
-}
-
-#game-canvas:active {
-  cursor: grabbing;
+  cursor: default;
 }
 
 .hud-panel {
@@ -289,58 +285,6 @@ body,
   color: var(--team-highlight);
 }
 
-/* Bottom Bar */
-#bottom-bar {
-  left: 10px;
-  right: 10px;
-  bottom: 10px;
-  padding: 9px 12px;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.selection-info {
-  min-width: 180px;
-  flex: 1;
-}
-
-.selection-title {
-  font-size: 13px;
-  font-weight: 700;
-  color: #f8fafc;
-}
-
-.selection-meta {
-  font-size: 11px;
-  color: var(--hud-muted);
-  margin-top: 2px;
-  line-height: 1.3;
-}
-
-.bottom-actions {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  flex-shrink: 0;
-}
-
-.btn-deselect {
-  background: rgba(230, 57, 70, 0.22);
-  border-color: rgba(230, 57, 70, 0.72);
-  color: #ffd6da;
-  font-weight: 700;
-  padding: 8px 12px;
-}
-
-.btn-deselect:hover:not(:disabled) {
-  background: rgba(230, 57, 70, 0.38);
-  border-color: #ff5c6c;
-}
-
 /* Toast Notifications */
 #toast-container {
   position: fixed;
@@ -389,27 +333,12 @@ body,
 
   #minimap-container {
     top: auto;
-    bottom: 126px;
+    bottom: 184px;
     right: 10px;
   }
 
   #minimap-canvas {
     width: 138px;
     height: 103px;
-  }
-
-  #bottom-bar {
-    padding: 8px 10px;
-    gap: 7px;
-  }
-
-  .bottom-actions {
-    width: 100%;
-    justify-content: space-between;
-  }
-
-  .bottom-actions .hud-btn {
-    flex: 1;
-    padding: 9px 8px;
   }
 }

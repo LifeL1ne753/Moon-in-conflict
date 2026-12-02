@@ -139,6 +139,25 @@ export class RemoteGameSession implements ISimulationSession {
     for (const u of this.getActiveWorld().units) u.selected = u.id === target.id;
   }
 
+  selectUnits(targets: UnitEntity[]): void {
+    this.selectedBuildingId = null;
+    this.unloadModeTransportId = null;
+    this.selectedUnitIds.clear();
+    const idSet = new Set(targets.map((u) => u.id));
+    let count = 0;
+    for (const u of this.getActiveWorld().units) {
+      const match = u.owner === 'player' && idSet.has(u.id);
+      u.selected = match;
+      if (match) {
+        this.selectedUnitIds.add(u.id);
+        count++;
+      }
+    }
+    if (count > 1) {
+      this.notify(`${count} Einheiten ausgewählt`, 'info');
+    }
+  }
+
   selectBuilding(building: BuildingEntity): void {
     this.selectedUnitIds.clear();
     for (const u of this.getActiveWorld().units) u.selected = false;

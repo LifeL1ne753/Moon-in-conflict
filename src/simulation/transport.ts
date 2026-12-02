@@ -107,6 +107,8 @@ export function issueBoardOrder(
     }
     u.manualTargetUnitId = null;
     u.manualTargetBuildingId = null;
+    u.aggroTargetUnitId = null;
+    u.returningToAnchor = false;
     u.boardingTargetId = transport.id;
     toMove.push(u);
     boardingCount++;
@@ -182,11 +184,14 @@ export function unloadTransportNow(
     passenger.planet = transport.planet;
     passenger.x = (tile.tx + 0.5) * map.tileSize + (idx % 3 - 1) * 4;
     passenger.y = (tile.ty + 0.5) * map.tileSize + (Math.floor(idx / 3) % 3 - 1) * 4;
+    passenger.anchorPos = { x: passenger.x, y: passenger.y };
     passenger.path = [];
     passenger.selected = false;
     passenger.boardingTargetId = null;
     passenger.manualTargetUnitId = null;
     passenger.manualTargetBuildingId = null;
+    passenger.aggroTargetUnitId = null;
+    passenger.returningToAnchor = false;
     units.push(passenger);
     unloadedCount++;
   }

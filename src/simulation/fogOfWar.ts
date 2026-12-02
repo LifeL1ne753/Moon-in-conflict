@@ -8,6 +8,67 @@ import type {
 } from '../types/game';
 
 /**
+ * Einmalig beim Start vorberechnete Sichtkreis-Offsets (dx, dy) pro Radius (gepackt als Int16Array).
+ * Vermeidet wiederholte sqrt/Distanz- und Schleifenberechnungen bei vielen Einheiten.
+ */
+const CIRCLE_OFFSET_CACHE = new Map<number, Int16Array>();
+
+const PRECOMPUTED_RADII = [4, 5, 6, 7, 8, 9, 10, 12, 14, 18];
+
+function buildCircleOffsets(radiusTiles: number): Int16Array {
+  const r = Math.max(1, Math.round(radiusTiles));
+  const rSq = (radiusTiles + 0.15) * (radiusTiles + 0.15);
+  const pairs: number[] = [];
+
+  for (let dy = -r; dy <= r; dy++) {
+    const dySq = dy * dy;
+    for (let dx = -r; dx <= r; dx++) {
+      if (dx * dx + dySq <= rSq) {
+        pairs.push(dx, dy);
+      }
+    }
+  }
+  return new Int16Array(pairs);
+}
+
+for (const radius of PRECOMPUTED_RADII) {
+  CIRCLE_OFFSET_CACHE.set(radius, buildCircleOffsets(radius));
+}
+
+function getCircleOffsets(radiusTiles: number): Int16Array {
+  const key = Math.max(1, Math.round(radiusTiles));
+  let cached = CIRCLE_OFFSET_CACHE.get(key);
+  if (!cached) {
+    cached = buildCircleOffsets(key);
+    CIRCLE_OFFSET_CACHE.set(key, cached);
+  }
+  return cached;
+}
+
+interface FogTrackerSnapshot {
+  unitTiles: Map<number, number>;
+  buildingSig: string;
+  isLowPower: boolean;
+  revealEnemyMoonHqs: boolean;
+}
+
+const FOG_TRACKERS = new WeakMap<FogOfWarState, FogTrackerSnapshot>();
+
+function getTracker(fog: FogOfWarState): FogTrackerSnapshot {
+  let tracker = FOG_TRACKERS.get(fog);
+  if (!tracker) {
+    tracker = {
+      unitTiles: new Map<number, number>(),
+      buildingSig: '',
+      isLowPower: false,
+      revealEnemyMoonHqs: false
+    };
+    FOG_TRACKERS.set(fog, tracker);
+  }
+  return tracker;
+}
+
+/**
  * Erzeugt ein kompaktes Uint8Array(30.000) für den Nebel des Krieges pro Planet & Spieler:
  * - 0 = unerkundet (dunkler Schleier)
  * - 1 = erkundet (abgedunkelt, Terrain lesbar, Gegner verborgen)
@@ -18,16 +79,88 @@ export function createFogOfWarState(cols: number, rows: number): FogOfWarState {
     cols,
     rows,
     tiles: new Uint8Array(cols * rows),
-    version: 1
+    version: 1,
+    dirty: true
   };
 }
 
+export function markFogDirty(fog: FogOfWarState): void {
+  fog.dirty = true;
+}
+
 /**
- * Aktualisiert die Sichtbarkeits-Maske eines Spielers auf einem Planeten.
- * - Berücksichtigt Sichtweiten aller eigenen Gebäude (inkl. Radar mit 18 Feldern)
- *   und Einheiten (inkl. autonomer Erzsammler mit 6 Feldern).
- * - Bei Energiemangel auf dem Planeten schaltet die Radar-Aufklärung ab (docs/03 & docs/06).
- * - Optionale Aufdeckung gegnerischer Mond-HQs nach Zerstörung ihres Erd-HQs (docs/01 Abschnitt 3.2).
+ * Prüft per Dirty-Flag und Kachel-Vergleich, ob mindestens eine Einheit ein neues Rasterfeld
+ * betreten hat oder sich Gebäude-/Energie-/Mond-HQ-Status geändert haben.
+ * Berechnet den Fog of War nur dann neu – spart auf Smartphones massiv Rechenzeit.
+ */
+export function syncFogOfWarIfDirty(
+  fog: FogOfWarState,
+  owner: OwnerId,
+  map: GameMapData,
+  buildings: BuildingEntity[],
+  units: UnitEntity[],
+  isLowPower: boolean,
+  revealEnemyMoonHqs = false
+): boolean {
+  const tracker = getTracker(fog);
+  const cols = fog.cols;
+  const ts = map.tileSize;
+  let dirty = fog.dirty;
+
+  if (tracker.isLowPower !== isLowPower || tracker.revealEnemyMoonHqs !== revealEnemyMoonHqs) {
+    dirty = true;
+  }
+
+  // Prüfen, ob mindestens eine eigene Einheit ein neues Rasterfeld betreten hat oder hinzugekommen/weg ist
+  let ownUnitCount = 0;
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (u.owner !== owner) continue;
+    ownUnitCount++;
+    const tileIdx = Math.floor(u.y / ts) * cols + Math.floor(u.x / ts);
+    if (tracker.unitTiles.get(u.id) !== tileIdx) {
+      dirty = true;
+    }
+  }
+  if (ownUnitCount !== tracker.unitTiles.size) {
+    dirty = true;
+  }
+
+  // Kompakte Signatur für eigene Gebäude + ggf. aufgedeckte gegnerische Mond-HQs
+  let buildingSig = '';
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    if (b.owner === owner) {
+      buildingSig += `${b.id}:${b.status === 'completed' ? 1 : 0};`;
+    } else if (revealEnemyMoonHqs && map.planet === 'moon' && b.type === 'hq') {
+      buildingSig += `e${b.id};`;
+    }
+  }
+  if (buildingSig !== tracker.buildingSig) {
+    dirty = true;
+  }
+
+  if (!dirty) {
+    return false;
+  }
+
+  // Tracker-Zustand aktualisieren
+  tracker.unitTiles.clear();
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (u.owner !== owner) continue;
+    tracker.unitTiles.set(u.id, Math.floor(u.y / ts) * cols + Math.floor(u.x / ts));
+  }
+  tracker.buildingSig = buildingSig;
+  tracker.isLowPower = isLowPower;
+  tracker.revealEnemyMoonHqs = revealEnemyMoonHqs;
+
+  return recomputeFogOfWar(fog, owner, map, buildings, units, isLowPower, revealEnemyMoonHqs);
+}
+
+/**
+ * Aktualisiert die Sichtbarkeits-Maske eines Spielers auf einem Planeten mithilfe
+ * vorberechneter Kreis-Offsets. Erhöht `fog.version` nur, wenn sich mindestens ein Feld ändert.
  */
 export function recomputeFogOfWar(
   fog: FogOfWarState,
@@ -37,18 +170,20 @@ export function recomputeFogOfWar(
   units: UnitEntity[],
   isLowPower: boolean,
   revealEnemyMoonHqs = false
-): void {
+): boolean {
   const { cols, rows, tiles } = fog;
+  let changed = false;
 
-  // Aktive Sicht (2) -> erkundet/abgedunkelt (1) herabstufen; unerkundet (0) bleibt 0
+  // Aktive Sicht (2) vorübergehend mit Sentinel (3) markieren, um exakte Änderungen ohne Kopie zu erkennen
   for (let i = 0; i < tiles.length; i++) {
     if (tiles[i] === 2) {
-      tiles[i] = 1;
+      tiles[i] = 3;
     }
   }
 
   // Eigene Gebäude
-  for (const b of buildings) {
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
     if (b.owner !== owner) continue;
     const def = getBuildingDefinition(b.type);
     // Bei Energiemangel schaltet Radar-Aufklärung ab (Basis-Nahsicht 4 bleibt für Gebäude selbst)
@@ -59,59 +194,79 @@ export function recomputeFogOfWar(
     if (b.status === 'constructing') {
       sightTiles = Math.min(sightTiles, 6);
     }
-    const cx = (b.footprint.minX + b.footprint.maxX + 1) * 0.5;
-    const cy = (b.footprint.minY + b.footprint.maxY + 1) * 0.5;
-    revealCircle(tiles, cols, rows, cx, cy, sightTiles);
+    const cx = Math.floor((b.footprint.minX + b.footprint.maxX + 1) * 0.5);
+    const cy = Math.floor((b.footprint.minY + b.footprint.maxY + 1) * 0.5);
+    if (stampPrecomputedCircle(tiles, cols, rows, cx, cy, sightTiles)) {
+      changed = true;
+    }
   }
 
   // Eigene Einheiten (inklusive Erzsammler mit 6 Feldern Sicht)
-  for (const u of units) {
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
     if (u.owner !== owner) continue;
     const def = getUnitDefinition(u.type);
-    const cx = u.x / map.tileSize;
-    const cy = u.y / map.tileSize;
-    revealCircle(tiles, cols, rows, cx, cy, def.sight);
+    const cx = Math.floor(u.x / map.tileSize);
+    const cy = Math.floor(u.y / map.tileSize);
+    if (stampPrecomputedCircle(tiles, cols, rows, cx, cy, def.sight)) {
+      changed = true;
+    }
   }
 
   // Sonderregel docs/01 Abschnitt 3.2: Ist das gegnerische Erd-HQ zerstört, werden Mond-HQs markiert/aufgedeckt
   if (revealEnemyMoonHqs && map.planet === 'moon') {
-    for (const b of buildings) {
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
       if (b.owner !== owner && b.type === 'hq') {
-        const cx = (b.footprint.minX + b.footprint.maxX + 1) * 0.5;
-        const cy = (b.footprint.minY + b.footprint.maxY + 1) * 0.5;
-        revealCircle(tiles, cols, rows, cx, cy, 5);
+        const cx = Math.floor((b.footprint.minX + b.footprint.maxX + 1) * 0.5);
+        const cy = Math.floor((b.footprint.minY + b.footprint.maxY + 1) * 0.5);
+        if (stampPrecomputedCircle(tiles, cols, rows, cx, cy, 5)) {
+          changed = true;
+        }
       }
     }
   }
 
-  fog.version++;
+  // Nicht mehr beleuchtete Sentinel-Felder (3) auf erkundet/abgedunkelt (1) herabstufen
+  for (let i = 0; i < tiles.length; i++) {
+    if (tiles[i] === 3) {
+      tiles[i] = 1;
+      changed = true;
+    }
+  }
+
+  fog.dirty = false;
+  if (changed) {
+    fog.version++;
+  }
+  return changed;
 }
 
-function revealCircle(
+function stampPrecomputedCircle(
   tiles: Uint8Array,
   cols: number,
   rows: number,
   cx: number,
   cy: number,
   radiusTiles: number
-): void {
-  const rSq = radiusTiles * radiusTiles;
-  const minX = Math.max(0, Math.floor(cx - radiusTiles));
-  const maxX = Math.min(cols - 1, Math.ceil(cx + radiusTiles));
-  const minY = Math.max(0, Math.floor(cy - radiusTiles));
-  const maxY = Math.min(rows - 1, Math.ceil(cy + radiusTiles));
+): boolean {
+  const offsets = getCircleOffsets(radiusTiles);
+  let changed = false;
 
-  for (let ty = minY; ty <= maxY; ty++) {
-    const dy = ty + 0.5 - cy;
-    const dySq = dy * dy;
-    const rowOff = ty * cols;
-    for (let tx = minX; tx <= maxX; tx++) {
-      const dx = tx + 0.5 - cx;
-      if (dx * dx + dySq <= rSq) {
-        tiles[rowOff + tx] = 2;
-      }
+  for (let i = 0; i < offsets.length; i += 2) {
+    const tx = cx + offsets[i];
+    const ty = cy + offsets[i + 1];
+    if (tx < 0 || tx >= cols || ty < 0 || ty >= rows) continue;
+    const idx = ty * cols + tx;
+    const prev = tiles[idx];
+    if (prev < 2) {
+      changed = true;
+      tiles[idx] = 2;
+    } else if (prev === 3) {
+      tiles[idx] = 2;
     }
   }
+  return changed;
 }
 
 export function isTileActivelyVisible(fog: FogOfWarState, tx: number, ty: number): boolean {

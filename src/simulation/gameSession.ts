@@ -25,7 +25,7 @@ import { SkirmishBotAI } from './botAi';
 import { validateBuildingPlacement } from './buildingPlacement';
 import { placeBuilding, resetBuildingIdCounters } from './buildings';
 import { createPlayerEconomy, recalculateEconomyStats } from './economy';
-import { recomputeFogOfWar } from './fogOfWar';
+import { syncFogOfWarIfDirty } from './fogOfWar';
 import {
   createInitialMatchStats,
   createPlanetWorld,
@@ -156,6 +156,21 @@ export class GameSession implements ISimulationSession {
     this.selectedBuildingId = null;
     this.unloadModeTransportId = null;
     for (const u of this.getActiveWorld().units) u.selected = u.id === target.id;
+  }
+
+  selectUnits(targets: UnitEntity[]): void {
+    this.selectedBuildingId = null;
+    this.unloadModeTransportId = null;
+    const idSet = new Set(targets.map((u) => u.id));
+    let count = 0;
+    for (const u of this.getActiveWorld().units) {
+      const match = u.owner === 'player' && idSet.has(u.id);
+      u.selected = match;
+      if (match) count++;
+    }
+    if (count > 1) {
+      this.notify(`${count} Einheiten ausgewählt`, 'info');
+    }
   }
 
   selectBuilding(building: BuildingEntity): void {
@@ -319,7 +334,7 @@ export class GameSession implements ISimulationSession {
     const revealPlayerMoonToEnemy = hasNoEarthHq('player', this.planets.earth.buildings);
 
     for (const world of [this.planets.earth, this.planets.moon]) {
-      recomputeFogOfWar(
+      syncFogOfWarIfDirty(
         world.fog.player,
         'player',
         world.map,
@@ -328,7 +343,7 @@ export class GameSession implements ISimulationSession {
         this.economies.player.planets[world.planet].isLowPower,
         revealEnemyMoonToPlayer
       );
-      recomputeFogOfWar(
+      syncFogOfWarIfDirty(
         world.fog.opponent,
         'opponent',
         world.map,

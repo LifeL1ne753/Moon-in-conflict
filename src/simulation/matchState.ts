@@ -18,11 +18,13 @@ import type {
 } from '../types/game';
 import { createInitialHqBuildings } from './buildings';
 import { createFogOfWarState } from './fogOfWar';
+import { SpatialUnitSeparator } from './spatialGrid';
 
 export interface PlanetWorldState {
   planet: PlanetId;
   map: GameMapData;
   pathfinder: AStarPathfinder;
+  separator: SpatialUnitSeparator;
   buildings: BuildingEntity[];
   units: UnitEntity[];
   projectiles: CombatProjectile[];
@@ -40,6 +42,7 @@ export function createPlanetWorld(planet: PlanetId): PlanetWorldState {
     planet,
     map,
     pathfinder,
+    separator: new SpatialUnitSeparator(),
     buildings,
     units: [],
     projectiles: [],

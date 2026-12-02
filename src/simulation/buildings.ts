@@ -119,6 +119,7 @@ export function placeBuilding(
     attackCooldownSec: 0,
     turretAngle: -Math.PI * 0.25,
     lastDamagedAtMs: -10000,
+    lastAttackerUnitId: null,
     catapultTimerSec: 0,
     storedHe3: 0
   };

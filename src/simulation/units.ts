@@ -42,6 +42,10 @@ export function createUnit(
     manualTargetBuildingId: null,
     chaseRepathCooldown: 0,
     lastDamagedAtMs: -10000,
+    lastAttackerUnitId: null,
+    anchorPos: { x, y },
+    aggroTargetUnitId: null,
+    returningToAnchor: false,
     boardingTargetId: null,
     unloadDestination: null,
     cargo: [],
@@ -86,6 +90,8 @@ export function issueMoveOrder(
     if (!preserveCombatTargets) {
       unit.manualTargetUnitId = null;
       unit.manualTargetBuildingId = null;
+      unit.aggroTargetUnitId = null;
+      unit.returningToAnchor = false;
       unit.boardingTargetId = null;
       unit.unloadDestination = null;
     }
@@ -99,8 +105,8 @@ export function issueMoveOrder(
   let movedCount = 0;
   let blockedGroundCount = 0;
 
-  // Lufteinheiten: direkte Luftlinie + Formations-Spreizung
-  const airOffsets = computeFormationOffsets(airUnits.length, map.tileSize * 1.15);
+  // Lufteinheiten: strikt O(1) direkte Vektorbewegung mit Ziel-Spreizung (ohne A* & ohne LOS-Glättung)
+  const airOffsets = computeFormationOffsets(airUnits.length, map.tileSize * 1.2);
   airUnits.forEach((unit, idx) => {
     const off = airOffsets[idx];
     const dest: Vec2 = {
@@ -108,6 +114,9 @@ export function issueMoveOrder(
       y: clamp(clampedTarget.y + off.y, map.tileSize * 0.5, map.worldHeight - map.tileSize * 0.5)
     };
     unit.path = [dest];
+    if (!preserveCombatTargets) {
+      unit.anchorPos = { x: dest.x, y: dest.y };
+    }
     movedCount++;
   });
 
@@ -132,6 +141,9 @@ export function issueMoveOrder(
           )
         };
         const resolvedGoal = findNearestPassableWorldPoint(desired, clampedTarget, pathfinder, map);
+        if (!preserveCombatTargets) {
+          unit.anchorPos = { x: resolvedGoal.x, y: resolvedGoal.y };
+        }
         movedCount++;
 
         pathfinder.enqueueRequest({
@@ -249,6 +261,10 @@ export function updateUnits(units: UnitEntity[], dtSec: number, tileSize: number
         unit.y += (dy / dist) * remainingMove;
         remainingMove = 0;
       }
+    }
+
+    if (unit.returningToAnchor && unit.path.length === 0) {
+      unit.returningToAnchor = false;
     }
   }
 }

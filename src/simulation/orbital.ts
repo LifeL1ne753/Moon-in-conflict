@@ -312,6 +312,9 @@ export function updateOrbitalAndHe3(
     m.unit.planet = m.toPlanet;
     m.unit.x = landing.x;
     m.unit.y = landing.y;
+    m.unit.anchorPos = { x: landing.x, y: landing.y };
+    m.unit.aggroTargetUnitId = null;
+    m.unit.returningToAnchor = false;
     m.unit.path = [];
     destUnits.push(m.unit);
 

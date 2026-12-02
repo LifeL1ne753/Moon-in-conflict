@@ -151,6 +151,11 @@ export interface UnitEntity {
   manualTargetBuildingId: number | null;
   chaseRepathCooldown: number;
   lastDamagedAtMs: number;
+  lastAttackerUnitId: number | null;
+  /** Aktive Truppen-Verteidigung (Ankerpunkt & 10-Felder-Freiraum) */
+  anchorPos: Vec2;
+  aggroTargetUnitId: number | null;
+  returningToAnchor: boolean;
   /** Truppentransport (Dropship, Buggy, Orbital-Transporter) */
   boardingTargetId: number | null;
   unloadDestination: Vec2 | null;
@@ -198,6 +203,7 @@ export interface BuildingEntity {
   attackCooldownSec: number;
   turretAngle: number;
   lastDamagedAtMs: number;
+  lastAttackerUnitId: number | null;
   /** Mond ³He-Extraktor & Katapult */
   catapultTimerSec: number;
   storedHe3: number;
@@ -228,6 +234,7 @@ export interface FogOfWarState {
   /** 0 = unerkundet, 1 = erkundet (abgedunkelt), 2 = aktiv sichtbar */
   tiles: Uint8Array;
   version: number;
+  dirty: boolean;
 }
 
 export interface CombatProjectile {

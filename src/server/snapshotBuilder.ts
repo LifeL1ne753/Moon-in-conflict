@@ -14,6 +14,7 @@ import type {
   CombatProjectile,
   ExplosionEffect,
   FloatingText,
+  FogOfWarState,
   MapZone,
   MatchResult,
   OrbitalTransitMission,
@@ -28,6 +29,18 @@ export interface SnapshotFogTracker {
   moon: number;
 }
 
+const FOG_RLE_CACHE = new WeakMap<FogOfWarState, { version: number; rle: number[] }>();
+
+function getCachedFogRle(fog: FogOfWarState): number[] {
+  const cached = FOG_RLE_CACHE.get(fog);
+  if (cached && cached.version === fog.version) {
+    return cached.rle;
+  }
+  const rle = encodeFogRle(fog.tiles);
+  FOG_RLE_CACHE.set(fog, { version: fog.version, rle });
+  return rle;
+}
+
 function mapOwner(owner: OwnerId, viewer: OwnerId): OwnerId {
   return owner === viewer ? 'player' : 'opponent';
 }
@@ -38,6 +51,7 @@ function cloneUnitForViewer(unit: UnitEntity, viewer: OwnerId): UnitEntity {
     ...unit,
     owner: mapOwner(unit.owner, viewer),
     selected: false,
+    anchorPos: { x: unit.anchorPos.x, y: unit.anchorPos.y },
     path: isOwn ? unit.path.map((p) => ({ x: p.x, y: p.y })) : [],
     cargo: isOwn ? unit.cargo.map((c) => cloneUnitForViewer(c, viewer)) : [],
     harvester: unit.harvester ? { ...unit.harvester } : undefined,
@@ -177,10 +191,10 @@ function buildPlanetSnapshot(
         : null;
   }
 
-  // 8. Fog-of-War RLE-Delta (nur senden wenn Version geändert oder Full-Resync)
+  // 8. Fog-of-War RLE-Delta (nur senden wenn Version geändert oder Full-Resync, RLE gecacht)
   let fogRle: number[] | undefined;
   if (forceFullFog || fogTracker[world.planet] !== viewerFog.version) {
-    fogRle = encodeFogRle(viewerFog.tiles);
+    fogRle = getCachedFogRle(viewerFog);
     fogTracker[world.planet] = viewerFog.version;
   }
 

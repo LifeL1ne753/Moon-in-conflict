@@ -118,26 +118,48 @@
       <!-- Toast Feedback -->
       <div id="toast-container" aria-live="polite"></div>
 
-      <!-- Bottom Action Bar -->
-      <footer id="bottom-bar" class="hud-panel">
-        <div id="selection-info" class="selection-info">
-          <div class="selection-title" id="selection-title">Keine Auswahl</div>
-          <div class="selection-meta" id="selection-meta">
-            Baumenü links öffnen · Halten &amp; Ziehen verschiebt die Karte · Kurzes Tippen wählt oder greift an
+      <!-- Bottom Dock: Touch Lasso + Separate Production Queue Band directly above fixed Bottom Bar -->
+      <div id="bottom-dock">
+        <div id="bottom-dock-upper">
+          <button
+            id="btn-lasso-hold"
+            class="hud-panel lasso-hold-btn"
+            type="button"
+            title="Gedrückt halten &amp; mit zweitem Finger Einheiten einkreisen"
+            aria-label="Lasso-Auswahl gedrückt halten"
+          >
+            <span class="lasso-icon" aria-hidden="true">◎</span>
+            <span class="lasso-label">Lasso</span>
+          </button>
+
+          <div
+            id="production-queue-bar"
+            class="hud-panel hidden"
+            aria-label="Produktions-Warteschlange"
+          ></div>
+        </div>
+
+        <!-- Bottom Action Bar -->
+        <footer id="bottom-bar" class="hud-panel">
+          <div id="selection-info" class="selection-info">
+            <div class="selection-title" id="selection-title">Keine Auswahl</div>
+            <div class="selection-meta" id="selection-meta">
+              Baumenü links öffnen · PC: Rechtsklick schiebt, Linksklick zieht Rahmen · Touch: Lasso halten zum Einkreisen
+            </div>
           </div>
-        </div>
 
-        <div id="context-actions" class="context-actions hidden"></div>
+          <div id="context-actions" class="context-actions hidden"></div>
 
-        <div class="bottom-actions">
-          <button id="btn-select-visible-type" class="hud-btn" type="button" disabled>
-            Alle sichtbaren
-          </button>
-          <button id="btn-deselect" class="hud-btn btn-deselect" type="button" disabled>
-            Auswahl aufheben
-          </button>
-        </div>
-      </footer>
+          <div class="bottom-actions">
+            <button id="btn-select-visible-type" class="hud-btn" type="button" disabled>
+              Alle sichtbaren
+            </button>
+            <button id="btn-deselect" class="hud-btn btn-deselect" type="button" disabled>
+              Auswahl aufheben
+            </button>
+          </div>
+        </footer>
+      </div>
 
       <!-- On-Demand 3D Orbit View Overlay (Three.js loads dynamically on open) -->
       <section id="orbit-overlay" class="hidden" aria-label="3D-Orbit-Ansicht">

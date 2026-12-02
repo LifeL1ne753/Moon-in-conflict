@@ -7,7 +7,7 @@ import {
   type PlanetTheme,
   type TeamColorPreset
 } from '../config/themes';
-import { getUnitVisualRadius } from '../input/inputController';
+import { getUnitVisualRadius } from '../input/hitTesting';
 import { isUnitVisibleTo } from '../simulation/fogOfWar';
 import { getTransportCapacityInfo } from '../simulation/transport';
 import type {
@@ -32,7 +32,8 @@ export interface UnitRenderOptions {
 
 /**
  * Strikt 90°-Top-Down-Renderer für Einheiten, Höhenschatten (Luft +16 px),
- * Fog-of-War-Filterung, Fracht-Badges, Auswahlringe, Fahrtwege und Ziel-Feedback.
+ * Fog-of-War-Filterung, Fracht-Badges, gebündelte Auswahlringe, gebündelte Fahrtwege
+ * und Offscreen-gecachte Einheiten-Sprites (ohne teures ctx.shadowBlur).
  */
 export class UnitRenderer {
   render(
@@ -46,17 +47,19 @@ export class UnitRenderer {
     const bounds = camera.getVisibleWorldBounds();
     const cullPad = 90;
 
-    // 1. Gestrichelte Fahrtweganzeige in Teamfarbe für alle ausgewählten bewegenden Einheiten
-    this.drawUnitPaths(ctx, units, options.playerColor, options.opponentColor, options.timeSec);
+    // 1. Gestrichelte Fahrtwege aller ausgewählten Einheiten gebündelt in einem beginPath()/stroke()
+    this.drawUnitPathsBatched(ctx, units, options.playerColor, options.opponentColor, options.timeSec);
 
     // 2. Animierte Ziel- / Sperr- / Angriffs-Feedback-Ringe
     this.drawFeedbacks(ctx, feedbacks, options.playerColor, options.nowMs);
 
-    // 3. Bodeneinheiten zuerst, dann VTOL-Lufteinheiten darüber (Fog of War respektieren!)
+    // 3. Sichtbare Einheiten nach Ebene (Boden / Luft) sammeln (Fog of War & Viewport-Culling)
     const groundUnits: UnitEntity[] = [];
     const airUnits: UnitEntity[] = [];
+    const selectedVisible: UnitEntity[] = [];
 
-    for (const unit of units) {
+    for (let i = 0; i < units.length; i++) {
+      const unit = units[i];
       if (
         unit.owner === 'opponent' &&
         !isUnitVisibleTo(unit, options.playerFog, options.map)
@@ -71,62 +74,131 @@ export class UnitRenderer {
       ) {
         continue;
       }
-      const def = getUnitDefinition(unit.type);
-      if (def.domain === 'air') {
+      if (unit.selected) {
+        selectedVisible.push(unit);
+      }
+      if (getUnitDefinition(unit.type).domain === 'air') {
         airUnits.push(unit);
       } else {
         groundUnits.push(unit);
       }
     }
 
-    for (const unit of groundUnits) {
+    // 4. Auswahlringe gebündelt zeichnen
+    if (selectedVisible.length > 0) {
+      this.drawSelectionRingsBatched(ctx, selectedVisible, options.playerColor, options.timeSec);
+    }
+
+    // 5. Bodeneinheiten zuerst, dann VTOL-Lufteinheiten darüber
+    for (let i = 0; i < groundUnits.length; i++) {
+      const unit = groundUnits[i];
       const color = unit.owner === 'player' ? options.playerColor : options.opponentColor;
       this.drawUnit(ctx, unit, theme, color, options.timeSec, options.nowMs, false);
     }
 
-    for (const unit of airUnits) {
+    for (let i = 0; i < airUnits.length; i++) {
+      const unit = airUnits[i];
       const color = unit.owner === 'player' ? options.playerColor : options.opponentColor;
       this.drawUnit(ctx, unit, theme, color, options.timeSec, options.nowMs, true);
     }
   }
 
-  private drawUnitPaths(
+  /**
+   * Zeichnet alle gestrichelten Fahrtwege ausgewählter Einheiten gebündelt pro Teamfarbe
+   * in einem einzigen beginPath()/stroke()-Durchlauf (spart massiv Draw-Calls bei 12+ Drohnen).
+   */
+  private drawUnitPathsBatched(
     ctx: CanvasRenderingContext2D,
     units: UnitEntity[],
     playerColor: TeamColorPreset,
     opponentColor: TeamColorPreset,
     timeSec: number
   ): void {
-    ctx.save();
-    for (const unit of units) {
-      if (!unit.selected || unit.path.length === 0) continue;
-      const color = unit.owner === 'player' ? playerColor : opponentColor;
+    const playerMoving: UnitEntity[] = [];
+    const opponentMoving: UnitEntity[] = [];
 
-      ctx.beginPath();
-      ctx.moveTo(unit.x, unit.y);
-      for (const wp of unit.path) {
-        ctx.lineTo(wp.x, wp.y);
-      }
-      ctx.strokeStyle = 'rgba(11, 15, 23, 0.55)';
-      ctx.lineWidth = 4.5;
-      ctx.setLineDash([10, 8]);
-      ctx.lineDashOffset = -timeSec * 32;
-      ctx.stroke();
-
-      ctx.strokeStyle = color.highlight;
-      ctx.lineWidth = 2.4;
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      const goal = unit.path[unit.path.length - 1];
-      ctx.fillStyle = color.highlight;
-      ctx.beginPath();
-      ctx.arc(goal.x, goal.y, 4.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = TACTICAL_COLORS.outline;
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u.selected || u.path.length === 0) continue;
+      if (u.owner === 'player') playerMoving.push(u);
+      else opponentMoving.push(u);
     }
+
+    if (playerMoving.length === 0 && opponentMoving.length === 0) return;
+
+    ctx.save();
+    if (playerMoving.length > 0) {
+      this.strokePathGroup(ctx, playerMoving, playerColor, timeSec);
+    }
+    if (opponentMoving.length > 0) {
+      this.strokePathGroup(ctx, opponentMoving, opponentColor, timeSec);
+    }
+    ctx.restore();
+  }
+
+  private strokePathGroup(
+    ctx: CanvasRenderingContext2D,
+    group: UnitEntity[],
+    color: TeamColorPreset,
+    timeSec: number
+  ): void {
+    // 1. Gemeinsamer Linienpfad für alle Einheiten der Gruppe
+    ctx.beginPath();
+    for (let i = 0; i < group.length; i++) {
+      const unit = group[i];
+      ctx.moveTo(unit.x, unit.y);
+      for (let w = 0; w < unit.path.length; w++) {
+        ctx.lineTo(unit.path[w].x, unit.path[w].y);
+      }
+    }
+
+    ctx.setLineDash([10, 8]);
+    ctx.lineDashOffset = -timeSec * 32;
+    ctx.strokeStyle = 'rgba(11, 15, 23, 0.55)';
+    ctx.lineWidth = 4.5;
+    ctx.stroke();
+
+    ctx.strokeStyle = color.highlight;
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 2. Gemeinsamer Zielpunkt-Pfad für alle Endpunkte
+    ctx.beginPath();
+    for (let i = 0; i < group.length; i++) {
+      const goal = group[i].path[group[i].path.length - 1];
+      ctx.moveTo(goal.x + 4.5, goal.y);
+      ctx.arc(goal.x, goal.y, 4.5, 0, Math.PI * 2);
+    }
+    ctx.fillStyle = color.highlight;
+    ctx.fill();
+    ctx.strokeStyle = TACTICAL_COLORS.outline;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  private drawSelectionRingsBatched(
+    ctx: CanvasRenderingContext2D,
+    selectedUnits: UnitEntity[],
+    playerColor: TeamColorPreset,
+    timeSec: number
+  ): void {
+    const pulse = 1 + 0.06 * Math.sin(timeSec * 6);
+    ctx.save();
+    ctx.beginPath();
+    for (let i = 0; i < selectedUnits.length; i++) {
+      const u = selectedUnits[i];
+      const r = (getUnitVisualRadius(u.type) + 6) * pulse;
+      ctx.moveTo(u.x + r, u.y);
+      ctx.arc(u.x, u.y, r, 0, Math.PI * 2);
+    }
+    ctx.strokeStyle = TACTICAL_COLORS.outline;
+    ctx.lineWidth = 4.5;
+    ctx.stroke();
+
+    ctx.strokeStyle = playerColor.highlight;
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -136,6 +208,7 @@ export class UnitRenderer {
     playerColor: TeamColorPreset,
     nowMs: number
   ): void {
+    if (feedbacks.length === 0) return;
     ctx.save();
     for (const fb of feedbacks) {
       const age = nowMs - fb.createdAt;
@@ -191,24 +264,6 @@ export class UnitRenderer {
     isAir: boolean
   ): void {
     const radius = getUnitVisualRadius(unit.type);
-    ctx.save();
-
-    if (unit.selected) {
-      const pulse = 1 + 0.06 * Math.sin(timeSec * 6);
-      ctx.save();
-      ctx.strokeStyle = TACTICAL_COLORS.outline;
-      ctx.lineWidth = 4.5;
-      ctx.beginPath();
-      ctx.arc(unit.x, unit.y, (radius + 6) * pulse, 0, Math.PI * 2);
-      ctx.stroke();
-
-      ctx.strokeStyle = color.highlight;
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.arc(unit.x, unit.y, (radius + 6) * pulse, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
 
     // Bodenschatten (Lufteinheiten: +16 px Höhenversatz)
     if (isAir) {
@@ -230,7 +285,7 @@ export class UnitRenderer {
     const hoverScale = isAir ? 1 + 0.025 * Math.sin(unit.hoverPhase) : 1;
     ctx.save();
     ctx.translate(unit.x, unit.y);
-    ctx.scale(hoverScale, hoverScale);
+    if (isAir) ctx.scale(hoverScale, hoverScale);
     drawUnitSprite(ctx, unit, radius, color, timeSec);
     ctx.restore();
 
@@ -285,7 +340,5 @@ export class UnitRenderer {
       ctx.fillStyle = barColor;
       ctx.fillRect(bx, by, barW * ratio, barH);
     }
-
-    ctx.restore();
   }
 }

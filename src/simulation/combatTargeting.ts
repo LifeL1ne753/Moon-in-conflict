@@ -10,10 +10,19 @@ import type {
   GameMapData,
   OwnerId,
   UnitEntity,
+  Vec2,
   WeaponTypeId
 } from '../types/game';
 import { isBuildingVisibleTo, isUnitVisibleTo } from './fogOfWar';
 import { findNearestPassableWorldPoint } from './units';
+
+export {
+  collectDistressedAllies,
+  DEFENSE_LEASH_TILES,
+  evaluateActiveDefense,
+  returnUnitToAnchor,
+  type DistressedAlly
+} from './activeDefense';
 
 export interface CombatTarget {
   kind: 'unit' | 'building';
@@ -28,7 +37,7 @@ export interface CombatTarget {
 export function getBuildingCenterPx(
   building: BuildingEntity,
   tileSize: number
-): { x: number; y: number } {
+): Vec2 {
   return {
     x: (building.footprint.minX + building.footprint.maxX + 1) * 0.5 * tileSize,
     y: (building.footprint.minY + building.footprint.maxY + 1) * 0.5 * tileSize
@@ -146,22 +155,55 @@ export function findBestAutoTarget(
   return best;
 }
 
+/**
+ * Verfolgt ein Ziel:
+ * - Lufteinheiten: strikt O(1) direkte Vektorbewegung mit Ziel-Spreizung (ohne A*).
+ * - Bodeneinheiten: Frame-budgetiertes A* mit Repath-Cooldown.
+ */
 export function chaseTarget(
   unit: UnitEntity,
   tx: number,
   ty: number,
   isAir: boolean,
   map: GameMapData,
-  pathfinder: AStarPathfinder
+  pathfinder: AStarPathfinder,
+  clampToAnchorLeashPx?: number
 ): void {
+  let goalX = tx;
+  let goalY = ty;
+
+  if (clampToAnchorLeashPx !== undefined) {
+    const adx = goalX - unit.anchorPos.x;
+    const ady = goalY - unit.anchorPos.y;
+    const adist = Math.hypot(adx, ady);
+    if (adist > clampToAnchorLeashPx && adist > 0.001) {
+      const scale = clampToAnchorLeashPx / adist;
+      goalX = unit.anchorPos.x + adx * scale;
+      goalY = unit.anchorPos.y + ady * scale;
+    }
+  }
+
   if (isAir) {
-    unit.path = [{ x: tx, y: ty }];
+    const spreadAngle = ((unit.id * 137.508) * Math.PI) / 180;
+    const spreadRad = map.tileSize * 0.65;
+    const destX = clamp(
+      goalX + Math.cos(spreadAngle) * spreadRad,
+      map.tileSize * 0.5,
+      map.worldWidth - map.tileSize * 0.5
+    );
+    const destY = clamp(
+      goalY + Math.sin(spreadAngle) * spreadRad,
+      map.tileSize * 0.5,
+      map.worldHeight - map.tileSize * 0.5
+    );
+    unit.path = [{ x: destX, y: destY }];
     return;
   }
+
   if (unit.chaseRepathCooldown > 0) return;
   unit.chaseRepathCooldown = 0.75;
   const safeGoal = findNearestPassableWorldPoint(
-    { x: tx, y: ty },
+    { x: goalX, y: goalY },
     { x: unit.x, y: unit.y },
     pathfinder,
     map
@@ -194,4 +236,8 @@ export function repairAirUnitsNearAirfields(
       }
     }
   }
+}
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
 }

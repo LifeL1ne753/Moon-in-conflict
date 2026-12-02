@@ -27,9 +27,12 @@ import type {
 } from '../types/game';
 import {
   buildBuildingContextKey,
+  buildProductionQueueKey,
   renderBuildingContextActions,
+  renderProductionQueueBand,
   type BuildingContextCallbacks
 } from './buildingContextActions';
+import { HudOverlayController } from './hudOverlays';
 import {
   buildUnitContextKey,
   renderUnitContextActions,
@@ -48,6 +51,7 @@ export interface HudCallbacks extends UnitContextCallbacks, BuildingContextCallb
   onJumpEnemyHq: () => void;
   onSelectVisibleType: (type: UnitTypeId) => void;
   onDeselect: () => void;
+  onLassoHoldChange: (held: boolean) => void;
   onRestartMatch: () => void;
   onBackToMenu: () => void;
   onLeaveMatch: () => void;
@@ -56,6 +60,7 @@ export interface HudCallbacks extends UnitContextCallbacks, BuildingContextCallb
 
 export class HudController {
   private readonly callbacks: HudCallbacks;
+  private readonly overlays: HudOverlayController;
 
   private readonly btnPlanetEarth = document.getElementById('btn-planet-earth') as HTMLButtonElement;
   private readonly btnPlanetMoon = document.getElementById('btn-planet-moon') as HTMLButtonElement;
@@ -86,38 +91,27 @@ export class HudController {
   private readonly selectionTitle = document.getElementById('selection-title') as HTMLDivElement;
   private readonly selectionMeta = document.getElementById('selection-meta') as HTMLDivElement;
   private readonly contextActions = document.getElementById('context-actions') as HTMLDivElement;
+  private readonly productionQueueBar = document.getElementById('production-queue-bar') as HTMLDivElement;
+  private readonly btnLassoHold = document.getElementById('btn-lasso-hold') as HTMLButtonElement;
   private readonly btnSelectVisibleType = document.getElementById('btn-select-visible-type') as HTMLButtonElement;
   private readonly btnDeselect = document.getElementById('btn-deselect') as HTMLButtonElement;
   private readonly toastContainer = document.getElementById('toast-container') as HTMLDivElement;
-
-  private readonly resultOverlay = document.getElementById('match-result-overlay') as HTMLElement;
-  private readonly resultCard = document.getElementById('result-card') as HTMLDivElement;
-  private readonly resultHeading = document.getElementById('result-heading') as HTMLHeadingElement;
-  private readonly resultReason = document.getElementById('result-reason') as HTMLParagraphElement;
-  private readonly resultStats = document.getElementById('result-stats') as HTMLDivElement;
-  private readonly btnRestart = document.getElementById('btn-restart-match') as HTMLButtonElement;
-  private readonly btnResultMenu = document.getElementById('btn-result-menu') as HTMLButtonElement;
 
   private readonly hudColorPicker = document.getElementById('hud-color-picker') as HTMLDivElement;
   private readonly onlineRoomBadge = document.getElementById('online-room-badge') as HTMLSpanElement;
   private readonly btnLeaveMatch = document.getElementById('btn-leave-match') as HTMLButtonElement;
 
-  private readonly pauseOverlay = document.getElementById('pause-overlay') as HTMLElement;
-  private readonly pauseTitle = document.getElementById('pause-title') as HTMLHeadingElement;
-  private readonly pauseReason = document.getElementById('pause-reason') as HTMLParagraphElement;
-  private readonly pauseCountdown = document.getElementById('pause-countdown') as HTMLDivElement;
-  private readonly btnPauseRetry = document.getElementById('btn-pause-retry') as HTMLButtonElement;
-  private readonly btnPauseLeave = document.getElementById('btn-pause-leave') as HTMLButtonElement;
-
   private readonly colorButtons: HTMLButtonElement[];
   private activeSelectType: UnitTypeId | null = null;
+  private lassoPointerId: number | null = null;
   private lastZoomText = '';
   private lastResourceKey = '';
   private lastContextKey = '';
-  private shownResult = false;
+  private lastQueueKey = '';
 
   constructor(callbacks: HudCallbacks) {
     this.callbacks = callbacks;
+    this.overlays = new HudOverlayController(callbacks);
     this.colorButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.color-swatch'));
 
     this.btnPlanetEarth.addEventListener('click', () => callbacks.onSwitchPlanet('earth'));
@@ -135,11 +129,25 @@ export class HudController {
       if (this.activeSelectType) callbacks.onSelectVisibleType(this.activeSelectType);
     });
     this.btnDeselect.addEventListener('click', () => callbacks.onDeselect());
-    this.btnRestart.addEventListener('click', () => callbacks.onRestartMatch());
-    this.btnResultMenu.addEventListener('click', () => callbacks.onBackToMenu());
     this.btnLeaveMatch.addEventListener('click', () => callbacks.onLeaveMatch());
-    this.btnPauseRetry.addEventListener('click', () => callbacks.onRetryReconnect());
-    this.btnPauseLeave.addEventListener('click', () => callbacks.onLeaveMatch());
+
+    const releaseLasso = (e?: PointerEvent) => {
+      if (this.lassoPointerId === null) return;
+      if (e && e.pointerId !== this.lassoPointerId) return;
+      this.lassoPointerId = null;
+      this.btnLassoHold.classList.remove('active');
+      callbacks.onLassoHoldChange(false);
+    };
+    this.btnLassoHold.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.btnLassoHold.setPointerCapture(e.pointerId);
+      this.lassoPointerId = e.pointerId;
+      this.btnLassoHold.classList.add('active');
+      callbacks.onLassoHoldChange(true);
+    });
+    this.btnLassoHold.addEventListener('pointerup', releaseLasso);
+    this.btnLassoHold.addEventListener('pointercancel', releaseLasso);
+    this.btnLassoHold.addEventListener('lostpointercapture', releaseLasso);
 
     for (const btn of this.colorButtons) {
       const colorId = btn.dataset.color as TeamColorId;
@@ -175,28 +183,16 @@ export class HudController {
     this.onlineRoomBadge.classList.toggle('hidden', !online);
     this.onlineRoomBadge.textContent = online && roomCode ? `1v1 · ${roomCode}` : '1v1';
     this.btnLeaveMatch.textContent = online ? 'Aufgeben' : 'Menü';
-    this.btnRestart.classList.toggle('hidden', online);
+    this.overlays.setOnlineMode(online);
     this.btnPlanetEarth.title = `${EARTH_CONTINENT_THEMES[continent].name} · TAB`;
   }
 
   syncPauseState(pause: PauseStatePayload | null, isLocalReconnecting: boolean): void {
-    if (!pause?.paused && !isLocalReconnecting) {
-      this.pauseOverlay.classList.add('hidden');
-      return;
-    }
-    this.pauseOverlay.classList.remove('hidden');
-    if (isLocalReconnecting) {
-      this.pauseTitle.textContent = 'VERBINDUNG UNTERBROCHEN';
-      this.pauseReason.textContent =
-        'Automatischer Reconnect läuft (30s-Kulanzzeit aktiv). Dein Spielstand bleibt erhalten.';
-      this.pauseCountdown.textContent = 'Reconnect...';
-      this.btnPauseRetry.classList.remove('hidden');
-    } else if (pause) {
-      this.pauseTitle.textContent = 'MATCH PAUSIERT';
-      this.pauseReason.textContent = pause.reason;
-      this.pauseCountdown.textContent = `${Math.max(0, pause.remainingSec)} s`;
-      this.btnPauseRetry.classList.add('hidden');
-    }
+    this.overlays.syncPauseState(pause, isLocalReconnecting);
+  }
+
+  syncMatchResult(result: MatchResult | null, playerHe3Harvested: number): void {
+    this.overlays.syncMatchResult(result, playerHe3Harvested);
   }
 
   setZoomPercent(zoom: number): void {
@@ -270,7 +266,7 @@ export class HudController {
       this.btnSelectVisibleType.disabled = true;
       this.selectionTitle.textContent = 'Keine Auswahl';
       this.selectionMeta.textContent =
-        'Baumenü links öffnen · Halten & Ziehen verschiebt Karte · Kurzes Tippen wählt oder greift Feinde an';
+        'PC: Rechtsklick schiebt Karte · Linksklick zieht Rahmen · Touch: Lasso halten zum Einkreisen';
       return;
     }
 
@@ -308,6 +304,7 @@ export class HudController {
     }
 
     if (count === 1) {
+      this.clearProductionQueue();
       const unitCtxKey = buildUnitContextKey(first, economy);
       if (unitCtxKey !== this.lastContextKey) {
         this.lastContextKey = unitCtxKey;
@@ -318,36 +315,15 @@ export class HudController {
     }
   }
 
-  syncMatchResult(result: MatchResult | null, playerHe3Harvested: number): void {
-    if (!result) {
-      if (this.shownResult) {
-        this.shownResult = false;
-        this.resultOverlay.classList.add('hidden');
-      }
-      return;
-    }
-    if (this.shownResult) return;
-    this.shownResult = true;
-
-    const isVictory = result.winner === 'player';
-    this.resultCard.classList.toggle('defeat', !isVictory);
-    this.resultHeading.textContent = isVictory ? 'SIEG' : 'NIEDERLAGE';
-    this.resultReason.textContent = result.reason;
-
-    const mins = Math.floor(result.stats.durationSec / 60);
-    const secs = Math.floor(result.stats.durationSec % 60);
-    const durStr = `${mins}:${secs.toString().padStart(2, '0')} min`;
-
-    this.resultStats.innerHTML = `
-      <div class="stat-box"><div class="stat-box-label">Spieldauer</div><div class="stat-box-value">${durStr}</div></div>
-      <div class="stat-box"><div class="stat-box-label">³He gefördert</div><div class="stat-box-value">${Math.floor(playerHe3Harvested)} ³He</div></div>
-      <div class="stat-box"><div class="stat-box-label">Einheiten gebaut / verloren</div><div class="stat-box-value">${result.stats.unitsBuilt.player} / ${result.stats.unitsLost.player}</div></div>
-      <div class="stat-box"><div class="stat-box-label">Feind-Gebäude zerstört</div><div class="stat-box-value">${result.stats.buildingsDestroyed.player}</div></div>
-    `;
-    this.resultOverlay.classList.remove('hidden');
+  private clearProductionQueue(): void {
+    if (this.lastQueueKey === '') return;
+    this.productionQueueBar.classList.add('hidden');
+    this.productionQueueBar.innerHTML = '';
+    this.lastQueueKey = '';
   }
 
   private clearContextActions(): void {
+    this.clearProductionQueue();
     if (this.lastContextKey === '') return;
     this.contextActions.classList.add('hidden');
     this.contextActions.innerHTML = '';
@@ -409,10 +385,16 @@ export class HudController {
     }
 
     const contextKey = buildBuildingContextKey(building, economy);
-    if (contextKey === this.lastContextKey) return;
-    this.lastContextKey = contextKey;
+    if (contextKey !== this.lastContextKey) {
+      this.lastContextKey = contextKey;
+      renderBuildingContextActions(this.contextActions, building, economy, this.callbacks);
+    }
 
-    renderBuildingContextActions(this.contextActions, building, economy, this.callbacks);
+    const queueKey = buildProductionQueueKey(building);
+    if (queueKey !== this.lastQueueKey) {
+      this.lastQueueKey = queueKey;
+      renderProductionQueueBand(this.productionQueueBar, building, this.callbacks);
+    }
   }
 
   showToast(message: string, variant: 'info' | 'danger' = 'info'): void {
