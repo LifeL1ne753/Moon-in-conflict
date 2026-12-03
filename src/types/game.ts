@@ -209,7 +209,11 @@ export interface UnitEntity {
 
 export type BuildingStatus = 'constructing' | 'completed';
 export type BuildingLevel = 1 | 2 | 3;
-export type BuildingExtensionId = 'wall_self_repair';
+export type BuildingExtensionId =
+  | 'wall_self_repair'
+  | 'reactor_efficiency'
+  | 'reactor_ex_protection';
+export type TurretCombatMode = 'ground' | 'air';
 
 export interface ProductionQueueItem {
   id: number;
@@ -253,6 +257,13 @@ export interface BuildingEntity {
   attackCooldownSec: number;
   turretAngle: number;
   isFiring: boolean;
+  turretMode?: TurretCombatMode;
+  turretTargetMode?: TurretCombatMode | null;
+  turretSwitchRemainingSec?: number;
+  turretSwitchCooldownSec?: number;
+  /** Reaktor-Overclocking (ab Stufe 3) */
+  overclockRemainingSec?: number;
+  overclockCooldownSec?: number;
   lastDamagedAtMs: number;
   lastAttackerUnitId: number | null;
   lastAttackerOwner?: OwnerId;
@@ -292,6 +303,8 @@ export interface PlayerEconomy {
   recentOreMetalPerSec: number;
   /** Höchste erreichte HQ-/Außenposten-Tech-Stufe (1..3) */
   hqTechLevel: BuildingLevel;
+  /** Globales Ex-Schutz-Upgrade: deaktiviert Reaktor-Explosion dauerhaft für alle Reaktoren des Spielers */
+  reactorExplosionProtected?: boolean;
   planets: Record<PlanetId, PlanetEnergyState>;
 }
 
@@ -327,7 +340,7 @@ export interface ExplosionEffect {
   color: string;
   createdAt: number;
   durationMs: number;
-  kind: 'hit' | 'unit' | 'building' | 'flak';
+  kind: 'hit' | 'unit' | 'building' | 'flak' | 'reactor_blast';
 }
 
 export interface PlacementValidationResult {

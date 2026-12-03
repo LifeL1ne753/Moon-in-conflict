@@ -53,6 +53,47 @@
         "combatDelaySec": 4.0,
         "requiresPositiveEnergy": true
       }
+    },
+    "reactor": {
+      "efficiencyExtension": {
+        "id": "reactor_efficiency",
+        "requiredLevel": 2,
+        "costMetal": 140,
+        "level2BonusRatio": 0.25,
+        "level3BonusRatio": 0.50
+      },
+      "explosion": {
+        "radiusTiles": 3,
+        "damageBaseHpRatio": 0.75
+      },
+      "explosionProtection": {
+        "id": "reactor_ex_protection",
+        "requiredLevel": 2,
+        "costMetal": 500
+      },
+      "overclock": {
+        "requiredLevel": 3,
+        "costMetal": 90,
+        "energyBonusRatio": 0.35,
+        "durationSec": 120,
+        "cooldownSec": 180
+      }
+    },
+    "turretModes": {
+      "reconfigureTimeSec": 3.0,
+      "switchCooldownSec": 8.0,
+      "modes": {
+        "ground": {
+          "weapon": "cannon",
+          "dps": 35,
+          "range": 7.0
+        },
+        "air": {
+          "weapon": "flak",
+          "dps": 36,
+          "range": 8.0
+        }
+      }
     }
   },
   "buildings": {

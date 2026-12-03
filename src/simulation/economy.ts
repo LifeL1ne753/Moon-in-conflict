@@ -1,4 +1,4 @@
-import { getBuildingDefinition, MAP_ECONOMY_CONFIG } from '../config';
+import { BUILDINGS_CONFIG, getBuildingDefinition, MAP_ECONOMY_CONFIG } from '../config';
 import type {
   BuildingEntity,
   OwnerId,
@@ -55,6 +55,7 @@ export function createPlayerEconomy(owner: OwnerId): PlayerEconomy {
     passiveMetalMoonPerSec: 0,
     recentOreMetalPerSec: 0,
     hqTechLevel: 1,
+    reactorExplosionProtected: false,
     planets: {
       earth: createEmptyPlanetEnergy(),
       moon: createEmptyPlanetEnergy()
@@ -86,6 +87,34 @@ export function getPlanetMetalIncomeRate(economy: PlayerEconomy, planet: PlanetI
     : economy.passiveMetalMoonPerSec;
 }
 
+export function getReactorEfficiencyBonusRatio(building: BuildingEntity): number {
+  if (building.type !== 'reactor') return 0;
+  if (!building.extensions?.includes('reactor_efficiency')) return 0;
+  const cfg = BUILDINGS_CONFIG.upgradeRules.reactor.efficiencyExtension;
+  const level = building.level ?? 1;
+  if (level >= 3) return cfg.level3BonusRatio;
+  if (level >= 2) return cfg.level2BonusRatio;
+  return 0;
+}
+
+export function computeReactorEffectiveEnergy(
+  building: BuildingEntity,
+  economy: PlayerEconomy,
+  planet: PlanetId
+): number {
+  const def = getBuildingDefinition('reactor');
+  const ocCfg = BUILDINGS_CONFIG.upgradeRules.reactor.overclock;
+  const he3Cfg = MAP_ECONOMY_CONFIG.economy.he3Boost;
+  const effMult = 1 + getReactorEfficiencyBonusRatio(building);
+  const ocMult =
+    (building.overclockRemainingSec ?? 0) > 0 ? 1 + ocCfg.energyBonusRatio : 1.0;
+  const he3Mult =
+    planet === 'earth' && economy.he3BoostActive
+      ? (def.boostEnergyMult ?? he3Cfg.reactorEnergyMult)
+      : 1.0;
+  return Math.round(def.energy * effMult * ocMult * he3Mult * 10) / 10;
+}
+
 export function syncMoonHe3Stock(economy: PlayerEconomy, moonBuildings: BuildingEntity[]): void {
   let stored = 0;
   for (let i = 0; i < moonBuildings.length; i++) {
@@ -112,7 +141,6 @@ export function recalculateEconomyStats(
   earthBuildings: BuildingEntity[],
   moonBuildings: BuildingEntity[]
 ): void {
-  const he3Cfg = MAP_ECONOMY_CONFIG.economy.he3Boost;
   const lowPowerMult = MAP_ECONOMY_CONFIG.economy.lowPowerPenaltyMult ?? 0.5;
   const lowPowerHarvestMult = MAP_ECONOMY_CONFIG.economy.lowPowerHarvestMult ?? 0.5;
   const lowPowerProdMult = MAP_ECONOMY_CONFIG.economy.lowPowerProductionMult ?? 0.5;
@@ -151,8 +179,8 @@ export function recalculateEconomyStats(
       let effectiveEnergy = def.energy;
       if (b.type === 'fusion_reactor') {
         effectiveEnergy = hasActiveFusion ? def.energy : (def.energyIdle ?? 20);
-      } else if (planet === 'earth' && b.type === 'reactor' && hasActiveFusion) {
-        effectiveEnergy = def.energy * (def.boostEnergyMult ?? he3Cfg.reactorEnergyMult);
+      } else if (b.type === 'reactor') {
+        effectiveEnergy = computeReactorEffectiveEnergy(b, economy, planet);
       }
 
       if (effectiveEnergy >= 0) {

@@ -405,6 +405,12 @@ export class RemoteGameSession implements ISimulationSession {
   buyBuildingExtension(buildingId: number, extensionId: BuildingExtensionId): void {
     this.wsClient.sendIntent(this.activePlanet, { type: 'BUY_BUILDING_EXTENSION', buildingId, extensionId });
   }
+  activateReactorOverclock(buildingId: number): void {
+    this.wsClient.sendIntent(this.activePlanet, { type: 'ACTIVATE_REACTOR_OVERCLOCK', buildingId });
+  }
+  switchTurretMode(buildingId: number): void {
+    this.wsClient.sendIntent(this.activePlanet, { type: 'SWITCH_TURRET_MODE', buildingId });
+  }
   sendTeamSupply(cargoKind: SupplyCargoKind, amount: number): void {
     this.wsClient.sendIntent(this.activePlanet, { type: 'SEND_TEAM_SUPPLY', cargoKind, amount });
   }

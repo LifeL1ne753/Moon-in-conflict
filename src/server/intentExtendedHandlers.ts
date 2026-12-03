@@ -12,6 +12,10 @@ import {
   toggleAutoHe3Transport,
   unloadMetalFromOrbitalTransporter
 } from '../simulation/orbital';
+import {
+  activateReactorOverclock,
+  startTurretModeSwitch
+} from '../simulation/reactorAndTurretMechanics';
 import { getTeammateInActiveSlots } from '../simulation/teams';
 import { dispatchTeamSupply, formatSupplyCargoLabel } from '../simulation/teamSupply';
 import { placeWallChain } from '../simulation/wallChainPlacement';
@@ -225,7 +229,11 @@ export function handleBuyBuildingExtensionIntent(
   if (!Number.isInteger(intent.buildingId)) {
     return { ok: false, reason: 'Ungültige Gebäude-ID' };
   }
-  if (intent.extensionId !== 'wall_self_repair') {
+  if (
+    intent.extensionId !== 'wall_self_repair' &&
+    intent.extensionId !== 'reactor_efficiency' &&
+    intent.extensionId !== 'reactor_ex_protection'
+  ) {
     return { ok: false, reason: 'Unbekannte Gebäudeerweiterung' };
   }
   const world = host.planets[planet];
@@ -234,6 +242,53 @@ export function handleBuyBuildingExtensionIntent(
 
   const res = purchaseBuildingExtension(building, intent.extensionId, economy);
   if (!res.ok) return { ok: false, reason: res.reason };
+  if (intent.extensionId === 'reactor_efficiency') {
+    host.syncEconomy(owner);
+  }
+  host.notifyOwner(owner, res.reason, 'info');
+  return { ok: true };
+}
+
+export function handleActivateReactorOverclockIntent(
+  host: IntentExecutionHost,
+  owner: OwnerId,
+  planet: PlanetId,
+  economy: PlayerEconomy,
+  intent: Extract<PlayerIntent, { type: 'ACTIVATE_REACTOR_OVERCLOCK' }>
+): IntentValidationOutcome {
+  if (!Number.isInteger(intent.buildingId)) {
+    return { ok: false, reason: 'Ungültige Gebäude-ID' };
+  }
+  const world = host.planets[planet];
+  const building = world.buildings.find((b) => b.id === intent.buildingId && b.owner === owner);
+  if (!building) return { ok: false, reason: 'Gebäude nicht gefunden' };
+
+  const res = activateReactorOverclock(building, economy);
+  if (!res.ok) return { ok: false, reason: res.reason };
+  host.syncEconomy(owner);
+  host.notifyOwner(owner, res.reason, 'info');
+  return { ok: true };
+}
+
+export function handleSwitchTurretModeIntent(
+  host: IntentExecutionHost,
+  owner: OwnerId,
+  planet: PlanetId,
+  intent: Extract<PlayerIntent, { type: 'SWITCH_TURRET_MODE' }>
+): IntentValidationOutcome {
+  if (!Number.isInteger(intent.buildingId)) {
+    return { ok: false, reason: 'Ungültige Gebäude-ID' };
+  }
+  const world = host.planets[planet];
+  const building = world.buildings.find((b) => b.id === intent.buildingId && b.owner === owner);
+  if (!building) return { ok: false, reason: 'Geschützturm nicht gefunden' };
+
+  const res = startTurretModeSwitch(building);
+  if (!res.ok) return { ok: false, reason: res.reason };
+  if (building.isFiring) {
+    building.isFiring = false;
+    host.syncEconomy(owner);
+  }
   host.notifyOwner(owner, res.reason, 'info');
   return { ok: true };
 }

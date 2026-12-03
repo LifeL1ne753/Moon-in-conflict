@@ -38,6 +38,7 @@ import {
 } from './matchState';
 import { PlacementPlanner } from './placementPlanner';
 import {
+  cmdActivateReactorOverclock,
   cmdAttackEnemyBuilding,
   cmdAttackEnemyUnit,
   cmdBoardTransport,
@@ -52,6 +53,7 @@ import {
   cmdLoadMoonHqKit,
   cmdLoadNearby,
   cmdSetRallyPoint,
+  cmdSwitchTurretMode,
   cmdToggleAutoHe3Orbital,
   cmdToggleHarvesterRespawn,
   cmdToggleSellBuilding,
@@ -377,6 +379,8 @@ export class GameSession implements ISimulationSession {
   buyBuildingExtension(buildingId: number, extensionId: BuildingExtensionId): void {
     cmdBuyBuildingExtension(this, buildingId, extensionId);
   }
+  activateReactorOverclock(buildingId: number): void { cmdActivateReactorOverclock(this, buildingId); }
+  switchTurretMode(buildingId: number): void { cmdSwitchTurretMode(this, buildingId); }
   sendTeamSupply(cargoKind: SupplyCargoKind, amount: number): void {
     const res = dispatchTeamSupply(
       'player',
@@ -448,7 +452,7 @@ export class GameSession implements ISimulationSession {
     }
   }
 
-  private syncEconomy(owner: OwnerId): void {
+  syncEconomy(owner: OwnerId): void {
     recalculateEconomyStats(
       this.economies[owner],
       this.planets.earth.buildings,

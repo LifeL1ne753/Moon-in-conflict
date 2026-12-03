@@ -14,6 +14,7 @@ import type {
   OwnerId,
   PlayerEconomy,
   TileCoord,
+  TurretCombatMode,
   UnitEntity
 } from '../types/game';
 import {
@@ -30,6 +31,7 @@ import {
 } from './buildingUpgrades';
 import { refundMetal, spendMetal } from './economy';
 import { cleanupHarvesterFromDeposits } from './harvesterRouting';
+import { isSwitchableTurret, updateReactorAndTurretTimers } from './reactorAndTurretMechanics';
 import { createUnit, issueMoveOrder, rerouteUnitsBlockedByFootprint } from './units';
 
 export {
@@ -54,6 +56,8 @@ export interface BuildingUpdateCallbacks {
   onBuildingSold?: (building: BuildingEntity, refundAmount: number) => void;
   onUnitSpawned?: (unit: UnitEntity, producer: BuildingEntity) => void;
   onEconomyDirty?: (owner: OwnerId) => void;
+  onReactorOverclockEnded?: (building: BuildingEntity) => void;
+  onTurretModeSwitched?: (building: BuildingEntity, newMode: TurretCombatMode) => void;
 }
 
 /**
@@ -131,6 +135,16 @@ export function placeBuilding(
     attackCooldownSec: 0,
     turretAngle: -Math.PI * 0.25,
     isFiring: false,
+    turretMode: isSwitchableTurret(buildingType)
+      ? buildingType === 'turret_aa'
+        ? 'air'
+        : 'ground'
+      : undefined,
+    turretTargetMode: null,
+    turretSwitchRemainingSec: 0,
+    turretSwitchCooldownSec: 0,
+    overclockRemainingSec: 0,
+    overclockCooldownSec: 0,
     lastDamagedAtMs: -10000,
     lastAttackerUnitId: null,
     catapultTimerSec: 0,
@@ -214,6 +228,8 @@ export function updateBuildings(
         }
       }
     }
+
+    updateReactorAndTurretTimers(b, dtSec, callbacks);
 
     if (b.productionQueue.length > 0) {
       const current = b.productionQueue[0];

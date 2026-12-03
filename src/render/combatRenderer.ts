@@ -120,11 +120,12 @@ export class CombatRenderer {
 
     // 2. Treffer-Blitze, Flak-Wolken & Zerstörungs-Explosionen
     for (const ex of explosions) {
+      const exPad = Math.max(pad, ex.radius + 24);
       if (
-        ex.x < bounds.left - pad ||
-        ex.x > bounds.right + pad ||
-        ex.y < bounds.top - pad ||
-        ex.y > bounds.bottom + pad
+        ex.x < bounds.left - exPad ||
+        ex.x > bounds.right + exPad ||
+        ex.y < bounds.top - exPad ||
+        ex.y > bounds.bottom + exPad
       ) {
         continue;
       }
@@ -149,6 +150,36 @@ export class CombatRenderer {
         ctx.fillStyle = 'rgba(224, 242, 254, 0.5)';
         ctx.beginPath();
         ctx.arc(ex.x, ex.y, ex.radius * 0.45 * (1 - t), 0, Math.PI * 2);
+        ctx.fill();
+      } else if (ex.kind === 'reactor_blast') {
+        // Reaktor-Kernexplosion (exakter 3-Felder-Schadensradius + Schockwelle)
+        const waveR = ex.radius * Math.min(1, 0.2 + t * 0.92);
+        ctx.globalAlpha = alpha * 0.24;
+        ctx.fillStyle = '#F97316';
+        ctx.beginPath();
+        ctx.arc(ex.x, ex.y, waveR, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.globalAlpha = alpha * 0.85;
+        ctx.strokeStyle = '#FDE047';
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.arc(ex.x, ex.y, waveR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.globalAlpha = alpha * 0.55;
+        ctx.strokeStyle = '#FB923C';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.arc(ex.x, ex.y, ex.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = '#FEF9C3';
+        ctx.beginPath();
+        ctx.arc(ex.x, ex.y, ex.radius * 0.32 * (1 - t * 0.65), 0, Math.PI * 2);
         ctx.fill();
       } else {
         // Einheiten- oder Gebäude-Zerstörung (Tactical Shockwave + Core)

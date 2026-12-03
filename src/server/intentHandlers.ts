@@ -37,11 +37,13 @@ import type {
   PlayerEconomy
 } from '../types/game';
 import {
+  handleActivateReactorOverclockIntent,
   handleBuildWallChainIntent,
   handleBuyBuildingExtensionIntent,
   handleLoadMetalOrbitalIntent,
   handleSendHe3Intent,
   handleSendTeamSupplyIntent,
+  handleSwitchTurretModeIntent,
   handleToggleAutoHe3Intent,
   handleUnloadMetalOrbitalIntent,
   handleUpgradeBuildingIntent
@@ -57,6 +59,7 @@ export interface IntentExecutionHost {
   orbitalMissions: OrbitalTransitMission[];
   notifyOwner: (owner: OwnerId, message: string, variant?: 'info' | 'danger') => void;
   refreshAllFog: () => void;
+  syncEconomy: (owner: OwnerId) => void;
 }
 
 export interface IntentValidationOutcome {
@@ -194,6 +197,12 @@ export function executeAuthoritativeIntent(
 
     case 'BUY_BUILDING_EXTENSION':
       return handleBuyBuildingExtensionIntent(host, owner, planet, economy, intent);
+
+    case 'ACTIVATE_REACTOR_OVERCLOCK':
+      return handleActivateReactorOverclockIntent(host, owner, planet, economy, intent);
+
+    case 'SWITCH_TURRET_MODE':
+      return handleSwitchTurretModeIntent(host, owner, planet, intent);
 
     case 'TOGGLE_RESPAWN': {
       const b = world.buildings.find(

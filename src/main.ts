@@ -362,6 +362,14 @@ function bootstrap(): void {
       session.buyBuildingExtension(id, extId);
       syncSelectionHud();
     },
+    onActivateReactorOverclock: (id) => {
+      session.activateReactorOverclock(id);
+      syncSelectionHud();
+    },
+    onSwitchTurretMode: (id) => {
+      session.switchTurretMode(id);
+      syncSelectionHud();
+    },
     onLoadNearbyTransport: (id) => { session.loadNearbyForTransport(id); syncSelectionHud(); },
     onUnloadTransport: (id) => { session.unloadTransport(id); syncSelectionHud(); },
     onLoadMoonHqKit: (id) => { session.loadMoonHqKit(id); syncSelectionHud(); },

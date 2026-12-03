@@ -13,6 +13,7 @@ import type {
   PlayerEconomy
 } from '../types/game';
 import { getPlanetMetal, spendMetal, syncMoonHe3Stock } from './economy';
+import { describeReactorExtensions } from './reactorAndTurretMechanics';
 
 export { findResponsibleZoneBuilding, isBuildZoneProvider } from '../map/zones';
 
@@ -124,6 +125,9 @@ export function getBuildingTotalInvestedFe(building: BuildingEntity): number {
   if (level >= 3) total += getBuildingUpgradeCosts(building.type, 3).costMetal;
   if (building.extensions?.includes('wall_self_repair')) {
     total += BUILDINGS_CONFIG.upgradeRules.wall.selfRepairExtension.costMetal;
+  }
+  if (building.extensions?.includes('reactor_efficiency')) {
+    total += BUILDINGS_CONFIG.upgradeRules.reactor.efficiencyExtension.costMetal;
   }
   return total;
 }
@@ -245,6 +249,15 @@ export function describeBuildingUpgrade(
         : `HP ${building.maxHp} → ${nextMaxHp} · Gebäude St. 3`;
   } else if (building.type === 'wall' && nextLevel === 3) {
     effectText = `HP ${building.maxHp} → ${nextMaxHp} · Schaltet Selbstreparatur frei`;
+  } else if (building.type === 'reactor') {
+    if (nextLevel === 2) {
+      effectText = `HP ${building.maxHp} → ${nextMaxHp} · Schaltet Effizienz & Ex-Schutz frei`;
+    } else {
+      const hasEff = building.extensions?.includes('reactor_efficiency') ?? false;
+      effectText = hasEff
+        ? `HP ${building.maxHp} → ${nextMaxHp} · +25 % MW (Eff.) · Schaltet Overclocking frei`
+        : `HP ${building.maxHp} → ${nextMaxHp} · Schaltet Overclocking frei`;
+    }
   }
 
   return {
@@ -269,6 +282,9 @@ export function describeBuildingExtensions(
   building: BuildingEntity,
   economy: PlayerEconomy
 ): BuildingExtensionSpec[] {
+  if (building.type === 'reactor') {
+    return describeReactorExtensions(building, economy);
+  }
   if (building.type !== 'wall') return [];
 
   const cfg = BUILDINGS_CONFIG.upgradeRules.wall.selfRepairExtension;
@@ -382,6 +398,14 @@ export function purchaseBuildingExtension(
   if (!spendMetal(economy, spec.costMetal, building.planet)) {
     const feLabel = building.planet === 'moon' ? 'Mond-Fe' : 'Fe';
     return { ok: false, reason: `Nicht genug ${feLabel} (${spec.costMetal} Fe benötigt)` };
+  }
+
+  if (extensionId === 'reactor_ex_protection') {
+    economy.reactorExplosionProtected = true;
+    return {
+      ok: true,
+      reason: 'Ex-Schutz-Upgrade aktiv – alle Reaktoren sind dauerhaft explosionssicher'
+    };
   }
 
   if (!building.extensions) building.extensions = [];

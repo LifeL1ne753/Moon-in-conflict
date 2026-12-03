@@ -114,7 +114,14 @@ export function runSessionStep(
       onUnitSpawned: (unit) => {
         ctx.stats.unitsBuilt[unit.owner]++;
       },
-      onEconomyDirty: (owner) => ctx.syncEconomy(owner)
+      onEconomyDirty: (owner) => ctx.syncEconomy(owner),
+      onReactorOverclockEnded: (b) => {
+        emitNotify(b.owner, 'Reaktor-Overclocking beendet (3:00 Cooldown)', 'info');
+      },
+      onTurretModeSwitched: (b, newMode) => {
+        const modeLabel = newMode === 'air' ? 'Luft (Flak)' : 'Boden (Kanone)';
+        emitNotify(b.owner, `Geschützturm umgebaut → Modus ${modeLabel}`, 'info');
+      }
     });
   }
 
@@ -299,7 +306,17 @@ export function runSessionStep(
           if (ctx.selectedBuildingId === b.id) ctx.clearSelectedBuilding();
           cleanupDestroyedBuilding(b, world.map);
           ctx.syncEconomy(b.owner);
-          emitNotify(b.owner, `${BUILDING_DISPLAY_NAMES[b.type]} zerstört!`, 'danger');
+          const reactorExploded =
+            b.type === 'reactor' &&
+            b.status === 'completed' &&
+            !ctx.economies[b.owner]?.reactorExplosionProtected;
+          emitNotify(
+            b.owner,
+            reactorExploded
+              ? 'Reaktor zerstört – Kernexplosion (3F Flächenschaden)!'
+              : `${BUILDING_DISPLAY_NAMES[b.type]} zerstört!`,
+            'danger'
+          );
         },
         onPlanetUnderAttack: (planet, victimOwner, x, y) => {
           emitAlert(victimOwner, { planet, x, y, kind: 'attack', createdAtMs: nowMs });

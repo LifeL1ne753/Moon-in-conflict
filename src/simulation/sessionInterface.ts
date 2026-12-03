@@ -76,6 +76,8 @@ export interface ISimulationSession {
   toggleSellBuilding(buildingId: number): void;
   upgradeBuilding(buildingId: number): void;
   buyBuildingExtension(buildingId: number, extensionId: BuildingExtensionId): void;
+  activateReactorOverclock(buildingId: number): void;
+  switchTurretMode(buildingId: number): void;
   sendTeamSupply?(cargoKind: SupplyCargoKind, amount: number): void;
 
   consumeCombatAlarmEvents(): CombatAlarmEvent[];

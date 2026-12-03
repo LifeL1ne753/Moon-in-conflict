@@ -205,7 +205,8 @@ export class AuthoritativeSimulation {
         economies: this.economies,
         orbitalMissions: this.orbitalMissions,
         notifyOwner: this.callbacks.onNotifyOwner,
-        refreshAllFog: () => this.refreshAllFog()
+        refreshAllFog: () => this.refreshAllFog(),
+        syncEconomy: (o) => this.syncEconomy(o)
       },
       owner,
       planet,

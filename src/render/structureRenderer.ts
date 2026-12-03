@@ -1,5 +1,16 @@
 import { TACTICAL_COLORS, type PlanetTheme, type TeamColorPreset } from '../config/themes';
+import {
+  getEffectiveTurretMode,
+  isSwitchableTurret
+} from '../simulation/reactorAndTurretMechanics';
 import type { BuildingEntity, GameMapData, PlacementPreviewState } from '../types/game';
+import {
+  drawBuildingProgressBar,
+  drawLevelRankBars,
+  drawReactorStatusOverlay,
+  drawTurretModeOverlay,
+  drawWallSelfRepairOverlay
+} from './buildingOverlays';
 import { drawEarthBuildingSprite } from './buildingSprites';
 import { drawPlacementPreview } from './placementPreviewRenderer';
 import { drawHqDualTurret } from './specialBuildingSprites';
@@ -19,7 +30,8 @@ export class StructureRenderer {
     color: TeamColorPreset,
     timeSec: number,
     isSelected: boolean,
-    isLowPower: boolean
+    isLowPower: boolean,
+    reactorProtected = false
   ): void {
     this.ensureHazardPattern(ctx);
 
@@ -39,9 +51,14 @@ export class StructureRenderer {
     if (building.type === 'hq') {
       this.drawHqSprite(ctx, x, y, w, color, timeSec, building.turretAngle);
     } else {
+      const spriteType = isSwitchableTurret(building.type)
+        ? getEffectiveTurretMode(building) === 'air'
+          ? 'turret_aa'
+          : 'turret_ground'
+        : building.type;
       drawEarthBuildingSprite(
         ctx,
-        building.type,
+        spriteType,
         x,
         y,
         w,
@@ -56,11 +73,15 @@ export class StructureRenderer {
 
     ctx.globalAlpha = 1;
 
-    // 90°-Top-Down Gebäudestufe (1–3 Rang-Balken) & Mauer-Selbstreparatur-Kern
+    // 90°-Top-Down Gebäudestufe (1–3 Rang-Balken), Mauer-Selbstreparatur, Reaktor- & Turm-Overlays
     if (building.status === 'completed') {
-      this.drawLevelRankBars(ctx, x, y, w, building.level ?? 1, color);
+      drawLevelRankBars(ctx, x, y, w, building.level ?? 1, color);
       if (building.type === 'wall' && building.extensions?.includes('wall_self_repair')) {
-        this.drawWallSelfRepairOverlay(ctx, x, y, w, h, timeSec, building.hp < building.maxHp, isLowPower);
+        drawWallSelfRepairOverlay(ctx, x, y, w, h, timeSec, building.hp < building.maxHp, isLowPower);
+      } else if (building.type === 'reactor') {
+        drawReactorStatusOverlay(ctx, building, x, y, w, h, timeSec, reactorProtected);
+      } else if (isSwitchableTurret(building.type)) {
+        drawTurretModeOverlay(ctx, building, x, y, w, h, timeSec);
       }
     }
 
@@ -69,13 +90,13 @@ export class StructureRenderer {
       const hpRatio = Math.max(0, Math.min(1, building.hp / building.maxHp));
       const hpColor =
         hpRatio > 0.55 ? '#22C55E' : hpRatio > 0.25 ? '#F59E0B' : '#EF4444';
-      this.drawProgressBar(ctx, x + 4, y - 9, w - 8, 5, hpRatio, hpColor);
+      drawBuildingProgressBar(ctx, x + 4, y - 9, w - 8, 5, hpRatio, hpColor);
     }
 
     // ³He-Extraktor: Katapult-Ladebalken
     if (building.type === 'he3_extractor' && building.status === 'completed') {
       const ratio = Math.min(1, building.catapultTimerSec / 30);
-      this.drawProgressBar(ctx, x + 6, y + h + 3, w - 12, 5, ratio, '#22D3EE');
+      drawBuildingProgressBar(ctx, x + 6, y + h + 3, w - 12, 5, ratio, '#22D3EE');
     }
 
     if (building.status === 'constructing') {
@@ -90,7 +111,7 @@ export class StructureRenderer {
       ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
       ctx.setLineDash([]);
 
-      this.drawProgressBar(
+      drawBuildingProgressBar(
         ctx,
         x + 6,
         y + h * 0.5 - 5,
@@ -105,7 +126,7 @@ export class StructureRenderer {
     if (building.status === 'completed' && building.productionQueue.length > 0) {
       const front = building.productionQueue[0];
       const ratio = Math.min(1, front.elapsedSec / Math.max(0.1, front.totalTimeSec));
-      this.drawProgressBar(
+      drawBuildingProgressBar(
         ctx,
         x + 6,
         y - 18,
@@ -119,7 +140,7 @@ export class StructureRenderer {
 
     if (building.status === 'completed' && building.upgradingToLevel !== null && building.upgradeTimeSec > 0) {
       const ratio = Math.min(1, building.upgradeProgressSec / building.upgradeTimeSec);
-      this.drawProgressBar(
+      drawBuildingProgressBar(
         ctx,
         x + 4,
         y + h - 14,
@@ -323,87 +344,6 @@ export class StructureRenderer {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('HQ', cx, y + size - pad - stripH * 0.5 - 3);
-  }
-
-  private drawLevelRankBars(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    w: number,
-    level: number,
-    color: TeamColorPreset
-  ): void {
-    const count = Math.max(1, Math.min(3, level));
-    const compact = w <= 50;
-    const pad = compact ? 4 : 5;
-    const barW = compact ? 8 : Math.min(18, Math.max(10, Math.round(w * 0.11)));
-    const barH = compact ? 2.4 : Math.min(4, Math.max(3, w * 0.022));
-    const gap = compact ? 1.5 : 2;
-    const plateW = barW + 4;
-    const plateH = count * barH + (count - 1) * gap + 4;
-    const px = x + pad;
-    const py = y + pad;
-
-    ctx.fillStyle = 'rgba(11, 15, 23, 0.86)';
-    ctx.fillRect(px, py, plateW, plateH);
-    ctx.strokeStyle = count === 3 ? '#FACC15' : count === 2 ? color.highlight : 'rgba(148, 163, 184, 0.55)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(px + 0.5, py + 0.5, plateW - 1, plateH - 1);
-
-    const fill = count === 3 ? '#FACC15' : count === 2 ? color.highlight : '#CBD5E1';
-    ctx.fillStyle = fill;
-    for (let i = 0; i < count; i++) {
-      ctx.fillRect(px + 2, py + 2 + i * (barH + gap), barW, barH);
-    }
-  }
-
-  private drawWallSelfRepairOverlay(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    timeSec: number,
-    isDamaged: boolean,
-    isLowPower: boolean
-  ): void {
-    const cx = x + w * 0.5;
-    const cy = y + h * 0.5;
-    const pulse = isLowPower
-      ? 0.35
-      : isDamaged
-        ? 0.65 + 0.35 * Math.sin(timeSec * 8)
-        : 0.72 + 0.2 * Math.sin(timeSec * 2.5);
-    ctx.save();
-    ctx.globalAlpha = pulse;
-    ctx.fillStyle = isLowPower ? '#94A3B8' : '#22C55E';
-    ctx.fillRect(cx - 4, cy - 1.5, 8, 3);
-    ctx.fillRect(cx - 1.5, cy - 4, 3, 8);
-    ctx.restore();
-  }
-
-  private drawProgressBar(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    ratio: number,
-    fillColor: string,
-    label?: string
-  ): void {
-    ctx.fillStyle = 'rgba(11, 15, 23, 0.88)';
-    ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
-    ctx.fillStyle = fillColor;
-    ctx.fillRect(x, y, Math.max(0, Math.min(1, ratio)) * w, h);
-
-    if (label) {
-      ctx.fillStyle = '#F8FAFC';
-      ctx.font = '700 9px ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(label, x + w * 0.5, y + h * 0.5 + 0.5);
-    }
   }
 
   private ensureHazardPattern(ctx: CanvasRenderingContext2D): void {

@@ -40,6 +40,7 @@ export interface TerrainRenderOptions {
   playerLowPower: boolean;
   opponentLowPower: boolean;
   ownerLowPower?: Partial<Record<OwnerId, boolean>>;
+  ownerReactorProtected?: Partial<Record<OwnerId, boolean>>;
   playerFog: FogOfWarState;
   revealEnemyMoonHq: boolean;
 }
@@ -147,6 +148,7 @@ export class TerrainRenderer {
       const isLowPower =
         options.ownerLowPower?.[b.owner] ??
         (b.owner === 'player' ? options.playerLowPower : options.opponentLowPower);
+      const reactorProtected = Boolean(options.ownerReactorProtected?.[b.owner]);
       this.structureRenderer.drawBuilding(
         ctx,
         b,
@@ -155,7 +157,8 @@ export class TerrainRenderer {
         color,
         options.timeSec,
         selected,
-        isLowPower
+        isLowPower,
+        reactorProtected
       );
     }
 

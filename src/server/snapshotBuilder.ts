@@ -81,6 +81,7 @@ function cloneUnitForViewer(unit: UnitEntity, viewer: OwnerId): UnitEntity {
 
 function cloneBuildingForViewer(building: BuildingEntity, viewer: OwnerId): BuildingEntity {
   const isOwn = building.owner === viewer;
+  const isAllied = areAllies(building.owner, viewer);
   return {
     ...building,
     owner: mapOwnerToViewerPerspective(building.owner, viewer),
@@ -88,6 +89,8 @@ function cloneBuildingForViewer(building: BuildingEntity, viewer: OwnerId): Buil
     topLeft: { ...building.topLeft },
     footprint: { ...building.footprint },
     extensions: [...(building.extensions ?? [])],
+    overclockCooldownSec: isAllied ? building.overclockCooldownSec : 0,
+    turretSwitchCooldownSec: isAllied ? building.turretSwitchCooldownSec : 0,
     productionQueue: isOwn ? building.productionQueue.map((q) => ({ ...q })) : [],
     rallyPoint: isOwn && building.rallyPoint ? { ...building.rallyPoint } : null
   };

@@ -4,6 +4,14 @@ import {
   isCommandBaseType
 } from '../simulation/buildingUpgrades';
 import { getPlanetMetal } from '../simulation/economy';
+import {
+  describeReactorOverclock,
+  describeTurretModeSwitch,
+  formatTimerMMSS,
+  getTurretModeWeaponSpec,
+  type ReactorOverclockSpec,
+  type TurretModeSwitchSpec
+} from '../simulation/reactorAndTurretMechanics';
 import type {
   BuildingEntity,
   BuildingExtensionId,
@@ -13,11 +21,13 @@ import type {
 export interface BuildingUpgradeCallbacks {
   onUpgradeBuilding: (buildingId: number) => void;
   onBuyBuildingExtension: (buildingId: number, extensionId: BuildingExtensionId) => void;
+  onActivateReactorOverclock: (buildingId: number) => void;
+  onSwitchTurretMode: (buildingId: number) => void;
 }
 
 /**
- * Steuert das kompakte Gebäude-Ausbau- & Erweiterungs-Panel direkt unter der Minimap
- * (getrennt unterhalb des Kontext-Baumenüs bzw. Rekrutierungspanels).
+ * Steuert das kompakte Gebäude-Ausbau-, Erweiterungs-, Overclocking- & Turmmodus-Panel
+ * direkt unter der Minimap.
  */
 export class BuildingUpgradePanelController {
   private readonly panel = document.getElementById('building-upgrade-panel') as HTMLElement;
@@ -51,6 +61,9 @@ export class BuildingUpgradePanelController {
 
     const spec = describeBuildingUpgrade(building, economy, allBuildings);
     const extensions = describeBuildingExtensions(building, economy);
+    const overclock = describeReactorOverclock(building, economy);
+    const turretSwitch = describeTurretModeSwitch(building);
+
     const metalBucket = Math.floor(getPlanetMetal(economy, building.planet) / 5);
     const he3EarthBucket = Math.floor(economy.he3Earth / 5);
     const he3MoonBucket = Math.floor(economy.he3Moon / 5);
@@ -59,6 +72,12 @@ export class BuildingUpgradePanelController {
     const extKey = extensions
       .map((e) => `${e.id}:${e.installed ? 1 : 0}:${e.canPurchase ? 1 : 0}`)
       .join(',');
+    const ocKey = overclock
+      ? `${Math.ceil(overclock.activeRemainingSec)}:${Math.ceil(overclock.cooldownRemainingSec)}:${overclock.canActivate ? 1 : 0}`
+      : '-';
+    const turretKey = turretSwitch
+      ? `${turretSwitch.currentMode}:${turretSwitch.targetMode ?? '-'}:${Math.ceil(turretSwitch.reconfigureRemainingSec * 5)}:${Math.ceil(turretSwitch.cooldownRemainingSec)}:${turretSwitch.canSwitch ? 1 : 0}`
+      : '-';
 
     const key = [
       building.id,
@@ -71,23 +90,37 @@ export class BuildingUpgradePanelController {
       spec.canStart ? 1 : 0,
       spec.lockedReason ?? '',
       economy.hqTechLevel ?? 1,
+      economy.reactorExplosionProtected ? 1 : 0,
       metalBucket,
       he3EarthBucket,
       he3MoonBucket,
-      extKey
+      extKey,
+      ocKey,
+      turretKey
     ].join('|');
 
     if (key === this.lastKey) return;
     this.lastKey = key;
 
     this.panel.classList.remove('hidden');
-    this.titleEl.textContent = isCommandBaseType(building.type) ? 'HQ-AUSBAU' : 'GEBÄUDE-AUSBAU';
+    this.titleEl.textContent = isCommandBaseType(building.type)
+      ? 'HQ-AUSBAU'
+      : building.type === 'reactor'
+        ? 'REAKTOR-STEUERUNG'
+        : turretSwitch
+          ? 'TURM-STEUERUNG'
+          : 'GEBÄUDE-AUSBAU';
     this.levelEl.textContent = `Stufe ${spec.currentLevel}/${spec.maxLevel}`;
     this.levelEl.classList.toggle('level-max', spec.currentLevel >= spec.maxLevel);
 
     this.bodyEl.innerHTML = '';
 
-    // 1. Gebäude-Stufe 1 -> 2 -> 3
+    // 1. Multi-Turm Modus-Umschaltung (Boden <-> Luft) prominent ganz oben
+    if (turretSwitch) {
+      this.renderTurretModeSection(building.id, turretSwitch);
+    }
+
+    // 2. Gebäude-Stufe 1 -> 2 -> 3
     if (spec.upgradingToLevel !== null) {
       const pct = Math.round(spec.upgradeProgressRatio * 100);
       const progBox = document.createElement('div');
@@ -137,7 +170,7 @@ export class BuildingUpgradePanelController {
       this.bodyEl.appendChild(maxBadge);
     }
 
-    // 2. Gebäudeerweiterungen (z. B. Schutzmauer Lvl-3 Selbstreparatur)
+    // 3. Gebäudeerweiterungen (Mauer-Selbstreparatur, Reaktor-Effizienz & globaler Ex-Schutz)
     if (extensions.length > 0) {
       const extHeader = document.createElement('div');
       extHeader.className = 'upgrade-section-label';
@@ -185,5 +218,149 @@ export class BuildingUpgradePanelController {
         this.bodyEl.appendChild(extBtn);
       }
     }
+
+    // 4. Reaktor-Overclocking (ab Stufe 3)
+    if (overclock) {
+      this.renderOverclockSection(building.id, overclock);
+    }
+  }
+
+  private renderOverclockSection(buildingId: number, oc: ReactorOverclockSpec): void {
+    const header = document.createElement('div');
+    header.className = 'upgrade-section-label';
+    header.textContent = 'OVERCLOCKING (ST. 3)';
+    this.bodyEl.appendChild(header);
+
+    if (oc.activeRemainingSec > 0) {
+      const pct = Math.max(0, Math.min(100, Math.round((oc.activeRemainingSec / oc.durationSec) * 100)));
+      const box = document.createElement('div');
+      box.className = 'upgrade-progress-box overclock-active-box';
+      box.style.setProperty('--upgrade-progress', `${pct}%`);
+      box.innerHTML = `
+        <div class="upgrade-progress-top">
+          <span>⚡ Overclock AKTIV (+${oc.bonusPercent} % MW)</span>
+          <span>${formatTimerMMSS(oc.activeRemainingSec)}</span>
+        </div>
+        <div class="upgrade-progress-track"><div class="upgrade-progress-fill"></div></div>
+      `;
+      this.bodyEl.appendChild(box);
+      return;
+    }
+
+    if (oc.cooldownRemainingSec > 0) {
+      const pct = Math.max(0, Math.min(100, Math.round((oc.cooldownRemainingSec / oc.cooldownSec) * 100)));
+      const box = document.createElement('div');
+      box.className = 'upgrade-progress-box cooldown-box';
+      box.style.setProperty('--upgrade-progress', `${pct}%`);
+      box.innerHTML = `
+        <div class="upgrade-progress-top">
+          <span>Overclock-Cooldown</span>
+          <span>${formatTimerMMSS(oc.cooldownRemainingSec)}</span>
+        </div>
+        <div class="upgrade-progress-track"><div class="upgrade-progress-fill cooldown-fill"></div></div>
+      `;
+      this.bodyEl.appendChild(box);
+      return;
+    }
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = [
+      'upgrade-action-btn overclock-btn',
+      !oc.unlocked ? 'locked' : '',
+      oc.unlocked && !oc.affordable ? 'unaffordable' : ''
+    ]
+      .filter(Boolean)
+      .join(' ');
+    btn.disabled = !oc.canActivate;
+    btn.innerHTML = `
+      <div class="upgrade-btn-top">
+        <span class="upgrade-btn-name">⚡ Overclocking starten</span>
+        <span class="upgrade-btn-cost upgrade-cost-fe">${oc.costMetal} Fe</span>
+      </div>
+      <div class="upgrade-btn-sub">
+        <span class="upgrade-btn-effect">+${oc.bonusPercent} % MW für ${formatTimerMMSS(oc.durationSec)} · danach ${formatTimerMMSS(oc.cooldownSec)} CD</span>
+      </div>
+      ${oc.lockedReason ? `<div class="upgrade-btn-lock">${oc.lockedReason}</div>` : ''}
+    `;
+    btn.addEventListener('click', () => this.callbacks.onActivateReactorOverclock(buildingId));
+    this.bodyEl.appendChild(btn);
+  }
+
+  private renderTurretModeSection(buildingId: number, ts: TurretModeSwitchSpec): void {
+    const isAir = ts.currentMode === 'air';
+    const curSpec = getTurretModeWeaponSpec(ts.currentMode);
+    const nextSpec = getTurretModeWeaponSpec(ts.nextMode);
+
+    const pill = document.createElement('div');
+    pill.className = `turret-mode-pill ${isAir ? 'mode-air' : 'mode-ground'}`;
+    pill.innerHTML = `
+      <span class="turret-mode-badge">${isAir ? 'LUFT' : 'BODEN'}</span>
+      <span class="turret-mode-meta">${isAir ? 'Flak' : 'Kanone'} · ${curSpec.dps} DPS · RW ${curSpec.range}F</span>
+    `;
+    this.bodyEl.appendChild(pill);
+
+    if (ts.reconfigureRemainingSec > 0 && ts.targetMode) {
+      const pct = Math.max(
+        0,
+        Math.min(100, Math.round((1 - ts.reconfigureRemainingSec / ts.reconfigureTotalSec) * 100))
+      );
+      const targetLabel = ts.targetMode === 'air' ? 'LUFT (Flak)' : 'BODEN (Kanone)';
+      const box = document.createElement('div');
+      box.className = `upgrade-progress-box ${ts.targetMode === 'air' ? 'turret-reconfig-air' : ''}`;
+      box.style.setProperty('--upgrade-progress', `${pct}%`);
+      box.innerHTML = `
+        <div class="upgrade-progress-top">
+          <span>Umbau → ${targetLabel}</span>
+          <span>${ts.reconfigureRemainingSec.toFixed(1)}s</span>
+        </div>
+        <div class="upgrade-progress-track"><div class="upgrade-progress-fill"></div></div>
+        <div class="upgrade-btn-sub"><span>Turm feuert während des Umbaus nicht</span></div>
+      `;
+      this.bodyEl.appendChild(box);
+      return;
+    }
+
+    if (ts.cooldownRemainingSec > 0) {
+      const pct = Math.max(
+        0,
+        Math.min(100, Math.round((ts.cooldownRemainingSec / ts.cooldownTotalSec) * 100))
+      );
+      const box = document.createElement('div');
+      box.className = 'upgrade-progress-box cooldown-box';
+      box.style.setProperty('--upgrade-progress', `${pct}%`);
+      box.innerHTML = `
+        <div class="upgrade-progress-top">
+          <span>Umschalt-Cooldown</span>
+          <span>${Math.ceil(ts.cooldownRemainingSec)}s</span>
+        </div>
+        <div class="upgrade-progress-track"><div class="upgrade-progress-fill cooldown-fill"></div></div>
+      `;
+      this.bodyEl.appendChild(box);
+    }
+
+    const nextLabel = ts.nextMode === 'air' ? 'Luft-Modus (Flak)' : 'Boden-Modus (Kanone)';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = [
+      'upgrade-action-btn turret-switch-btn',
+      ts.nextMode === 'air' ? 'switch-to-air' : 'switch-to-ground',
+      !ts.canSwitch ? 'locked' : ''
+    ]
+      .filter(Boolean)
+      .join(' ');
+    btn.disabled = !ts.canSwitch;
+    btn.innerHTML = `
+      <div class="upgrade-btn-top">
+        <span class="upgrade-btn-name">⇄ Auf ${nextLabel}</span>
+        <span class="upgrade-btn-time">${ts.reconfigureTotalSec}s</span>
+      </div>
+      <div class="upgrade-btn-sub">
+        <span class="upgrade-btn-effect">${nextSpec.dps} DPS · RW ${nextSpec.range}F · ${ts.reconfigureTotalSec}s Umbau · ${ts.cooldownTotalSec}s CD</span>
+      </div>
+      ${ts.lockedReason ? `<div class="upgrade-btn-lock">${ts.lockedReason}</div>` : ''}
+    `;
+    btn.addEventListener('click', () => this.callbacks.onSwitchTurretMode(buildingId));
+    this.bodyEl.appendChild(btn);
   }
 }

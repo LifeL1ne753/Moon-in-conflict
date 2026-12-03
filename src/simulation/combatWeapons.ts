@@ -1,4 +1,10 @@
-import { getDamageMultiplier, getUnitDefinition, type BuildingDefinition } from '../config';
+import {
+  BUILDINGS_CONFIG,
+  getBuildingDefinition,
+  getDamageMultiplier,
+  getUnitDefinition,
+  type BuildingDefinition
+} from '../config';
 import type {
   BuildingEntity,
   CombatProjectile,
@@ -11,7 +17,17 @@ import type {
   UnitEntity,
   WeaponTypeId
 } from '../types/game';
-import { findBestAutoTarget, type CombatTarget } from './combatTargeting';
+import {
+  findBestAutoTarget,
+  getBuildingCenterPx,
+  type CombatTarget
+} from './combatTargeting';
+import {
+  getEffectiveTurretMode,
+  getTurretModeWeaponSpec,
+  isSwitchableTurret
+} from './reactorAndTurretMechanics';
+import { getTeamOfOwner } from './teams';
 
 export interface BuildingWeaponEngagement {
   target: CombatTarget;
@@ -20,10 +36,12 @@ export interface BuildingWeaponEngagement {
 }
 
 /**
- * Wählt für Verteidigungstürme sowie die integrierten Boden-/Luft-Geschütztürme der HQs
- * (`hq`, `moon_outpost`) das beste Ziel samt passender Waffe & DPS aus.
+ * Wählt für Verteidigungstürme (inkl. Boden-/Luft-Modusumschaltung & Umbau-Sperre)
+ * sowie die integrierten Boden-/Luft-Geschütztürme der HQs (`hq`, `moon_outpost`)
+ * das beste Ziel samt passender Waffe & DPS aus.
  */
 export function findBestBuildingTarget(
+  building: BuildingEntity,
   def: BuildingDefinition,
   fromX: number,
   fromY: number,
@@ -34,6 +52,28 @@ export function findBestBuildingTarget(
   ownerFog: FogOfWarState,
   map: GameMapData
 ): BuildingWeaponEngagement | null {
+  if (isSwitchableTurret(building.type)) {
+    if ((building.turretSwitchRemainingSec ?? 0) > 0) {
+      return null;
+    }
+    const mode = getEffectiveTurretMode(building);
+    const spec = getTurretModeWeaponSpec(mode);
+    const t = findBestAutoTarget(
+      fromX,
+      fromY,
+      spec.range * ts,
+      spec.weapon,
+      attackerOwner,
+      units,
+      buildings,
+      ts,
+      ownerFog,
+      map,
+      mode === 'air'
+    );
+    return t ? { target: t, weapon: spec.weapon, dps: spec.dps } : null;
+  }
+
   let primary: BuildingWeaponEngagement | null = null;
   if (def.weapon && def.dps && def.range) {
     const t = findBestAutoTarget(
@@ -182,4 +222,140 @@ export function fireWeapon(
     durationMs: weapon === 'flak' ? 210 : 160,
     kind: weapon === 'flak' ? 'flak' : 'hit'
   });
+}
+
+export interface DestructionResolveCallbacks {
+  onUnitDestroyed: (unit: UnitEntity, killer: OwnerId) => void;
+  onBuildingDestroyed: (building: BuildingEntity, killer: OwnerId) => void;
+  onPlanetUnderAttack: (planet: PlanetId, victimOwner: OwnerId, x: number, y: number) => void;
+}
+
+/**
+ * Entfernt zerstörte Einheiten und Gebäude iterativ (ohne Rekursion).
+ * Zerstörte Reaktoren ohne Ex-Schutz lösen eine Explosion (3 Felder Radius, 75 % Grund-HP)
+ * an umliegenden Einheiten und Gebäuden aus; Kettenexplosionen laufen kontrolliert iterativ ab.
+ */
+export function resolveDestroyedEntities(
+  planet: PlanetId,
+  units: UnitEntity[],
+  buildings: BuildingEntity[],
+  explosions: ExplosionEffect[],
+  economies: Record<OwnerId, PlayerEconomy>,
+  ts: number,
+  nowMs: number,
+  callbacks: DestructionResolveCallbacks
+): void {
+  const detonatedReactorIds = new Set<number>();
+  const blastCfg = BUILDINGS_CONFIG.upgradeRules.reactor.explosion;
+  const blastRadiusPx = blastCfg.radiusTiles * ts;
+  const blastDamage = Math.round(
+    getBuildingDefinition('reactor').hp * blastCfg.damageBaseHpRatio
+  );
+
+  let changed = true;
+  while (changed) {
+    changed = false;
+
+    for (let i = units.length - 1; i >= 0; i--) {
+      const u = units[i];
+      if (u.hp > 0) continue;
+      changed = true;
+      explosions.push({
+        x: u.x,
+        y: u.y,
+        radius: getUnitDefinition(u.type).domain === 'air' ? 28 : 24,
+        color: '#F97316',
+        createdAt: nowMs,
+        durationMs: 420,
+        kind: 'unit'
+      });
+      units.splice(i, 1);
+      const fallbackKiller: OwnerId = getTeamOfOwner(u.owner) === 'teamLeft' ? 'opponent' : 'player';
+      callbacks.onUnitDestroyed(u, u.lastAttackerOwner ?? fallbackKiller);
+    }
+
+    const pendingBlasts: Array<{ reactor: BuildingEntity; killer: OwnerId }> = [];
+    for (let i = buildings.length - 1; i >= 0; i--) {
+      const b = buildings[i];
+      if (b.hp > 0) continue;
+      changed = true;
+      b.isFiring = false;
+      const center = getBuildingCenterPx(b, ts);
+      const fallbackKiller: OwnerId = getTeamOfOwner(b.owner) === 'teamLeft' ? 'opponent' : 'player';
+      const killer = b.lastAttackerOwner ?? fallbackKiller;
+
+      explosions.push({
+        x: center.x,
+        y: center.y,
+        radius: Math.max(b.widthTiles, b.heightTiles) * ts * 0.58,
+        color: '#EF4444',
+        createdAt: nowMs,
+        durationMs: 650,
+        kind: 'building'
+      });
+      buildings.splice(i, 1);
+      callbacks.onBuildingDestroyed(b, killer);
+
+      if (
+        b.type === 'reactor' &&
+        b.status === 'completed' &&
+        !economies[b.owner]?.reactorExplosionProtected &&
+        !detonatedReactorIds.has(b.id)
+      ) {
+        detonatedReactorIds.add(b.id);
+        pendingBlasts.push({ reactor: b, killer });
+      }
+    }
+
+    for (const { reactor, killer } of pendingBlasts) {
+      const center = getBuildingCenterPx(reactor, ts);
+      explosions.push({
+        x: center.x,
+        y: center.y,
+        radius: blastRadiusPx,
+        color: '#F97316',
+        createdAt: nowMs,
+        durationMs: 900,
+        kind: 'reactor_blast'
+      });
+
+      for (const u of units) {
+        if (u.hp <= 0) continue;
+        if (Math.hypot(u.x - center.x, u.y - center.y) <= blastRadiusPx) {
+          u.hp -= blastDamage;
+          u.lastDamagedAtMs = nowMs;
+          u.lastAttackerUnitId = null;
+          u.lastAttackerOwner = killer;
+          callbacks.onPlanetUnderAttack(planet, u.owner, u.x, u.y);
+        }
+      }
+
+      for (const other of buildings) {
+        if (other.hp <= 0) continue;
+        if (distancePointToBuildingPx(center.x, center.y, other, ts) <= blastRadiusPx) {
+          other.hp -= blastDamage;
+          other.lastDamagedAtMs = nowMs;
+          other.lastAttackerUnitId = null;
+          other.lastAttackerOwner = killer;
+          const oc = getBuildingCenterPx(other, ts);
+          callbacks.onPlanetUnderAttack(planet, other.owner, oc.x, oc.y);
+        }
+      }
+    }
+  }
+}
+
+function distancePointToBuildingPx(
+  px: number,
+  py: number,
+  building: BuildingEntity,
+  ts: number
+): number {
+  const minX = building.footprint.minX * ts;
+  const maxX = (building.footprint.maxX + 1) * ts;
+  const minY = building.footprint.minY * ts;
+  const maxY = (building.footprint.maxY + 1) * ts;
+  const clampedX = Math.max(minX, Math.min(maxX, px));
+  const clampedY = Math.max(minY, Math.min(maxY, py));
+  return Math.hypot(px - clampedX, py - clampedY);
 }

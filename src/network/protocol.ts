@@ -58,6 +58,8 @@ export type PlayerIntent =
   | { type: 'SELL_BUILDING'; buildingId: number }
   | { type: 'UPGRADE_BUILDING'; buildingId: number }
   | { type: 'BUY_BUILDING_EXTENSION'; buildingId: number; extensionId: BuildingExtensionId }
+  | { type: 'ACTIVATE_REACTOR_OVERCLOCK'; buildingId: number }
+  | { type: 'SWITCH_TURRET_MODE'; buildingId: number }
   | { type: 'TOGGLE_RESPAWN'; buildingId: number }
   | { type: 'SET_RALLY_POINT'; buildingId: number; target: Vec2 }
   | { type: 'BOARD_TRANSPORT'; unitIds: number[]; transportId: number }

@@ -28,7 +28,12 @@ import {
   resolveManualTarget,
   type CombatTarget
 } from './combatTargeting';
-import { findBestBuildingTarget, fireWeapon, WEAPON_FIRE_INTERVAL } from './combatWeapons';
+import {
+  findBestBuildingTarget,
+  fireWeapon,
+  resolveDestroyedEntities,
+  WEAPON_FIRE_INTERVAL
+} from './combatWeapons';
 import { getTeamOfOwner } from './teams';
 import { rotateToward } from './units';
 
@@ -243,6 +248,7 @@ export function updatePlanetCombat(
 
     const center = getBuildingCenterPx(b, ts);
     const engagement = findBestBuildingTarget(
+      b,
       def,
       center.x,
       center.y,
@@ -306,42 +312,8 @@ export function updatePlanetCombat(
     }
   }
 
-  // 3. Zerstörte Einheiten & Gebäude entfernen
-  for (let i = units.length - 1; i >= 0; i--) {
-    const u = units[i];
-    if (u.hp > 0) continue;
-    explosions.push({
-      x: u.x,
-      y: u.y,
-      radius: getUnitDefinition(u.type).domain === 'air' ? 28 : 24,
-      color: '#F97316',
-      createdAt: nowMs,
-      durationMs: 420,
-      kind: 'unit'
-    });
-    units.splice(i, 1);
-    const fallbackKiller: OwnerId = getTeamOfOwner(u.owner) === 'teamLeft' ? 'opponent' : 'player';
-    callbacks.onUnitDestroyed(u, u.lastAttackerOwner ?? fallbackKiller);
-  }
-
-  for (let i = buildings.length - 1; i >= 0; i--) {
-    const b = buildings[i];
-    if (b.hp > 0) continue;
-    b.isFiring = false;
-    const center = getBuildingCenterPx(b, ts);
-    explosions.push({
-      x: center.x,
-      y: center.y,
-      radius: Math.max(b.widthTiles, b.heightTiles) * ts * 0.58,
-      color: '#EF4444',
-      createdAt: nowMs,
-      durationMs: 650,
-      kind: 'building'
-    });
-    buildings.splice(i, 1);
-    const fallbackKiller: OwnerId = getTeamOfOwner(b.owner) === 'teamLeft' ? 'opponent' : 'player';
-    callbacks.onBuildingDestroyed(b, b.lastAttackerOwner ?? fallbackKiller);
-  }
+  // 3. Zerstörte Einheiten & Gebäude entfernen (inkl. iterativer Reaktor-Explosion ohne Rekursion)
+  resolveDestroyedEntities(planet, units, buildings, explosions, economies, ts, nowMs, callbacks);
 
   // 4. Projektile & Explosionen fortschreiben
   for (let i = projectiles.length - 1; i >= 0; i--) {

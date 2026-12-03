@@ -6,7 +6,16 @@ import {
   type UnitTypeId
 } from '../config';
 import { getBuildingTotalInvestedFe } from '../simulation/buildingUpgrades';
-import { getPlanetMetal } from '../simulation/economy';
+import {
+  computeReactorEffectiveEnergy,
+  getPlanetMetal,
+  getReactorEfficiencyBonusRatio
+} from '../simulation/economy';
+import {
+  formatTimerMMSS,
+  getEffectiveTurretMode,
+  getTurretModeWeaponSpec
+} from '../simulation/reactorAndTurretMechanics';
 import type {
   BuildingEntity,
   BuildingExtensionId,
@@ -29,7 +38,9 @@ export function formatBuildingSelectionMeta(
       ? economy.he3BoostActive
         ? def.energy
         : (def.energyIdle ?? 20)
-      : def.energy;
+      : building.type === 'reactor' && building.status === 'completed'
+        ? computeReactorEffectiveEnergy(building, economy, activePlanet)
+        : def.energy;
   const energyLabel = energyEff === 0 ? '0 MW' : energyEff > 0 ? `+${energyEff} MW` : `${energyEff} MW`;
   const level = building.level ?? 1;
   const upgradeNote =
@@ -66,13 +77,42 @@ export function formatBuildingSelectionMeta(
       : 'Kein ³He auf Erde (Grundbetrieb +20 MW)';
     return `${hpText} · ${energyLabel} · ${status}`;
   }
+  if (building.type === 'reactor') {
+    const extras: string[] = [];
+    const effRatio = getReactorEfficiencyBonusRatio(building);
+    if (effRatio > 0) extras.push(`Effizienz +${Math.round(effRatio * 100)} %`);
+    if ((building.overclockRemainingSec ?? 0) > 0) {
+      extras.push(`Overclock AKTIV (${formatTimerMMSS(building.overclockRemainingSec ?? 0)})`);
+    } else if ((building.overclockCooldownSec ?? 0) > 0) {
+      extras.push(`OC-Cooldown ${formatTimerMMSS(building.overclockCooldownSec ?? 0)}`);
+    }
+    if (economy.reactorExplosionProtected) {
+      extras.push('Ex-Schutz AKTIV');
+    } else {
+      const blastCfg = BUILDINGS_CONFIG.upgradeRules.reactor.explosion;
+      const blastDmg = Math.round(def.hp * blastCfg.damageBaseHpRatio);
+      extras.push(`Explosion ${blastCfg.radiusTiles}F (${blastDmg} DMG)`);
+    }
+    return `${hpText} · ${energyLabel} · ${extras.join(' · ')}`;
+  }
   if (building.type === 'turret_ground' || building.type === 'turret_aa') {
     const spike = def.firingEnergySpike ?? 5;
+    const mode = getEffectiveTurretMode(building);
+    const modeSpec = getTurretModeWeaponSpec(mode);
+    const modeLabel = mode === 'air' ? 'LUFT (Flak)' : 'BODEN (Kanone)';
+    const switchRem = building.turretSwitchRemainingSec ?? 0;
+    const switchCd = building.turretSwitchCooldownSec ?? 0;
+    const modeStatus =
+      switchRem > 0
+        ? `Umbau → ${building.turretTargetMode === 'air' ? 'LUFT' : 'BODEN'} (${switchRem.toFixed(1)}s · feuert nicht)`
+        : switchCd > 0
+          ? `Modus: ${modeLabel} · Umschalt-CD ${Math.ceil(switchCd)}s`
+          : `Modus: ${modeLabel}`;
     const fireEnergy = building.isFiring
       ? `${energyEff - spike} MW (FEUERT +${spike} MW)`
       : `${energyLabel} (+${spike} MW im Feuer)`;
     const lowPowerNote = pEnergy.isLowPower ? ' · Energiemangel: -50 % Feuerrate' : '';
-    return `${hpText} · ${fireEnergy} · RW ${def.range}F${lowPowerNote}`;
+    return `${hpText} · ${modeStatus} · ${fireEnergy} · RW ${modeSpec.range}F${lowPowerNote}`;
   }
   if (building.type === 'wall') {
     const hasSelfRepair = building.extensions?.includes('wall_self_repair') ?? false;
@@ -105,6 +145,8 @@ export interface BuildingContextCallbacks {
   onToggleSellBuilding: (buildingId: number) => void;
   onUpgradeBuilding: (buildingId: number) => void;
   onBuyBuildingExtension: (buildingId: number, extensionId: BuildingExtensionId) => void;
+  onActivateReactorOverclock: (buildingId: number) => void;
+  onSwitchTurretMode: (buildingId: number) => void;
 }
 
 /**

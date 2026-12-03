@@ -152,6 +152,9 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
+  max-height: clamp(140px, 42dvh, 340px);
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 #building-upgrade-level.level-max {
@@ -324,6 +327,109 @@
   color: #cbd5e1;
   margin-top: 2px;
   line-height: 1.25;
+}
+
+.upgrade-action-btn.overclock-btn {
+  border-color: rgba(249, 115, 22, 0.6);
+  background: rgba(124, 45, 18, 0.28);
+}
+
+.upgrade-action-btn.overclock-btn:hover:not(:disabled) {
+  border-color: #fb923c;
+  background: rgba(154, 52, 18, 0.42);
+}
+
+.overclock-active-box {
+  border-color: rgba(250, 204, 21, 0.85);
+  background: rgba(113, 63, 18, 0.3);
+}
+
+.cooldown-box {
+  border-color: rgba(100, 116, 139, 0.65);
+  background: rgba(15, 23, 42, 0.86);
+}
+
+.cooldown-box .upgrade-progress-top {
+  color: #cbd5e1;
+}
+
+.upgrade-progress-fill.cooldown-fill {
+  background: linear-gradient(90deg, #475569, #94a3b8);
+}
+
+.turret-mode-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.88);
+}
+
+.turret-mode-pill.mode-ground {
+  border-color: rgba(245, 158, 11, 0.68);
+  background: rgba(120, 53, 15, 0.26);
+}
+
+.turret-mode-pill.mode-air {
+  border-color: rgba(56, 189, 248, 0.72);
+  background: rgba(12, 74, 110, 0.3);
+}
+
+.turret-mode-badge {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+.turret-mode-pill.mode-ground .turret-mode-badge {
+  background: rgba(245, 158, 11, 0.25);
+  color: #fde68a;
+}
+
+.turret-mode-pill.mode-air .turret-mode-badge {
+  background: rgba(56, 189, 248, 0.24);
+  color: #7dd3fc;
+}
+
+.turret-mode-meta {
+  font-size: 9.5px;
+  color: #e2e8f0;
+  font-variant-numeric: tabular-nums;
+}
+
+.upgrade-action-btn.turret-switch-btn.switch-to-air {
+  border-color: rgba(56, 189, 248, 0.62);
+}
+
+.upgrade-action-btn.turret-switch-btn.switch-to-air:hover:not(:disabled) {
+  border-color: #38bdf8;
+  background: rgba(14, 116, 144, 0.3);
+}
+
+.upgrade-action-btn.turret-switch-btn.switch-to-ground {
+  border-color: rgba(245, 158, 11, 0.62);
+}
+
+.upgrade-action-btn.turret-switch-btn.switch-to-ground:hover:not(:disabled) {
+  border-color: #f59e0b;
+  background: rgba(146, 64, 14, 0.3);
+}
+
+.turret-reconfig-air {
+  border-color: rgba(56, 189, 248, 0.78);
+}
+
+.turret-reconfig-air .upgrade-progress-top {
+  color: #7dd3fc;
+}
+
+.turret-reconfig-air .upgrade-progress-fill {
+  background: linear-gradient(90deg, #0284c7, #38bdf8);
 }
 
 /* Fixed Placement Confirmation Bar */

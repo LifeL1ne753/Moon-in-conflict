@@ -14,6 +14,7 @@ import { purchaseBuildingExtension, startBuildingUpgrade } from './buildingUpgra
 import { syncMoonHe3Stock } from './economy';
 import { getBuildingCenterPx, issueManualAttackOrder } from './combat';
 import type { PlanetWorldState } from './matchState';
+import { activateReactorOverclock, startTurretModeSwitch } from './reactorAndTurretMechanics';
 import {
   launchOrbitalMission,
   loadHe3FromMoonExtractors,
@@ -39,6 +40,7 @@ export interface CommandHost {
   getActiveWorld: () => PlanetWorldState;
   getSelectedUnits: () => UnitEntity[];
   getSelectedBuilding: () => BuildingEntity | null;
+  syncEconomy: (owner: OwnerId) => void;
   notify: (message: string, variant?: 'info' | 'danger') => void;
 }
 
@@ -272,5 +274,27 @@ export function cmdBuyBuildingExtension(
   const b = host.getActiveWorld().buildings.find((item) => item.id === buildingId && item.owner === 'player');
   if (!b) return;
   const res = purchaseBuildingExtension(b, extensionId, host.economies.player);
+  if (res.ok && extensionId === 'reactor_efficiency') {
+    host.syncEconomy('player');
+  }
+  host.notify(res.reason, res.ok ? 'info' : 'danger');
+}
+
+export function cmdActivateReactorOverclock(host: CommandHost, buildingId: number): void {
+  const b = host.getActiveWorld().buildings.find((item) => item.id === buildingId && item.owner === 'player');
+  if (!b) return;
+  const res = activateReactorOverclock(b, host.economies.player);
+  if (res.ok) host.syncEconomy('player');
+  host.notify(res.reason, res.ok ? 'info' : 'danger');
+}
+
+export function cmdSwitchTurretMode(host: CommandHost, buildingId: number): void {
+  const b = host.getActiveWorld().buildings.find((item) => item.id === buildingId && item.owner === 'player');
+  if (!b) return;
+  const res = startTurretModeSwitch(b);
+  if (res.ok && b.isFiring) {
+    b.isFiring = false;
+    host.syncEconomy('player');
+  }
   host.notify(res.reason, res.ok ? 'info' : 'danger');
 }

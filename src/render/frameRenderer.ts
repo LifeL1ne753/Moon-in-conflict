@@ -73,6 +73,12 @@ export class BattlefieldRenderer {
         opponent: session.economies.opponent.planets[world.planet].isLowPower,
         opponent2: session.economies.opponent2.planets[world.planet].isLowPower
       },
+      ownerReactorProtected: {
+        player: Boolean(session.economies.player.reactorExplosionProtected),
+        ally: Boolean(session.economies.ally.reactorExplosionProtected),
+        opponent: Boolean(session.economies.opponent.reactorExplosionProtected),
+        opponent2: Boolean(session.economies.opponent2.reactorExplosionProtected)
+      },
       playerFog: world.fog.player,
       revealEnemyMoonHq
     });
