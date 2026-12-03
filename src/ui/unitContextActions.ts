@@ -1,13 +1,32 @@
-import { getUnitDefinition, UNIT_COUNTER_HINTS, UNIT_DISPLAY_NAMES } from '../config';
+import {
+  getTechUpgradeDefinition,
+  getUnitDefinition,
+  UNIT_COUNTER_HINTS,
+  UNIT_DISPLAY_NAMES,
+  UNITS_CONFIG,
+  type TechUpgradeId
+} from '../config';
+import {
+  canUnitSwitchWeaponMode,
+  getEffectiveWeaponMode,
+  getUnitFirepowerMultiplier,
+  hasTechUpgrade
+} from '../simulation/combatSystems';
+import { getPlanetMetal } from '../simulation/economy';
 import { HARVESTER_STATE_LABELS } from '../simulation/harvester';
+import { canUnitStealth } from '../simulation/stealth';
 import { formatSupplyCargoLabel } from '../simulation/teamSupply';
 import { getTransportCapacityInfo } from '../simulation/transport';
-import type { PlayerEconomy, UnitEntity } from '../types/game';
+import type { PlayerEconomy, UnitEntity, WeaponDamageMode } from '../types/game';
+import { renderOrbitalContextButtons } from './orbitalUnitContextActions';
 
 /**
  * Formatiert Titel und Detailzeile für die ausgewählte(n) Einheit(en) im unteren Auswahl-Chip.
  */
-export function formatUnitSelectionSummary(selectedUnits: UnitEntity[]): {
+export function formatUnitSelectionSummary(
+  selectedUnits: UnitEntity[],
+  economy?: PlayerEconomy
+): {
   title: string;
   meta: string;
   isHarvester: boolean;
@@ -15,6 +34,10 @@ export function formatUnitSelectionSummary(selectedUnits: UnitEntity[]): {
   const count = selectedUnits.length;
   const first = selectedUnits[0];
   const firstDef = getUnitDefinition(first.type);
+  const shieldText =
+    (first.maxShield ?? 0) > 0
+      ? ` · Schild ${Math.ceil(first.shield ?? 0)}/${first.maxShield}`
+      : '';
 
   if (first.type === 'ore_harvester' && first.harvester) {
     const stateLabel = first.harvester.waitingAtRefinery
@@ -23,7 +46,7 @@ export function formatUnitSelectionSummary(selectedUnits: UnitEntity[]): {
     const cargoPct = Math.round(first.harvester.cargoRatio * 100);
     return {
       title: `${UNIT_DISPLAY_NAMES.ore_harvester} (Autonom)`,
-      meta: `HP ${Math.ceil(first.hp)}/${first.maxHp} · Status: ${stateLabel} · Ladung: ${cargoPct}%`,
+      meta: `HP ${Math.ceil(first.hp)}/${first.maxHp}${shieldText} · Status: ${stateLabel} · Ladung: ${cargoPct}%`,
       isHarvester: true
     };
   }
@@ -32,7 +55,7 @@ export function formatUnitSelectionSummary(selectedUnits: UnitEntity[]): {
     const cargoLabel = formatSupplyCargoLabel(first.supply.cargoKind, first.supply.amount);
     return {
       title: `${UNIT_DISPLAY_NAMES.team_supply_transporter} (Autonom)`,
-      meta: `HP ${Math.ceil(first.hp)}/${first.maxHp} · Fracht: ${cargoLabel} → Verbündetes HQ (nicht steuerbar)`,
+      meta: `HP ${Math.ceil(first.hp)}/${first.maxHp}${shieldText} · Fracht: ${cargoLabel} → Verbündetes HQ (nicht steuerbar)`,
       isHarvester: true
     };
   }
@@ -40,8 +63,19 @@ export function formatUnitSelectionSummary(selectedUnits: UnitEntity[]): {
   if (selectedUnits.every((u) => u.type === first.type)) {
     const name = UNIT_DISPLAY_NAMES[first.type];
     const domainLabel = firstDef.domain === 'air' ? 'Luft (VTOL)' : 'Boden (A*)';
-    const cap = getTransportCapacityInfo(first);
+    const cap = getTransportCapacityInfo(first, economy);
     const extraCargo = cap.isTransport ? ` · Fracht: ${cap.label}` : '';
+    const effDps = Math.round(firstDef.dps * getUnitFirepowerMultiplier(first.type, economy));
+    const weaponText = canUnitSwitchWeaponMode(first)
+      ? (first.weaponSwitchRemainingSec ?? 0) > 0
+        ? ` · Umrüstung → ${first.weaponTargetMode === 'energy' ? 'Energie' : 'Kinetik'} (${(first.weaponSwitchRemainingSec ?? 0).toFixed(1)}s)`
+        : ` · Waffe: ${getEffectiveWeaponMode(first) === 'energy' ? 'Energie' : 'Kinetik'}`
+      : '';
+    const stealthText = first.stealthed
+      ? first.detectedByEnemy
+        ? ' · TARNUNG (ENTTARNT!)'
+        : ' · TARNUNG AKTIV (+Sicht)'
+      : '';
     const orbitalExtra =
       first.type === 'orbital_transporter' && first.orbital
         ? (first.orbital.metalCargo ?? 0) > 0
@@ -54,7 +88,7 @@ export function formatUnitSelectionSummary(selectedUnits: UnitEntity[]): {
         : '';
     return {
       title: count === 1 ? name : `${count}× ${name}`,
-      meta: `HP ${Math.ceil(first.hp)}/${first.maxHp} · DPS ${firstDef.dps} · RW ${firstDef.range} · ${domainLabel}${extraCargo}${orbitalExtra} · ${UNIT_COUNTER_HINTS[first.type]}`,
+      meta: `HP ${Math.ceil(first.hp)}/${first.maxHp}${shieldText} · DPS ${effDps} · RW ${firstDef.range} · ${domainLabel}${weaponText}${stealthText}${extraCargo}${orbitalExtra} · ${UNIT_COUNTER_HINTS[first.type]}`,
       isHarvester: false
     };
   }
@@ -77,25 +111,50 @@ export interface UnitContextCallbacks {
   onLaunchOrbital: (unitId: number) => void;
   onToggleAutoHe3: (unitId: number) => void;
   onDeployMoonHq: (unitId: number) => void;
+  onSwitchUnitWeaponMode: (targetMode?: WeaponDamageMode) => void;
+  onToggleStealth: (enabled?: boolean) => void;
+  onBuyTechUpgrade: (upgradeId: TechUpgradeId, buildingId?: number) => void;
 }
 
 /**
- * Erzeugt die Kontext-Schaltflächen für ausgewählte Transporter
- * (Taktischer Transporter / Dropship, Aufklärungs-Buggy, Orbital-Transporter).
+ * Schlüssel für die Kontext-Schaltflächen ausgewählter Einheiten
+ * (Tarnmodus, Kinetik/Energie-Waffenwechsel, Fahrzeugtransport & Orbital-Aktionen).
  */
 export function buildUnitContextKey(
-  unit: UnitEntity,
+  selectedUnits: UnitEntity[],
   economy: PlayerEconomy,
   hasMoonOutpost = false
 ): string {
-  const cap = getTransportCapacityInfo(unit);
-  if (!cap.isTransport) return '';
-  const orb = unit.orbital;
+  if (selectedUnits.length === 0) return '';
+  const first = selectedUnits[0];
+  const stealthUnits = selectedUnits.filter((u) => canUnitStealth(u));
+  const stealthOnCount = stealthUnits.filter((u) => u.stealthed).length;
+  const switchUnits = selectedUnits.filter((u) => canUnitSwitchWeaponMode(u));
+  const energyCount = switchUnits.filter((u) => getEffectiveWeaponMode(u) === 'energy').length;
+  const maxSwRem = switchUnits.reduce((m, u) => Math.max(m, u.weaponSwitchRemainingSec ?? 0), 0);
+  const maxSwCd = switchUnits.reduce((m, u) => Math.max(m, u.weaponSwitchCooldownSec ?? 0), 0);
+  const single = selectedUnits.length === 1 ? first : null;
+  const cap = single ? getTransportCapacityInfo(single, economy) : null;
+  const orb = single?.orbital;
+
+  if (stealthUnits.length === 0 && switchUnits.length === 0 && !cap?.isTransport) {
+    return '';
+  }
+
   return [
-    unit.id,
-    unit.type,
-    unit.planet,
-    cap.usedSlots,
+    selectedUnits.length,
+    single ? single.id : 'multi',
+    first.type,
+    first.planet,
+    stealthUnits.length,
+    stealthOnCount,
+    switchUnits.length,
+    energyCount,
+    Math.ceil(maxSwRem * 2),
+    Math.ceil(maxSwCd),
+    hasTechUpgrade(economy, 'energy_weapons') ? 'ew1' : 'ew0',
+    hasTechUpgrade(economy, 'vehicle_transport') ? 'vt1' : 'vt0',
+    cap?.usedSlots ?? 0,
     orb?.hasMoonHqKit ? 'kit' : '-',
     orb?.he3Cargo ?? 0,
     orb?.metalCargo ?? 0,
@@ -104,19 +163,29 @@ export function buildUnitContextKey(
       ? Math.ceil(orb.deployingHqSec)
       : '-',
     hasMoonOutpost ? 'mo1' : 'mo0',
-    Math.floor(economy.metalEarth / 50)
+    Math.floor(getPlanetMetal(economy, first.planet) / 25)
   ].join('|');
 }
 
 export function renderUnitContextActions(
   container: HTMLElement,
-  unit: UnitEntity,
+  selectedUnits: UnitEntity[],
   economy: PlayerEconomy,
   callbacks: UnitContextCallbacks,
   hasMoonOutpost = false
 ): void {
-  const cap = getTransportCapacityInfo(unit);
-  if (!cap.isTransport) {
+  if (selectedUnits.length === 0) {
+    container.classList.add('hidden');
+    container.innerHTML = '';
+    return;
+  }
+
+  const stealthUnits = selectedUnits.filter((u) => canUnitStealth(u));
+  const switchUnits = selectedUnits.filter((u) => canUnitSwitchWeaponMode(u));
+  const single = selectedUnits.length === 1 ? selectedUnits[0] : null;
+  const cap = single ? getTransportCapacityInfo(single, economy) : null;
+
+  if (stealthUnits.length === 0 && switchUnits.length === 0 && !cap?.isTransport) {
     container.classList.add('hidden');
     container.innerHTML = '';
     return;
@@ -125,135 +194,116 @@ export function renderUnitContextActions(
   container.innerHTML = '';
   container.classList.remove('hidden');
 
-  const addBtn = (label: string, className: string, disabled: boolean, onClick: () => void) => {
+  const addBtn = (
+    label: string,
+    className: string,
+    disabled: boolean,
+    onClick: () => void,
+    title?: string
+  ) => {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `hud-btn ${className}`;
     btn.disabled = disabled;
     btn.textContent = label;
+    if (title) btn.title = title;
     btn.addEventListener('click', onClick);
     container.appendChild(btn);
   };
 
-  if (unit.type === 'tactical_dropship' || unit.type === 'recon_buggy') {
+  // 1. Tarnmodus-Umschalter für Aufklärer & Buggy
+  if (stealthUnits.length > 0) {
+    const anyUnstealthed = stealthUnits.some((u) => !u.stealthed);
+    const allStealthed = !anyUnstealthed;
+    addBtn(
+      allStealthed ? 'Tarnmodus: AN' : 'Tarnmodus: AUS',
+      allStealthed ? 'btn-stealth-on' : 'btn-stealth-off',
+      false,
+      () => callbacks.onToggleStealth(anyUnstealthed),
+      'Langsamer, +4 Sichtfeld, kein Auto-Angriff, erkennt getarnte Feinde auf 6 F'
+    );
+  }
+
+  // 2. Kinetik / Energie-Waffenwechsel für Kampfeinheiten
+  if (switchUnits.length > 0) {
+    const rules = UNITS_CONFIG.weaponModeRules;
+    const unlocked = hasTechUpgrade(economy, 'energy_weapons');
+    const ready = switchUnits.filter(
+      (u) => (u.weaponSwitchRemainingSec ?? 0) <= 0 && (u.weaponSwitchCooldownSec ?? 0) <= 0
+    );
+    const planetMetal = getPlanetMetal(economy, selectedUnits[0].planet);
+
+    if (!unlocked) {
+      addBtn(
+        'Energiewaffen (Labor nötig)',
+        'btn-weapon-locked',
+        true,
+        () => {},
+        'Im Labor (Fusionsreaktor) Energiewaffen für Einheiten freischalten'
+      );
+    } else if (ready.length === 0) {
+      const remSw = Math.max(...switchUnits.map((u) => u.weaponSwitchRemainingSec ?? 0));
+      const remCd = Math.max(...switchUnits.map((u) => u.weaponSwitchCooldownSec ?? 0));
+      addBtn(
+        remSw > 0 ? `Umrüstung (${remSw.toFixed(1)}s)` : `Waffen-CD (${Math.ceil(remCd)}s)`,
+        'btn-weapon-locked',
+        true,
+        () => {}
+      );
+    } else {
+      const targetMode: WeaponDamageMode = ready.some(
+        (u) => getEffectiveWeaponMode(u) === 'kinetic'
+      )
+        ? 'energy'
+        : 'kinetic';
+      const switchCount = ready.filter((u) => getEffectiveWeaponMode(u) !== targetMode).length;
+      const totalCost = switchCount * rules.unitSwitchCostFe;
+      const affordable = planetMetal >= rules.unitSwitchCostFe;
+      addBtn(
+        targetMode === 'energy'
+          ? `⚡ Energie (${totalCost} Fe · ${rules.switchTimeSec}s)`
+          : `⇄ Kinetik (${totalCost} Fe · ${rules.switchTimeSec}s)`,
+        targetMode === 'energy' ? 'btn-weapon-energy' : 'btn-weapon-kinetic',
+        !affordable,
+        () => callbacks.onSwitchUnitWeaponMode(targetMode),
+        targetMode === 'energy'
+          ? 'Stark gegen Energieschilde · 5s Umrüstung + 10s Cooldown'
+          : 'Stark gegen Basis-HP/Panzerung · 5s Umrüstung + 10s Cooldown'
+      );
+    }
+  }
+
+  // 3. Transporter-Kontextaktionen (bei Einzelauswahl)
+  if (!single || !cap?.isTransport) return;
+
+  if (single.type === 'tactical_dropship' || single.type === 'recon_buggy') {
     addBtn(
       `Einladen (${cap.usedSlots}/${cap.maxSlots})`,
       'btn-transport',
       cap.usedSlots >= cap.maxSlots,
-      () => callbacks.onLoadNearbyTransport(unit.id)
+      () => callbacks.onLoadNearbyTransport(single.id)
     );
     addBtn(
-      `Ausladen (${unit.cargo.length})`,
+      `Ausladen (${single.cargo.length})`,
       'btn-transport',
-      unit.cargo.length === 0,
-      () => callbacks.onUnloadTransport(unit.id)
+      single.cargo.length === 0,
+      () => callbacks.onUnloadTransport(single.id)
     );
+    if (single.type === 'tactical_dropship' && !hasTechUpgrade(economy, 'vehicle_transport')) {
+      const vt = getTechUpgradeDefinition('vehicle_transport');
+      const affordable = getPlanetMetal(economy, single.planet) >= vt.costMetal;
+      addBtn(
+        `Fahrzeugtransport (${vt.costMetal} Fe)`,
+        'btn-orbital-action',
+        !affordable,
+        () => callbacks.onBuyTechUpgrade('vehicle_transport'),
+        vt.description
+      );
+    }
     return;
   }
 
-  if (unit.type === 'orbital_transporter' && unit.orbital) {
-    const def = getUnitDefinition('orbital_transporter');
-    const kitCost = def.moonHqKitCost ?? 1000;
-    const metalCargoAmount = def.cargoMetal ?? 500;
-    const currentMetalCargo = unit.orbital.metalCargo ?? 0;
-    const isDeploying = unit.orbital.deployingHqSec !== null;
-    const autoHe3On = Boolean(unit.orbital.autoHe3Transport);
-    const autoHe3Disabled =
-      !autoHe3On &&
-      (isDeploying || unit.orbital.hasMoonHqKit || unit.cargo.length > 0 || currentMetalCargo > 0);
-
-    addBtn(
-      autoHe3On ? 'Auto-³He-Transport: AN' : 'Auto-³He-Transport: AUS',
-      autoHe3On ? 'btn-respawn-on' : 'btn-respawn-off',
-      autoHe3Disabled,
-      () => callbacks.onToggleAutoHe3(unit.id)
-    );
-
-    if (unit.planet === 'earth') {
-      const kitLabel = unit.orbital.hasMoonHqKit
-        ? 'Außenposten-Kit geladen'
-        : hasMoonOutpost
-          ? 'Max. 1 Mond-Außenposten'
-          : `Mond-Außenposten-Kit (${kitCost} Fe)`;
-      addBtn(
-        kitLabel,
-        'btn-orbital-action',
-        unit.orbital.hasMoonHqKit ||
-          hasMoonOutpost ||
-          unit.cargo.length > 0 ||
-          currentMetalCargo > 0 ||
-          economy.metalEarth < kitCost,
-        () => callbacks.onLoadMoonHqKit(unit.id)
-      );
-      if (currentMetalCargo > 0) {
-        addBtn(
-          `Fe entladen (${currentMetalCargo} Fe)`,
-          'btn-orbital-action',
-          false,
-          () => callbacks.onUnloadMetalOrbital(unit.id)
-        );
-      } else {
-        addBtn(
-          `Fe laden (${metalCargoAmount} Fe)`,
-          'btn-orbital-action',
-          unit.orbital.hasMoonHqKit ||
-            unit.cargo.length > 0 ||
-            unit.orbital.he3Cargo > 0 ||
-            economy.metalEarth < metalCargoAmount,
-          () => callbacks.onLoadMetalOrbital(unit.id)
-        );
-      }
-      addBtn(
-        `Truppen laden (${cap.usedSlots}/${cap.maxSlots})`,
-        'btn-transport',
-        unit.orbital.hasMoonHqKit || currentMetalCargo > 0 || cap.usedSlots >= cap.maxSlots,
-        () => callbacks.onLoadNearbyTransport(unit.id)
-      );
-      if (unit.cargo.length > 0) {
-        addBtn(`Ausladen (${unit.cargo.length})`, 'btn-transport', false, () =>
-          callbacks.onUnloadTransport(unit.id)
-        );
-      }
-      addBtn(
-        `Zum Mond starten (${def.orbitTransitSec ?? 15}s)`,
-        'btn-orbital-action',
-        false,
-        () => callbacks.onLaunchOrbital(unit.id)
-      );
-    } else {
-      if (unit.orbital.hasMoonHqKit) {
-        const deployLabel = isDeploying
-          ? `Entfaltet Außenposten (${Math.ceil(unit.orbital.deployingHqSec!)}s)`
-          : hasMoonOutpost
-            ? 'Max. 1 Mond-Außenposten aktiv'
-            : `Mond-Außenposten entfalten (${def.moonHqDeploySec ?? 10}s)`;
-        addBtn(
-          deployLabel,
-          'btn-orbital-action',
-          isDeploying || hasMoonOutpost,
-          () => callbacks.onDeployMoonHq(unit.id)
-        );
-      } else {
-        addBtn(
-          `³He laden (${unit.orbital.he3Cargo}/${def.cargoHe3 ?? 150})`,
-          'btn-orbital-action',
-          unit.cargo.length > 0 || unit.orbital.he3Cargo >= (def.cargoHe3 ?? 150),
-          () => callbacks.onLoadHe3Orbital(unit.id)
-        );
-      }
-
-      if (unit.cargo.length > 0) {
-        addBtn(`Truppen ausladen (${unit.cargo.length})`, 'btn-transport', isDeploying, () =>
-          callbacks.onUnloadTransport(unit.id)
-        );
-      }
-
-      addBtn(
-        `Zur Erde starten (${def.orbitTransitSec ?? 15}s)`,
-        'btn-orbital-action',
-        isDeploying,
-        () => callbacks.onLaunchOrbital(unit.id)
-      );
-    }
+  if (single.type === 'orbital_transporter' && single.orbital) {
+    renderOrbitalContextButtons(single, cap, economy, callbacks, hasMoonOutpost, addBtn);
   }
 }

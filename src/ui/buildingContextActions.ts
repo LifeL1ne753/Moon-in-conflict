@@ -3,9 +3,15 @@ import {
   getBuildingDefinition,
   getProducibleUnitsForBuilding,
   UNIT_SHORT_NAMES,
+  type TechUpgradeId,
   type UnitTypeId
 } from '../config';
 import { getBuildingTotalInvestedFe } from '../simulation/buildingUpgrades';
+import {
+  getEffectiveWeaponMode,
+  getTurretWeaponModeExtraMw,
+  hasTechUpgrade
+} from '../simulation/combatSystems';
 import {
   computeReactorEffectiveEnergy,
   getPlanetMetal,
@@ -41,13 +47,25 @@ export function formatBuildingSelectionMeta(
       : building.type === 'reactor' && building.status === 'completed'
         ? computeReactorEffectiveEnergy(building, economy, activePlanet)
         : def.energy;
-  const energyLabel = energyEff === 0 ? '0 MW' : energyEff > 0 ? `+${energyEff} MW` : `${energyEff} MW`;
+  const extraWeaponMw = getTurretWeaponModeExtraMw(building);
+  const effectiveDisplayEnergy =
+    extraWeaponMw > 0 ? energyEff - extraWeaponMw : energyEff;
+  const energyLabel =
+    effectiveDisplayEnergy === 0
+      ? '0 MW'
+      : effectiveDisplayEnergy > 0
+        ? `+${effectiveDisplayEnergy} MW`
+        : `${effectiveDisplayEnergy} MW`;
   const level = building.level ?? 1;
   const upgradeNote =
     building.upgradingToLevel !== null && building.upgradeTimeSec > 0
       ? ` · Ausbau → St. ${building.upgradingToLevel} (${Math.round((building.upgradeProgressSec / building.upgradeTimeSec) * 100)}%)`
       : '';
-  const hpText = `St. ${level}/3 · HP ${Math.ceil(building.hp)}/${building.maxHp}${upgradeNote}`;
+  const shieldText =
+    (building.maxShield ?? 0) > 0
+      ? ` · Schild ${Math.ceil(building.shield ?? 0)}/${building.maxShield}`
+      : '';
+  const hpText = `St. ${level}/3 · HP ${Math.ceil(building.hp)}/${building.maxHp}${shieldText}${upgradeNote}`;
 
   if (building.status === 'constructing') {
     return `Bauzeit ${building.buildTimeSec}s${pEnergy.isLowPower ? ' (Energiemangel: -25 % Bau)' : ''} · ${hpText}`;
@@ -72,10 +90,13 @@ export function formatBuildingSelectionMeta(
     return `${hpText} · ${energyLabel} · Lager: ${Math.floor(building.storedHe3)} ³He · Katapult in ${nextPodSec}s${lowNote}`;
   }
   if (building.type === 'fusion_reactor') {
-    const status = economy.he3BoostActive
-      ? '³He-Fusionsboost AKTIV (+25 % Reaktor-MW · +30 % Turm-Feuerrate · -25 % Turm-Schaden)'
-      : 'Kein ³He auf Erde (Grundbetrieb +20 MW)';
-    return `${hpText} · ${energyLabel} · ${status}`;
+    const energyResearch = hasTechUpgrade(economy, 'energy_weapons')
+      ? 'Energiewaffen (Einheiten) AKTIV'
+      : 'Schaltet Energiewaffen & Upgrades frei';
+    const fusionStatus = economy.he3BoostActive
+      ? '³He-Boost AKTIV (+25 % Reaktor-MW · +30 % Turm-Feuerrate)'
+      : 'Grundbetrieb +20 MW';
+    return `${hpText} · ${energyLabel} · ${energyResearch} · ${fusionStatus}`;
   }
   if (building.type === 'reactor') {
     const extras: string[] = [];
@@ -108,11 +129,19 @@ export function formatBuildingSelectionMeta(
         : switchCd > 0
           ? `Modus: ${modeLabel} · Umschalt-CD ${Math.ceil(switchCd)}s`
           : `Modus: ${modeLabel}`;
+    const wMode = getEffectiveWeaponMode(building);
+    const wRem = building.weaponSwitchRemainingSec ?? 0;
+    const weaponTag =
+      wRem > 0
+        ? `Waffe → ${building.weaponTargetMode === 'energy' ? 'Energie' : 'Kinetik'} (${wRem.toFixed(1)}s)`
+        : wMode === 'energy'
+          ? `Energie (+${extraWeaponMw} MW)`
+          : 'Kinetik';
     const fireEnergy = building.isFiring
-      ? `${energyEff - spike} MW (FEUERT +${spike} MW)`
+      ? `${effectiveDisplayEnergy - spike} MW (FEUERT +${spike} MW)`
       : `${energyLabel} (+${spike} MW im Feuer)`;
     const lowPowerNote = pEnergy.isLowPower ? ' · Energiemangel: -50 % Feuerrate' : '';
-    return `${hpText} · ${modeStatus} · ${fireEnergy} · RW ${modeSpec.range}F${lowPowerNote}`;
+    return `${hpText} · ${modeStatus} · ${weaponTag} · ${fireEnergy} · RW ${modeSpec.range}F${lowPowerNote}`;
   }
   if (building.type === 'wall') {
     const hasSelfRepair = building.extensions?.includes('wall_self_repair') ?? false;
@@ -147,6 +176,8 @@ export interface BuildingContextCallbacks {
   onBuyBuildingExtension: (buildingId: number, extensionId: BuildingExtensionId) => void;
   onActivateReactorOverclock: (buildingId: number) => void;
   onSwitchTurretMode: (buildingId: number) => void;
+  onSwitchBuildingWeaponMode: (buildingId: number) => void;
+  onBuyTechUpgrade: (upgradeId: TechUpgradeId, buildingId?: number) => void;
 }
 
 /**

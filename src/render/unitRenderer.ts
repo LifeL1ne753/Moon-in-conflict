@@ -10,16 +10,18 @@ import {
   type TeamColorPreset
 } from '../config/themes';
 import { getUnitVisualRadius } from '../input/hitTesting';
-import { isUnitVisibleTo } from '../simulation/fogOfWar';
+import { isUnitVisibleAndDetectedTo } from '../simulation/stealth';
 import { isEnemyTeamOwner } from '../simulation/teams';
 import { getTransportCapacityInfo } from '../simulation/transport';
 import type {
   FogOfWarState,
   GameMapData,
   PlanetId,
+  PlayerEconomy,
   TargetFeedback,
   UnitEntity
 } from '../types/game';
+import { drawUnitShieldAndStatus } from './shieldAndStealthOverlays';
 import { drawUnitSprite } from './unitSprites';
 
 export interface UnitRenderOptions {
@@ -27,6 +29,7 @@ export interface UnitRenderOptions {
   continent?: EarthContinentId;
   map: GameMapData;
   playerFog: FogOfWarState;
+  playerEconomy?: PlayerEconomy;
   playerColor: TeamColorPreset;
   opponentColor: TeamColorPreset;
   ownerColors?: OwnerColorMap;
@@ -66,7 +69,7 @@ export class UnitRenderer {
       const unit = units[i];
       if (
         isEnemyTeamOwner(unit.owner) &&
-        !isUnitVisibleTo(unit, options.playerFog, options.map)
+        !isUnitVisibleAndDetectedTo(unit, options.playerFog, options.map)
       ) {
         continue;
       }
@@ -102,7 +105,17 @@ export class UnitRenderer {
         options.playerColor,
         options.opponentColor
       );
-      this.drawUnit(ctx, unit, theme, color, options.timeSec, options.nowMs, false);
+      this.drawUnit(
+        ctx,
+        unit,
+        theme,
+        color,
+        options.timeSec,
+        options.nowMs,
+        false,
+        options.map.tileSize,
+        options.playerEconomy
+      );
     }
 
     for (let i = 0; i < airUnits.length; i++) {
@@ -113,7 +126,17 @@ export class UnitRenderer {
         options.playerColor,
         options.opponentColor
       );
-      this.drawUnit(ctx, unit, theme, color, options.timeSec, options.nowMs, true);
+      this.drawUnit(
+        ctx,
+        unit,
+        theme,
+        color,
+        options.timeSec,
+        options.nowMs,
+        true,
+        options.map.tileSize,
+        options.playerEconomy
+      );
     }
   }
 
@@ -275,9 +298,12 @@ export class UnitRenderer {
     color: TeamColorPreset,
     timeSec: number,
     nowMs: number,
-    isAir: boolean
+    isAir: boolean,
+    tileSize: number,
+    playerEconomy?: PlayerEconomy
   ): void {
     const radius = getUnitVisualRadius(unit.type);
+    const stealthAlpha = unit.stealthed ? (unit.detectedByEnemy ? 0.78 : 0.54) : 1.0;
 
     // Bodenschatten (Lufteinheiten: +16 px Höhenversatz)
     if (isAir) {
@@ -298,6 +324,7 @@ export class UnitRenderer {
 
     const hoverScale = isAir ? 1 + 0.025 * Math.sin(unit.hoverPhase) : 1;
     ctx.save();
+    ctx.globalAlpha = stealthAlpha;
     ctx.translate(unit.x, unit.y);
     if (isAir) ctx.scale(hoverScale, hoverScale);
     drawUnitSprite(ctx, unit, radius, color, timeSec);
@@ -311,6 +338,9 @@ export class UnitRenderer {
       ctx.fill();
     }
 
+    // Energieschild, Tarnstatus & Kinetik/Energie-Status
+    drawUnitShieldAndStatus(ctx, unit, radius, color, timeSec, nowMs, tileSize);
+
     // Fracht-Badge für Transporter & 2v2 Team-Versorgungstransporter
     let badgeText = '';
     if (unit.type === 'team_supply_transporter' && unit.supply) {
@@ -318,7 +348,10 @@ export class UnitRenderer {
       else if (unit.supply.cargoKind === 'he3') badgeText = `${unit.supply.amount} ³He`;
       else badgeText = `⚡+${unit.supply.amount}`;
     } else {
-      const cap = getTransportCapacityInfo(unit);
+      const cap = getTransportCapacityInfo(
+        unit,
+        unit.owner === 'player' ? playerEconomy : undefined
+      );
       if (cap.isTransport) {
         if (unit.orbital?.hasMoonHqKit) {
           badgeText =

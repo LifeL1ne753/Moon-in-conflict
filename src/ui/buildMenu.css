@@ -531,6 +531,92 @@
   color: #ffffff;
 }
 
+/* Schritt V3C: Energieschilde, Kinetik-/Energiewaffen, Tarnmodus & Tech-Upgrades */
+.turret-mode-pill.mode-energy {
+  border-color: rgba(168, 85, 247, 0.78);
+  background: rgba(88, 28, 135, 0.3);
+}
+
+.turret-mode-pill.mode-energy .turret-mode-badge {
+  background: rgba(168, 85, 247, 0.28);
+  color: #e9d5ff;
+}
+
+.turret-mode-pill.mode-kinetic {
+  border-color: rgba(148, 163, 184, 0.55);
+  background: rgba(30, 41, 59, 0.65);
+}
+
+.turret-mode-pill.mode-kinetic .turret-mode-badge {
+  background: rgba(148, 163, 184, 0.25);
+  color: #f1f5f9;
+}
+
+.upgrade-action-btn.weapon-switch-btn.switch-to-energy,
+.upgrade-action-btn.tech-upgrade-btn {
+  border-color: rgba(168, 85, 247, 0.62);
+}
+
+.upgrade-action-btn.weapon-switch-btn.switch-to-energy:hover:not(:disabled),
+.upgrade-action-btn.tech-upgrade-btn:hover:not(:disabled) {
+  border-color: #c084fc;
+  background: rgba(88, 28, 135, 0.36);
+}
+
+.weapon-reconfig-energy {
+  border-color: rgba(168, 85, 247, 0.8);
+}
+
+.weapon-reconfig-energy .upgrade-progress-top {
+  color: #e9d5ff;
+}
+
+.weapon-reconfig-energy .upgrade-progress-fill {
+  background: linear-gradient(90deg, #9333ea, #38bdf8);
+}
+
+.tech-active-pill {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: rgba(14, 116, 144, 0.2);
+}
+
+.tech-active-pill .extension-active-title {
+  color: #7dd3fc;
+}
+
+.btn-stealth-on {
+  background: rgba(14, 116, 144, 0.38);
+  border-color: #38bdf8;
+  color: #e0f2fe;
+  font-weight: 700;
+}
+
+.btn-stealth-off {
+  background: rgba(30, 41, 59, 0.9);
+  border-color: rgba(56, 189, 248, 0.52);
+  color: #bae6fd;
+}
+
+.btn-weapon-energy {
+  background: rgba(88, 28, 135, 0.36);
+  border-color: rgba(192, 132, 252, 0.8);
+  color: #f3e8ff;
+  font-weight: 700;
+}
+
+.btn-weapon-kinetic {
+  background: rgba(120, 53, 15, 0.32);
+  border-color: rgba(245, 158, 11, 0.78);
+  color: #fef3c7;
+  font-weight: 700;
+}
+
+.btn-weapon-locked {
+  background: rgba(15, 23, 42, 0.85);
+  border-color: rgba(100, 116, 139, 0.55);
+  color: #94a3b8;
+}
+
 @media (max-width: 820px) {
   .build-menu-list {
     max-height: clamp(110px, 26dvh, 185px);

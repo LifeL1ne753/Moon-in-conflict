@@ -1,4 +1,4 @@
-import { getBuildingDefinition, getUnitDefinition } from '../config';
+import { getBuildingDefinition } from '../config';
 import type {
   BuildingEntity,
   FogOfWarState,
@@ -6,6 +6,7 @@ import type {
   OwnerId,
   UnitEntity
 } from '../types/game';
+import { getUnitEffectiveSight } from './stealth';
 import { areAllies, getTeamCode } from './teams';
 
 const CIRCLE_OFFSET_CACHE = new Map<number, Int16Array>();
@@ -134,7 +135,7 @@ export function syncFogOfWarIfDirty(
     const u = units[i];
     if (!areAllies(u.owner, owner)) continue;
     teamUnitCount++;
-    const tileIdx = Math.floor(u.y / ts) * cols + Math.floor(u.x / ts);
+    const tileIdx = (Math.floor(u.y / ts) * cols + Math.floor(u.x / ts)) * 2 + (u.stealthed ? 1 : 0);
     if (tracker.unitTiles.get(u.id) !== tileIdx) {
       dirty = true;
     }
@@ -168,7 +169,10 @@ export function syncFogOfWarIfDirty(
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
     if (!areAllies(u.owner, owner)) continue;
-    tracker.unitTiles.set(u.id, Math.floor(u.y / ts) * cols + Math.floor(u.x / ts));
+    tracker.unitTiles.set(
+      u.id,
+      (Math.floor(u.y / ts) * cols + Math.floor(u.x / ts)) * 2 + (u.stealthed ? 1 : 0)
+    );
   }
   tracker.buildingSig = buildingSig;
   tracker.lowPowerSig = lowPowerSig;
@@ -225,14 +229,14 @@ export function recomputeFogOfWar(
     stampPrecomputedCircle(tiles, cols, rows, cx, cy, sightTiles, map.blocked, map.buildingOwner, ownTeamCode, flags);
   }
 
-  // Alle Einheiten des eigenen Teams (inkl. Erzsammler & Team-Versorgungstransporter)
+  // Alle Einheiten des eigenen Teams (inkl. erhöhtem Sichtfeld getarnter Aufklärer/Buggies)
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
     if (!areAllies(u.owner, owner)) continue;
-    const def = getUnitDefinition(u.type);
+    const sightTiles = getUnitEffectiveSight(u);
     const cx = Math.floor(u.x / map.tileSize);
     const cy = Math.floor(u.y / map.tileSize);
-    stampPrecomputedCircle(tiles, cols, rows, cx, cy, def.sight, map.blocked, map.buildingOwner, ownTeamCode, flags);
+    stampPrecomputedCircle(tiles, cols, rows, cx, cy, sightTiles, map.blocked, map.buildingOwner, ownTeamCode, flags);
   }
 
   // Sonderregel docs/01 Abschnitt 3.2: Ist das Erd-HQ eines Gegners zerstört, wird dessen Mond-Außenposten aufgedeckt

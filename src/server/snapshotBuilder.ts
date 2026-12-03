@@ -5,10 +5,13 @@ import {
 } from '../network/protocol';
 import {
   isBuildingVisibleTo,
-  isTileActivelyVisible,
-  isUnitVisibleTo
+  isTileActivelyVisible
 } from '../simulation/fogOfWar';
 import { getRevealedEnemyMoonOwners, type PlanetWorldState } from '../simulation/matchState';
+import {
+  isUnitVisibleAndDetectedTo,
+  updateStealthDetection
+} from '../simulation/stealth';
 import {
   ALL_OWNERS,
   areAllies,
@@ -57,6 +60,7 @@ function cloneUnitForViewer(unit: UnitEntity, viewer: OwnerId): UnitEntity {
     owner: mapOwnerToViewerPerspective(unit.owner, viewer),
     originalOwner: undefined,
     selected: false,
+    weaponSwitchCooldownSec: isAllied ? unit.weaponSwitchCooldownSec : 0,
     anchorPos: { x: unit.anchorPos.x, y: unit.anchorPos.y },
     path: isAllied ? unit.path.map((p) => ({ x: p.x, y: p.y })) : [],
     cargo: isOwn ? unit.cargo.map((c) => cloneUnitForViewer(c, viewer)) : [],
@@ -91,6 +95,7 @@ function cloneBuildingForViewer(building: BuildingEntity, viewer: OwnerId): Buil
     extensions: [...(building.extensions ?? [])],
     overclockCooldownSec: isAllied ? building.overclockCooldownSec : 0,
     turretSwitchCooldownSec: isAllied ? building.turretSwitchCooldownSec : 0,
+    weaponSwitchCooldownSec: isAllied ? building.weaponSwitchCooldownSec : 0,
     productionQueue: isOwn ? building.productionQueue.map((q) => ({ ...q })) : [],
     rallyPoint: isOwn && building.rallyPoint ? { ...building.rallyPoint } : null
   };
@@ -119,11 +124,12 @@ function buildPlanetSnapshot(
     }
   }
 
-  // 2. Einheiten nach geteilter Team-Sicht (Fog of War) filtern
+  // 2. Serverseitige Enttarnung aktualisieren und Einheiten nach Team-Sicht + Tarnung filtern
+  updateStealthDetection(0, world.units, world.buildings, map);
   const visibleUnits: UnitEntity[] = [];
   const visibleUnitIds = new Set<number>();
   for (const u of world.units) {
-    if (areAllies(u.owner, viewer) || isUnitVisibleTo(u, viewerFog, map)) {
+    if (areAllies(u.owner, viewer) || isUnitVisibleAndDetectedTo(u, viewerFog, map)) {
       visibleUnits.push(cloneUnitForViewer(u, viewer));
       visibleUnitIds.add(u.id);
     }
@@ -245,6 +251,7 @@ function mapEconomyForViewer(economy: PlayerEconomy): PlayerEconomy {
   return {
     ...economy,
     owner: 'player',
+    techUpgrades: [...(economy.techUpgrades ?? [])],
     planets: {
       earth: { ...economy.planets.earth },
       moon: { ...economy.planets.moon }

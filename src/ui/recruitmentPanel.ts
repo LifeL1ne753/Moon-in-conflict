@@ -7,6 +7,7 @@ import {
 } from '../config';
 import { TEAM_COLOR_PRESETS, type TeamColorPreset } from '../config/themes';
 import { renderUnitMenuIconUrl } from '../render/unitIconCache';
+import { getEffectiveUnitCost, getUnitFirepowerMultiplier } from '../simulation/combatSystems';
 import { getPlanetMetal } from '../simulation/economy';
 import type { BuildingEntity, PlayerEconomy } from '../types/game';
 import {
@@ -68,7 +69,8 @@ export class RecruitmentPanelController {
 
     const planetMetal = getPlanetMetal(economy, building.planet);
     const metalBucket = Math.floor(planetMetal / 10);
-    const menuKey = `${building.id}|${building.type}|${building.planet}|${this.playerColor.id}|${metalBucket}`;
+    const upSig = (economy.techUpgrades ?? []).join(',');
+    const menuKey = `${building.id}|${building.type}|${building.planet}|${this.playerColor.id}|${metalBucket}|${upSig}`;
 
     if (menuKey !== this.lastMenuKey) {
       this.lastMenuKey = menuKey;
@@ -94,7 +96,10 @@ export class RecruitmentPanelController {
     const planetMetal = getPlanetMetal(economy, building.planet);
     for (const unitType of units) {
       const def = getUnitDefinition(unitType);
-      const cost = def.cost ?? 0;
+      const baseCost = def.cost ?? 0;
+      const cost = getEffectiveUnitCost(unitType, economy);
+      const dmgMult = getUnitFirepowerMultiplier(unitType, economy);
+      const upgraded = cost > baseCost || dmgMult > 1.0;
       const affordable = planetMetal >= cost;
       const iconUrl = renderUnitMenuIconUrl(unitType, this.playerColor, 36);
 
@@ -102,14 +107,15 @@ export class RecruitmentPanelController {
       btn.type = 'button';
       btn.className = affordable ? 'recruit-card' : 'recruit-card unaffordable';
       btn.disabled = !affordable;
-      btn.title = `${UNIT_SHORT_NAMES[unitType]} · ${cost} Fe · ${def.buildTime ?? 0}s Bauzeit`;
+      const dpsNote = dmgMult > 1.0 ? ` · +${Math.round((dmgMult - 1) * 100)} % DMG` : '';
+      btn.title = `${UNIT_SHORT_NAMES[unitType]} · ${cost} Fe · ${def.buildTime ?? 0}s Bauzeit${dpsNote}`;
 
       btn.innerHTML = `
         <div class="recruit-card-icon">
           <img class="recruit-card-img" src="${iconUrl}" width="36" height="36" alt="" draggable="false" />
         </div>
         <div class="recruit-card-body">
-          <span class="recruit-card-name">${UNIT_SHORT_NAMES[unitType]}</span>
+          <span class="recruit-card-name">${UNIT_SHORT_NAMES[unitType]}${upgraded ? ' ↑' : ''}</span>
           <span class="recruit-card-meta">
             <span class="recruit-card-cost">${cost} Fe</span>
             <span class="recruit-card-time">${def.buildTime ?? 0}s</span>

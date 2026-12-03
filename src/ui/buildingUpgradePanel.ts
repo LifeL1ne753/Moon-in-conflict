@@ -1,8 +1,13 @@
+import type { TechUpgradeId } from '../config';
 import {
   describeBuildingExtensions,
   describeBuildingUpgrade,
   isCommandBaseType
 } from '../simulation/buildingUpgrades';
+import {
+  describeBuildingWeaponModeSwitch,
+  describeTechUpgradesForBuilding
+} from '../simulation/combatSystems';
 import { getPlanetMetal } from '../simulation/economy';
 import {
   describeReactorOverclock,
@@ -17,12 +22,18 @@ import type {
   BuildingExtensionId,
   PlayerEconomy
 } from '../types/game';
+import {
+  renderTechUpgradesSection,
+  renderTurretWeaponModeSection
+} from './techUpgradeSection';
 
 export interface BuildingUpgradeCallbacks {
   onUpgradeBuilding: (buildingId: number) => void;
   onBuyBuildingExtension: (buildingId: number, extensionId: BuildingExtensionId) => void;
   onActivateReactorOverclock: (buildingId: number) => void;
   onSwitchTurretMode: (buildingId: number) => void;
+  onSwitchBuildingWeaponMode: (buildingId: number) => void;
+  onBuyTechUpgrade: (upgradeId: TechUpgradeId, buildingId?: number) => void;
 }
 
 /**
@@ -63,6 +74,8 @@ export class BuildingUpgradePanelController {
     const extensions = describeBuildingExtensions(building, economy);
     const overclock = describeReactorOverclock(building, economy);
     const turretSwitch = describeTurretModeSwitch(building);
+    const weaponSwitch = describeBuildingWeaponModeSwitch(building, economy);
+    const techUpgrades = describeTechUpgradesForBuilding(building, economy);
 
     const metalBucket = Math.floor(getPlanetMetal(economy, building.planet) / 5);
     const he3EarthBucket = Math.floor(economy.he3Earth / 5);
@@ -72,11 +85,17 @@ export class BuildingUpgradePanelController {
     const extKey = extensions
       .map((e) => `${e.id}:${e.installed ? 1 : 0}:${e.canPurchase ? 1 : 0}`)
       .join(',');
+    const techKey = techUpgrades
+      .map((t) => `${t.id}:${t.installed ? 1 : 0}:${t.canPurchase ? 1 : 0}`)
+      .join(',');
     const ocKey = overclock
       ? `${Math.ceil(overclock.activeRemainingSec)}:${Math.ceil(overclock.cooldownRemainingSec)}:${overclock.canActivate ? 1 : 0}`
       : '-';
     const turretKey = turretSwitch
       ? `${turretSwitch.currentMode}:${turretSwitch.targetMode ?? '-'}:${Math.ceil(turretSwitch.reconfigureRemainingSec * 5)}:${Math.ceil(turretSwitch.cooldownRemainingSec)}:${turretSwitch.canSwitch ? 1 : 0}`
+      : '-';
+    const weaponKey = weaponSwitch
+      ? `${weaponSwitch.currentMode}:${weaponSwitch.targetMode ?? '-'}:${Math.ceil(weaponSwitch.switchRemainingSec * 5)}:${Math.ceil(weaponSwitch.cooldownRemainingSec)}:${weaponSwitch.canSwitch ? 1 : 0}`
       : '-';
 
     const key = [
@@ -95,8 +114,10 @@ export class BuildingUpgradePanelController {
       he3EarthBucket,
       he3MoonBucket,
       extKey,
+      techKey,
       ocKey,
-      turretKey
+      turretKey,
+      weaponKey
     ].join('|');
 
     if (key === this.lastKey) return;
@@ -105,19 +126,35 @@ export class BuildingUpgradePanelController {
     this.panel.classList.remove('hidden');
     this.titleEl.textContent = isCommandBaseType(building.type)
       ? 'HQ-AUSBAU'
-      : building.type === 'reactor'
-        ? 'REAKTOR-STEUERUNG'
-        : turretSwitch
-          ? 'TURM-STEUERUNG'
-          : 'GEBÄUDE-AUSBAU';
+      : building.type === 'fusion_reactor'
+        ? 'LABOR-FORSCHUNG'
+        : building.type === 'reactor'
+          ? 'REAKTOR-STEUERUNG'
+          : turretSwitch
+            ? 'TURM-STEUERUNG'
+            : 'GEBÄUDE-AUSBAU';
     this.levelEl.textContent = `Stufe ${spec.currentLevel}/${spec.maxLevel}`;
     this.levelEl.classList.toggle('level-max', spec.currentLevel >= spec.maxLevel);
 
     this.bodyEl.innerHTML = '';
 
-    // 1. Multi-Turm Modus-Umschaltung (Boden <-> Luft) prominent ganz oben
+    // 1. Multi-Turm Modus-Umschaltung (Boden <-> Luft) & Kinetik/Energie-Waffenart
     if (turretSwitch) {
       this.renderTurretModeSection(building.id, turretSwitch);
+    }
+    if (weaponSwitch) {
+      renderTurretWeaponModeSection(this.bodyEl, building.id, weaponSwitch, this.callbacks);
+    }
+
+    // 1b. Labor-Forschung prominent oben beim Labor
+    if (building.type === 'fusion_reactor' && techUpgrades.length > 0) {
+      renderTechUpgradesSection(
+        this.bodyEl,
+        building.id,
+        techUpgrades,
+        'FORSCHUNG & EINHEITEN-UPGRADES',
+        this.callbacks
+      );
     }
 
     // 2. Gebäude-Stufe 1 -> 2 -> 3
@@ -222,6 +259,17 @@ export class BuildingUpgradePanelController {
     // 4. Reaktor-Overclocking (ab Stufe 3)
     if (overclock) {
       this.renderOverclockSection(building.id, overclock);
+    }
+
+    // 5. Permanente Einheiten-Upgrades in Kaserne, Fabrik, Flugfeld & Raumhafen
+    if (building.type !== 'fusion_reactor' && techUpgrades.length > 0) {
+      renderTechUpgradesSection(
+        this.bodyEl,
+        building.id,
+        techUpgrades,
+        'PERMANENTE EINHEITEN-UPGRADES',
+        this.callbacks
+      );
     }
   }
 

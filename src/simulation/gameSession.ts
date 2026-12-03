@@ -4,6 +4,7 @@ import {
   getUnitDefinition,
   UNIT_DISPLAY_NAMES,
   type BuildingTypeId,
+  type TechUpgradeId,
   type UnitTypeId
 } from '../config';
 import type {
@@ -23,7 +24,8 @@ import type {
   SupplyCargoKind,
   TileCoord,
   UnitEntity,
-  Vec2
+  Vec2,
+  WeaponDamageMode
 } from '../types/game';
 import { SkirmishBotAI } from './botAi';
 import { placeBuilding, resetBuildingIdCounters } from './buildings';
@@ -43,6 +45,7 @@ import {
   cmdAttackEnemyUnit,
   cmdBoardTransport,
   cmdBuyBuildingExtension,
+  cmdBuyTechUpgrade,
   cmdCancelQueue,
   cmdDeployMoonHq,
   cmdEnqueueUnit,
@@ -53,9 +56,12 @@ import {
   cmdLoadMoonHqKit,
   cmdLoadNearby,
   cmdSetRallyPoint,
+  cmdSwitchBuildingWeaponMode,
+  cmdSwitchSelectedUnitsWeaponMode,
   cmdSwitchTurretMode,
   cmdToggleAutoHe3Orbital,
   cmdToggleHarvesterRespawn,
+  cmdToggleSelectedUnitsStealth,
   cmdToggleSellBuilding,
   cmdUnloadMetalOrbital,
   cmdUnloadTransport,
@@ -381,6 +387,16 @@ export class GameSession implements ISimulationSession {
   }
   activateReactorOverclock(buildingId: number): void { cmdActivateReactorOverclock(this, buildingId); }
   switchTurretMode(buildingId: number): void { cmdSwitchTurretMode(this, buildingId); }
+  switchBuildingWeaponMode(buildingId: number): void { cmdSwitchBuildingWeaponMode(this, buildingId); }
+  switchSelectedUnitsWeaponMode(targetMode?: WeaponDamageMode): void {
+    cmdSwitchSelectedUnitsWeaponMode(this, targetMode);
+  }
+  toggleSelectedUnitsStealth(enabled?: boolean): void {
+    cmdToggleSelectedUnitsStealth(this, enabled);
+  }
+  buyTechUpgrade(upgradeId: TechUpgradeId, buildingId?: number): void {
+    cmdBuyTechUpgrade(this, upgradeId, buildingId);
+  }
   sendTeamSupply(cargoKind: SupplyCargoKind, amount: number): void {
     const res = dispatchTeamSupply(
       'player',

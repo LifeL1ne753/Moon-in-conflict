@@ -1,4 +1,4 @@
-import { BUILDING_DISPLAY_NAMES, type UnitTypeId } from '../config';
+import { BUILDING_DISPLAY_NAMES, type TechUpgradeId, type UnitTypeId } from '../config';
 import type {
   BuildingEntity,
   BuildingExtensionId,
@@ -7,14 +7,21 @@ import type {
   PlanetId,
   PlayerEconomy,
   UnitEntity,
-  Vec2
+  Vec2,
+  WeaponDamageMode
 } from '../types/game';
 import { cancelQueuedUnit, enqueueUnitProduction, startOrCancelSellBuilding } from './buildings';
 import { purchaseBuildingExtension, startBuildingUpgrade } from './buildingUpgrades';
+import {
+  purchaseTechUpgrade,
+  startBuildingWeaponModeSwitch,
+  startUnitsWeaponModeSwitch
+} from './combatSystems';
 import { syncMoonHe3Stock } from './economy';
 import { getBuildingCenterPx, issueManualAttackOrder } from './combat';
 import type { PlanetWorldState } from './matchState';
 import { activateReactorOverclock, startTurretModeSwitch } from './reactorAndTurretMechanics';
+import { toggleUnitsStealth } from './stealth';
 import {
   launchOrbitalMission,
   loadHe3FromMoonExtractors,
@@ -125,10 +132,17 @@ export function cmdBoardTransport(host: CommandHost, transport: UnitEntity, nowM
   const world = host.getActiveWorld();
   const selected = host.getSelectedUnits().filter((u) => u.id !== transport.id);
   if (selected.length === 0) return false;
-  const res = issueBoardOrder(selected, transport, world.map, world.pathfinder);
+  const res = issueBoardOrder(selected, transport, world.map, world.pathfinder, host.economies.player);
   if (res.boardingCount > 0) {
     world.feedbacks.push({ x: transport.x, y: transport.y, createdAt: nowMs, durationMs: 550, kind: 'valid' });
     host.notify(`${res.boardingCount} Einheit(en) steigen ein`, 'info');
+    if (res.rejectedCount > 0 && res.rejectionReason) {
+      host.notify(res.rejectionReason, 'danger');
+    }
+    return true;
+  }
+  if (res.rejectionReason) {
+    host.notify(res.rejectionReason, 'danger');
     return true;
   }
   return false;
@@ -138,10 +152,18 @@ export function cmdLoadNearby(host: CommandHost, transportId: number): void {
   const world = host.getActiveWorld();
   const t = world.units.find((u) => u.id === transportId && u.owner === 'player');
   if (!t) return;
-  const count = loadNearbyUnitsIntoTransport(t, world.units, world.map, world.pathfinder);
+  const res = loadNearbyUnitsIntoTransport(
+    t,
+    world.units,
+    world.map,
+    world.pathfinder,
+    host.economies.player
+  );
   host.notify(
-    count > 0 ? `${count} nahe Einheit(en) steigen ein` : 'Keine passenden Bodentruppen in Nähe (≤ 7 F)',
-    count > 0 ? 'info' : 'danger'
+    res.boardingCount > 0
+      ? `${res.boardingCount} nahe Einheit(en) steigen ein`
+      : (res.blockedReason ?? 'Keine passenden Bodentruppen in Nähe (≤ 7 F)'),
+    res.boardingCount > 0 ? 'info' : 'danger'
   );
 }
 
@@ -296,5 +318,52 @@ export function cmdSwitchTurretMode(host: CommandHost, buildingId: number): void
     b.isFiring = false;
     host.syncEconomy('player');
   }
+  host.notify(res.reason, res.ok ? 'info' : 'danger');
+}
+
+export function cmdSwitchBuildingWeaponMode(host: CommandHost, buildingId: number): void {
+  const b = host.getActiveWorld().buildings.find((item) => item.id === buildingId && item.owner === 'player');
+  if (!b) return;
+  const res = startBuildingWeaponModeSwitch(b, host.economies.player);
+  if (res.ok && b.isFiring) {
+    b.isFiring = false;
+    host.syncEconomy('player');
+  }
+  host.notify(res.reason, res.ok ? 'info' : 'danger');
+}
+
+export function cmdSwitchSelectedUnitsWeaponMode(
+  host: CommandHost,
+  targetMode?: WeaponDamageMode
+): void {
+  const world = host.getActiveWorld();
+  const selected = host.getSelectedUnits();
+  if (selected.length === 0) return;
+  const res = startUnitsWeaponModeSwitch(selected, host.economies.player, world.planet, targetMode);
+  host.notify(res.reason, res.ok ? 'info' : 'danger');
+}
+
+export function cmdToggleSelectedUnitsStealth(host: CommandHost, enabled?: boolean): void {
+  const world = host.getActiveWorld();
+  const selected = host.getSelectedUnits();
+  if (selected.length === 0) return;
+  const res = toggleUnitsStealth(selected, enabled);
+  if (res.ok) world.fog.player.dirty = true;
+  host.notify(res.reason, res.ok ? 'info' : 'danger');
+}
+
+export function cmdBuyTechUpgrade(
+  host: CommandHost,
+  upgradeId: TechUpgradeId,
+  buildingId?: number
+): void {
+  const res = purchaseTechUpgrade(
+    upgradeId,
+    host.economies.player,
+    host.planets.earth.buildings,
+    host.planets.moon.buildings,
+    host.getActiveWorld().planet,
+    buildingId
+  );
   host.notify(res.reason, res.ok ? 'info' : 'danger');
 }

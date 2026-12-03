@@ -88,6 +88,7 @@ export class BattlefieldRenderer {
       continent,
       map: world.map,
       playerFog: world.fog.player,
+      playerEconomy: session.economies.player,
       playerColor,
       opponentColor,
       ownerColors,

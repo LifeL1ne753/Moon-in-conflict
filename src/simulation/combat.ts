@@ -15,8 +15,15 @@ import type {
   OwnerId,
   PlanetId,
   PlayerEconomy,
-  UnitEntity
+  UnitEntity,
+  WeaponDamageMode
 } from '../types/game';
+import {
+  getEffectiveWeaponMode,
+  getUnitFirepowerMultiplier,
+  regeneratePlanetShields,
+  updateWeaponSwitchTimers
+} from './combatSystems';
 import {
   chaseTarget,
   collectDistressedAllies,
@@ -34,6 +41,7 @@ import {
   resolveDestroyedEntities,
   WEAPON_FIRE_INTERVAL
 } from './combatWeapons';
+import { getUnitEffectiveSight, revealUnitByCombat } from './stealth';
 import { getTeamOfOwner } from './teams';
 import { rotateToward } from './units';
 
@@ -44,6 +52,8 @@ export interface CombatCallbacks {
   onBuildingDestroyed: (building: BuildingEntity, killer: OwnerId) => void;
   onPlanetUnderAttack: (planet: PlanetId, victimOwner: OwnerId, x: number, y: number) => void;
   onEconomyDirty: (owner: OwnerId) => void;
+  onBuildingWeaponModeSwitched?: (building: BuildingEntity, newMode: WeaponDamageMode) => void;
+  onUnitWeaponModeSwitched?: (unit: UnitEntity, newMode: WeaponDamageMode) => void;
 }
 
 /**
@@ -107,6 +117,12 @@ export function updatePlanetCombat(
 
   repairAirUnitsNearAirfields(dtSec, ts, units, buildings);
   repairSelfHealingWalls(dtSec, nowMs, planet, buildings, economies);
+  regeneratePlanetShields(dtSec, nowMs, planet, units, buildings, economies);
+  updateWeaponSwitchTimers(dtSec, units, buildings, {
+    onEconomyDirty: callbacks.onEconomyDirty,
+    onBuildingWeaponModeSwitched: callbacks.onBuildingWeaponModeSwitched,
+    onUnitWeaponModeSwitched: callbacks.onUnitWeaponModeSwitched
+  });
 
   const unitById = new Map<number, UnitEntity>();
   for (let i = 0; i < units.length; i++) unitById.set(units[i].id, units[i]);
@@ -123,10 +139,11 @@ export function updatePlanetCombat(
 
     if (unit.attackCooldownSec > 0) unit.attackCooldownSec = Math.max(0, unit.attackCooldownSec - dtSec);
     if (unit.chaseRepathCooldown > 0) unit.chaseRepathCooldown = Math.max(0, unit.chaseRepathCooldown - dtSec);
+    if ((unit.weaponSwitchRemainingSec ?? 0) > 0) continue;
 
     const isAir = def.domain === 'air';
     const rangePx = def.range * ts;
-    const sightPx = def.sight * ts;
+    const sightPx = getUnitEffectiveSight(unit) * ts;
     const ownerFog = fogByOwner[unit.owner];
     const canHitStructure = getDamageMultiplier(def.weapon, 'structure') > 0;
 
@@ -156,7 +173,7 @@ export function updatePlanetCombat(
       } else if (unit.path.length > 0) {
         unit.path = [];
       }
-    } else {
+    } else if (!unit.stealthed) {
       const isGuarding =
         def.controllable &&
         unit.boardingTargetId === null &&
@@ -210,6 +227,8 @@ export function updatePlanetCombat(
     if (unit.attackCooldownSec <= 0) {
       const interval = WEAPON_FIRE_INTERVAL[def.weapon];
       unit.attackCooldownSec = interval;
+      revealUnitByCombat(unit);
+      const dmgMult = getUnitFirepowerMultiplier(unit.type, economies[unit.owner]);
       fireWeapon(
         unit.owner,
         unit.id,
@@ -217,14 +236,15 @@ export function updatePlanetCombat(
         unit.x,
         unit.y,
         def.weapon,
-        def.dps * interval,
+        def.dps * interval * dmgMult,
         chosen,
         economies,
         projectiles,
         explosions,
         nowMs,
         he3Cfg.turretDamageReduction,
-        callbacks
+        callbacks,
+        getEffectiveWeaponMode(unit)
       );
     }
   }
@@ -307,7 +327,8 @@ export function updatePlanetCombat(
         explosions,
         nowMs,
         he3Cfg.turretDamageReduction,
-        callbacks
+        callbacks,
+        getEffectiveWeaponMode(b)
       );
     }
   }

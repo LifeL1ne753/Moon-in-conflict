@@ -1,4 +1,4 @@
-import type { BuildingTypeId, UnitTypeId } from '../config';
+import type { BuildingTypeId, TechUpgradeId, UnitTypeId } from '../config';
 
 export type PlanetId = 'earth' | 'moon';
 export type TeamColorId = 'cyan' | 'crimson' | 'amber' | 'violet';
@@ -8,6 +8,7 @@ export type OwnerId = 'player' | 'ally' | 'opponent' | 'opponent2';
 export type BotDifficulty = 'easy' | 'medium' | 'hard';
 export type SlotKind = 'human' | 'bot' | 'empty';
 export type SupplyCargoKind = 'metal' | 'he3' | 'energy_capacitor';
+export type WeaponDamageMode = 'kinetic' | 'energy';
 
 export interface MatchSlotSetup {
   slot: OwnerId;
@@ -178,6 +179,19 @@ export interface UnitEntity {
   turretAngle: number;
   hp: number;
   maxHp: number;
+  shield?: number;
+  maxShield?: number;
+  /** Kinetische / Energetische Waffe (5s Umrüstzeit + Cooldown) */
+  weaponMode?: WeaponDamageMode;
+  weaponTargetMode?: WeaponDamageMode | null;
+  weaponSwitchRemainingSec?: number;
+  weaponSwitchCooldownSec?: number;
+  /** Tarnmodus für Aufklärer & Buggy (serverseitig berechnet) */
+  stealthed?: boolean;
+  stealthRevealedSec?: number;
+  detectedByEnemy?: boolean;
+  detectedByProximity?: boolean;
+  detectedByScout?: boolean;
   selected: boolean;
   /** World-space waypoints in pixels */
   path: Vec2[];
@@ -236,6 +250,8 @@ export interface BuildingEntity {
   footprint: GridAABB;
   hp: number;
   maxHp: number;
+  shield?: number;
+  maxShield?: number;
   status: BuildingStatus;
   level: BuildingLevel;
   upgradingToLevel: BuildingLevel | null;
@@ -261,6 +277,11 @@ export interface BuildingEntity {
   turretTargetMode?: TurretCombatMode | null;
   turretSwitchRemainingSec?: number;
   turretSwitchCooldownSec?: number;
+  /** Stationäre Kinetik-/Energiewaffen-Umschaltung (+dauerhafter MW-Bedarf) */
+  weaponMode?: WeaponDamageMode;
+  weaponTargetMode?: WeaponDamageMode | null;
+  weaponSwitchRemainingSec?: number;
+  weaponSwitchCooldownSec?: number;
   /** Reaktor-Overclocking (ab Stufe 3) */
   overclockRemainingSec?: number;
   overclockCooldownSec?: number;
@@ -305,6 +326,8 @@ export interface PlayerEconomy {
   hqTechLevel: BuildingLevel;
   /** Globales Ex-Schutz-Upgrade: deaktiviert Reaktor-Explosion dauerhaft für alle Reaktoren des Spielers */
   reactorExplosionProtected?: boolean;
+  /** Dauerhaft freigeschaltete Labor- & Einheiten-Upgrades */
+  techUpgrades?: TechUpgradeId[];
   planets: Record<PlanetId, PlanetEnergyState>;
 }
 
@@ -321,6 +344,7 @@ export interface CombatProjectile {
   id: number;
   owner: OwnerId;
   weapon: WeaponTypeId;
+  weaponMode?: WeaponDamageMode;
   startX: number;
   startY: number;
   x: number;
@@ -340,7 +364,7 @@ export interface ExplosionEffect {
   color: string;
   createdAt: number;
   durationMs: number;
-  kind: 'hit' | 'unit' | 'building' | 'flak' | 'reactor_blast';
+  kind: 'hit' | 'shield_hit' | 'unit' | 'building' | 'flak' | 'reactor_blast';
 }
 
 export interface PlacementValidationResult {

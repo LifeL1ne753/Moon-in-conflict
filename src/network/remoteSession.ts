@@ -3,6 +3,7 @@ import {
   getUnitDefinition,
   UNIT_DISPLAY_NAMES,
   type BuildingTypeId,
+  type TechUpgradeId,
   type UnitTypeId
 } from '../config';
 import { findResponsibleZoneBuilding, isBuildZoneProvider } from '../simulation/buildingUpgrades';
@@ -28,7 +29,8 @@ import type {
   SupplyCargoKind,
   TileCoord,
   UnitEntity,
-  Vec2
+  Vec2,
+  WeaponDamageMode
 } from '../types/game';
 import type { FilteredMatchSnapshot } from './protocol';
 import {
@@ -410,6 +412,34 @@ export class RemoteGameSession implements ISimulationSession {
   }
   switchTurretMode(buildingId: number): void {
     this.wsClient.sendIntent(this.activePlanet, { type: 'SWITCH_TURRET_MODE', buildingId });
+  }
+  switchBuildingWeaponMode(buildingId: number): void {
+    this.wsClient.sendIntent(this.activePlanet, { type: 'SWITCH_BUILDING_WEAPON_MODE', buildingId });
+  }
+  switchSelectedUnitsWeaponMode(targetMode?: WeaponDamageMode): void {
+    const ids = this.getSelectedUnits().map((u) => u.id);
+    if (ids.length === 0) return;
+    this.wsClient.sendIntent(this.activePlanet, {
+      type: 'SWITCH_UNIT_WEAPON_MODE',
+      unitIds: ids,
+      targetMode
+    });
+  }
+  toggleSelectedUnitsStealth(enabled?: boolean): void {
+    const ids = this.getSelectedUnits().map((u) => u.id);
+    if (ids.length === 0) return;
+    this.wsClient.sendIntent(this.activePlanet, {
+      type: 'TOGGLE_STEALTH',
+      unitIds: ids,
+      enabled
+    });
+  }
+  buyTechUpgrade(upgradeId: TechUpgradeId, buildingId?: number): void {
+    this.wsClient.sendIntent(this.activePlanet, {
+      type: 'BUY_TECH_UPGRADE',
+      upgradeId,
+      buildingId
+    });
   }
   sendTeamSupply(cargoKind: SupplyCargoKind, amount: number): void {
     this.wsClient.sendIntent(this.activePlanet, { type: 'SEND_TEAM_SUPPLY', cargoKind, amount });

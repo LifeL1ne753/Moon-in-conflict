@@ -13,7 +13,8 @@ import type {
 import { checkTechRequirements, findNearestValidPlacement } from './buildingPlacement';
 import { enqueueUnitProduction, placeBuilding } from './buildings';
 import { getEffectiveHqTechLevel, startBuildingUpgrade } from './buildingUpgrades';
-import { isUnitVisibleTo } from './fogOfWar';
+import { getEffectiveUnitCost } from './combatSystems';
+import { isUnitVisibleAndDetectedTo } from './stealth';
 import {
   hasMoonOutpostOrDeploying,
   launchOrbitalMission,
@@ -104,7 +105,7 @@ export function pickCounterUnitForHardBot(
 
   for (const u of earthUnits) {
     if (!areEnemies(owner, u.owner) || u.hp <= 0) continue;
-    if (!isUnitVisibleTo(u, earthFog, earthMap)) continue;
+    if (!isUnitVisibleAndDetectedTo(u, earthFog, earthMap)) continue;
     const def = getUnitDefinition(u.type);
     if (def.domain === 'air') enemyAir++;
     else if (def.armor === 'heavy_armor') enemyHeavy++;
@@ -137,7 +138,7 @@ export function pickCounterUnitForHardBot(
 
   for (const candidate of priorityList) {
     if (!candidate.building || candidate.building.productionQueue.length > 0) continue;
-    const cost = getUnitDefinition(candidate.unit).cost ?? 0;
+    const cost = getEffectiveUnitCost(candidate.unit, economy);
     if (economy.metalEarth - cost >= metalFloor) {
       return { building: candidate.building, unit: candidate.unit };
     }

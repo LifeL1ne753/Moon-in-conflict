@@ -1,4 +1,4 @@
-import type { BuildingTypeId, UnitTypeId } from '../config';
+import type { BuildingTypeId, TechUpgradeId, UnitTypeId } from '../config';
 import type {
   BuildingEntity,
   BuildingExtensionId,
@@ -14,7 +14,8 @@ import type {
   SupplyCargoKind,
   TileCoord,
   UnitEntity,
-  Vec2
+  Vec2,
+  WeaponDamageMode
 } from '../types/game';
 import type { PlanetWorldState } from './matchState';
 
@@ -78,6 +79,10 @@ export interface ISimulationSession {
   buyBuildingExtension(buildingId: number, extensionId: BuildingExtensionId): void;
   activateReactorOverclock(buildingId: number): void;
   switchTurretMode(buildingId: number): void;
+  switchBuildingWeaponMode(buildingId: number): void;
+  switchSelectedUnitsWeaponMode(targetMode?: WeaponDamageMode): void;
+  toggleSelectedUnitsStealth(enabled?: boolean): void;
+  buyTechUpgrade(upgradeId: TechUpgradeId, buildingId?: number): void;
   sendTeamSupply?(cargoKind: SupplyCargoKind, amount: number): void;
 
   consumeCombatAlarmEvents(): CombatAlarmEvent[];

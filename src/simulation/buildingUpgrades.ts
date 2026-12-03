@@ -13,6 +13,7 @@ import type {
   PlayerEconomy
 } from '../types/game';
 import { getPlanetMetal, spendMetal, syncMoonHe3Stock } from './economy';
+import { computeBuildingMaxShield } from './combatSystems';
 import { describeReactorExtensions } from './reactorAndTurretMechanics';
 
 export { findResponsibleZoneBuilding, isBuildZoneProvider } from '../map/zones';
@@ -364,10 +365,17 @@ export function completeBuildingUpgrade(
   const oldMaxHp = building.maxHp;
   const newMaxHp = computeBuildingMaxHp(building.type, newLevel);
   const hpGain = Math.max(0, newMaxHp - oldMaxHp);
+  const oldMaxShield = building.maxShield ?? 0;
+  const newMaxShield = computeBuildingMaxShield(building.type, newLevel);
+  const shieldGain = Math.max(0, newMaxShield - oldMaxShield);
 
   building.level = newLevel;
   building.maxHp = newMaxHp;
   building.hp = Math.min(newMaxHp, building.hp + hpGain);
+  if (newMaxShield > 0) {
+    building.maxShield = newMaxShield;
+    building.shield = Math.min(newMaxShield, (building.shield ?? 0) + shieldGain);
+  }
   building.upgradingToLevel = null;
   building.upgradeProgressSec = 0;
   building.upgradeTimeSec = 0;

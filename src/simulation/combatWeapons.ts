@@ -15,8 +15,10 @@ import type {
   PlanetId,
   PlayerEconomy,
   UnitEntity,
+  WeaponDamageMode,
   WeaponTypeId
 } from '../types/game';
+import { applyShieldAndHpDamage } from './combatSystems';
 import {
   findBestAutoTarget,
   getBuildingCenterPx,
@@ -53,7 +55,10 @@ export function findBestBuildingTarget(
   map: GameMapData
 ): BuildingWeaponEngagement | null {
   if (isSwitchableTurret(building.type)) {
-    if ((building.turretSwitchRemainingSec ?? 0) > 0) {
+    if (
+      (building.turretSwitchRemainingSec ?? 0) > 0 ||
+      (building.weaponSwitchRemainingSec ?? 0) > 0
+    ) {
       return null;
     }
     const mode = getEffectiveTurretMode(building);
@@ -166,7 +171,8 @@ export function fireWeapon(
   explosions: ExplosionEffect[],
   nowMs: number,
   turretDamageReduction: number,
-  callbacks: WeaponImpactCallback
+  callbacks: WeaponImpactCallback,
+  weaponMode: WeaponDamageMode = 'kinetic'
 ): void {
   const dist = Math.hypot(target.x - fromX, target.y - fromY);
   const speed = WEAPON_PROJECTILE_SPEED[weapon];
@@ -176,6 +182,7 @@ export function fireWeapon(
     id: nextProjectileId++,
     owner: attackerOwner,
     weapon,
+    weaponMode,
     startX: fromX,
     startY: fromY,
     x: fromX,
@@ -188,39 +195,57 @@ export function fireWeapon(
     maxLifeSec: travelSec
   });
 
+  let shieldHit = false;
   if (target.kind === 'unit' && target.unit) {
     const uDef = getUnitDefinition(target.unit.type);
-    const dmg = Math.max(1, Math.round(baseDamage * getDamageMultiplier(weapon, uDef.armor)));
-    target.unit.hp -= dmg;
+    const rawDmg = baseDamage * getDamageMultiplier(weapon, uDef.armor);
+    const res = applyShieldAndHpDamage(target.unit, rawDmg, weaponMode);
+    shieldHit = res.shieldAbsorbed;
     target.unit.lastDamagedAtMs = nowMs;
     target.unit.lastAttackerUnitId = attackerUnitId;
     target.unit.lastAttackerOwner = attackerOwner;
     callbacks.onPlanetUnderAttack(planet, target.unit.owner, target.x, target.y);
   } else if (target.kind === 'building' && target.building) {
-    let dmg = baseDamage * getDamageMultiplier(weapon, 'structure');
+    let rawDmg = baseDamage * getDamageMultiplier(weapon, 'structure');
     const victimEcon = economies[target.building.owner];
     if (
       planet === 'earth' &&
       victimEcon.he3BoostActive &&
       (target.building.type === 'turret_ground' || target.building.type === 'turret_aa')
     ) {
-      dmg *= 1 - turretDamageReduction;
+      rawDmg *= 1 - turretDamageReduction;
     }
-    target.building.hp -= Math.max(1, Math.round(dmg));
+    const res = applyShieldAndHpDamage(target.building, rawDmg, weaponMode);
+    shieldHit = res.shieldAbsorbed;
     target.building.lastDamagedAtMs = nowMs;
     target.building.lastAttackerUnitId = attackerUnitId;
     target.building.lastAttackerOwner = attackerOwner;
     callbacks.onPlanetUnderAttack(planet, target.building.owner, target.x, target.y);
   }
 
+  const isEnergy = weaponMode === 'energy';
   explosions.push({
     x: target.x,
     y: target.y,
-    radius: weapon === 'flak' ? 14 : weapon === 'cannon' || weapon === 'rocket' ? 12 : 7,
-    color: weapon === 'flak' ? '#38BDF8' : weapon === 'rifle_mg' ? '#FDE68A' : '#FB923C',
+    radius: shieldHit
+      ? 15
+      : weapon === 'flak'
+        ? 14
+        : weapon === 'cannon' || weapon === 'rocket'
+          ? 12
+          : 7,
+    color: shieldHit
+      ? '#38BDF8'
+      : isEnergy
+        ? '#A855F7'
+        : weapon === 'flak'
+          ? '#38BDF8'
+          : weapon === 'rifle_mg'
+            ? '#FDE68A'
+            : '#FB923C',
     createdAt: nowMs,
-    durationMs: weapon === 'flak' ? 210 : 160,
-    kind: weapon === 'flak' ? 'flak' : 'hit'
+    durationMs: shieldHit ? 220 : weapon === 'flak' ? 210 : 160,
+    kind: shieldHit ? 'shield_hit' : weapon === 'flak' ? 'flak' : 'hit'
   });
 }
 
@@ -322,7 +347,7 @@ export function resolveDestroyedEntities(
       for (const u of units) {
         if (u.hp <= 0) continue;
         if (Math.hypot(u.x - center.x, u.y - center.y) <= blastRadiusPx) {
-          u.hp -= blastDamage;
+          applyShieldAndHpDamage(u, blastDamage, 'kinetic');
           u.lastDamagedAtMs = nowMs;
           u.lastAttackerUnitId = null;
           u.lastAttackerOwner = killer;
@@ -333,7 +358,7 @@ export function resolveDestroyedEntities(
       for (const other of buildings) {
         if (other.hp <= 0) continue;
         if (distancePointToBuildingPx(center.x, center.y, other, ts) <= blastRadiusPx) {
-          other.hp -= blastDamage;
+          applyShieldAndHpDamage(other, blastDamage, 'kinetic');
           other.lastDamagedAtMs = nowMs;
           other.lastAttackerUnitId = null;
           other.lastAttackerOwner = killer;

@@ -53,6 +53,8 @@ function getPreviewScale(type: UnitTypeId): number {
       return 1.15;
     case 'recon_buggy':
       return 1.25;
+    case 'recon_scout':
+      return 1.35;
     default:
       return 1.38;
   }

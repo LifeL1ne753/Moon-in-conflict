@@ -8,7 +8,8 @@ import {
   type TeamColorPreset
 } from '../config/themes';
 import { isZoneActiveOnPlanet } from '../map/zones';
-import { isBuildingVisibleTo, isUnitVisibleTo } from '../simulation/fogOfWar';
+import { isBuildingVisibleTo } from '../simulation/fogOfWar';
+import { isUnitVisibleAndDetectedTo } from '../simulation/stealth';
 import { isEnemyTeamOwner } from '../simulation/teams';
 import type {
   BuildingEntity,
@@ -127,9 +128,9 @@ export class MinimapRenderer {
       ctx.fillRect(bx, by, bw, bh);
     }
 
-    // Einheiten (Gegner nur bei aktiver Sicht)
+    // Einheiten (Gegner nur bei aktiver Sicht & nicht unenttarnt getarnt)
     for (const unit of units) {
-      if (isEnemyTeamOwner(unit.owner) && !isUnitVisibleTo(unit, playerFog, this.map)) {
+      if (isEnemyTeamOwner(unit.owner) && !isUnitVisibleAndDetectedTo(unit, playerFog, this.map)) {
         continue;
       }
       const color = resolveOwnerColor(unit.owner, ownerColors, playerColor, opponentColor);

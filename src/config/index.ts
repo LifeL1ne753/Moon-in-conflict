@@ -5,6 +5,17 @@ import type { ArmorClass, PlanetId, WeaponTypeId } from '../types/game';
 
 export type UnitTypeId = keyof typeof unitsRaw.units;
 export type BuildingTypeId = keyof typeof buildingsRaw.buildings;
+export type TechUpgradeId = keyof typeof unitsRaw.techUpgrades;
+
+export interface TechUpgradeDefinition {
+  name: string;
+  description: string;
+  costMetal: number;
+  buildings: BuildingTypeId[];
+  affectedUnits: UnitTypeId[];
+  dpsBonusRatio: number;
+  recruitCostIncreaseFe: number;
+}
 
 export interface UnitDefinition {
   controllable: boolean;
@@ -15,6 +26,7 @@ export interface UnitDefinition {
   cost?: number;
   buildTime?: number;
   hp: number;
+  shield?: number;
   dps: number;
   weapon: WeaponTypeId | null;
   range: number;
@@ -23,9 +35,16 @@ export interface UnitDefinition {
   transportSize?: number;
   transportCapacityInfantry?: number;
   transportCapacitySlots?: number;
+  transportCapacityVehicles?: number;
+  canSwitchWeaponMode?: boolean;
+  canStealth?: boolean;
+  stealthSpeedMult?: number;
+  stealthSightBonus?: number;
+  stealthDetectRange?: number;
   vtolHover?: boolean;
   orbitTransitSec?: number;
   cargoUnits?: number;
+  cargoVehicles?: number;
   cargoHe3?: number;
   cargoMetal?: number;
   moonHqKitCost?: number;
@@ -50,9 +69,12 @@ export interface BuildingDefinition {
   cost?: number;
   buildTime?: number;
   hp: number;
+  shield?: number;
   energy: number;
   energyIdle?: number;
   firingEnergySpike?: number;
+  canSwitchWeaponMode?: boolean;
+  energyModeExtraMw?: number;
   sight: number;
   passiveMetalPerSec?: number;
   sellable: boolean;
@@ -96,6 +118,7 @@ export const MAP_ECONOMY_CONFIG = mapEconomyRaw;
 export const UNIT_DISPLAY_NAMES: Record<UnitTypeId, string> = {
   storm_infantry: 'Sturminfanterie',
   rocket_squad: 'Raketentrupp',
+  recon_scout: 'Aufklärer',
   recon_buggy: 'Aufklärungs-Buggy',
   battle_tank: 'Kampfpanzer',
   flak_tank: 'Flak-Panzer',
@@ -110,6 +133,7 @@ export const UNIT_DISPLAY_NAMES: Record<UnitTypeId, string> = {
 export const UNIT_SHORT_NAMES: Record<UnitTypeId, string> = {
   storm_infantry: 'Sturminf.',
   rocket_squad: 'Raketentrupp',
+  recon_scout: 'Aufklärer',
   recon_buggy: 'Buggy',
   battle_tank: 'Kampfpanzer',
   flak_tank: 'Flak-Panzer',
@@ -124,13 +148,14 @@ export const UNIT_SHORT_NAMES: Record<UnitTypeId, string> = {
 export const UNIT_COUNTER_HINTS: Record<UnitTypeId, string> = {
   storm_infantry: 'Stark vs. Infanterie · Schwach vs. Buggy / Gunship',
   rocket_squad: 'Stark vs. Panzer & Luft · Schwach vs. Sturminfanterie',
-  recon_buggy: 'Schneller Aufklärer · Stark vs. Infanterie · 4 Inf.-Plätze',
+  recon_scout: 'Schneller Fernaufklärer · Tarnmodus (+Sicht, enttarnt Feinde auf 6 F)',
+  recon_buggy: 'Schneller Aufklärer · Tarnmodus · Stark vs. Infanterie · 4 Inf.-Plätze',
   battle_tank: 'Schwerer Frontbrecher · Stark vs. Boden · Kein Luftangriff',
   flak_tank: 'Mobile Luftabwehr · Stark vs. Lufteinheiten',
   gunship: 'VTOL-Schwebe · Überfliegt Berge · Panzer- & Gebäudekiller',
   interceptor: 'VTOL-Schwebe · Reiner Luftüberlegenheitsjäger',
-  tactical_dropship: 'VTOL-Transporter · Überfliegt Berge (6 Slots)',
-  orbital_transporter: 'Interplanetarer Transporter (Erde ↔ Mond)',
+  tactical_dropship: 'VTOL-Transporter · 4 Inf. (mit Upgrade: 2 leere Fahrzeuge)',
+  orbital_transporter: 'Interplanetarer Transporter · 8 Inf. (mit Upgrade: 4 leere Fahrzeuge)',
   ore_harvester: 'Autonomer Sammler (nicht manuell steuerbar)',
   team_supply_transporter: 'Autonomer 2v2 HQ-zu-HQ-Kurier (von Luftabwehr angreifbar)'
 };
@@ -150,7 +175,7 @@ export const BUILDING_DISPLAY_NAMES: Record<BuildingTypeId, string> = {
   radar: 'Radar-Station',
   spaceport: 'Raumhafen',
   he3_extractor: '³He-Extraktor',
-  fusion_reactor: 'Fusionsreaktor'
+  fusion_reactor: 'Labor'
 };
 
 export const BUILDING_SHORT_NAMES: Record<BuildingTypeId, string> = {
@@ -168,7 +193,7 @@ export const BUILDING_SHORT_NAMES: Record<BuildingTypeId, string> = {
   radar: 'Radar',
   spaceport: 'Raumhafen',
   he3_extractor: '³He-Extr.',
-  fusion_reactor: 'Fusionsreakt.'
+  fusion_reactor: 'Labor'
 };
 
 /** Reihenfolge aller auf der Erde baubaren Gebäude aus src/config/buildings.json */
@@ -218,6 +243,14 @@ export function getUnitDefinition(type: UnitTypeId): UnitDefinition {
 export function getBuildingDefinition(type: BuildingTypeId): BuildingDefinition {
   return BUILDINGS_CONFIG.buildings[type] as BuildingDefinition;
 }
+
+export function getTechUpgradeDefinition(id: TechUpgradeId): TechUpgradeDefinition {
+  return UNITS_CONFIG.techUpgrades[id] as TechUpgradeDefinition;
+}
+
+export const ALL_TECH_UPGRADE_IDS: TechUpgradeId[] = Object.keys(
+  UNITS_CONFIG.techUpgrades
+) as TechUpgradeId[];
 
 export function getDamageMultiplier(weapon: WeaponTypeId, armor: ArmorClass): number {
   const table = UNITS_CONFIG.damageMultipliers[weapon] as Record<ArmorClass, number> | undefined;

@@ -1,6 +1,7 @@
-import { getUnitDefinition } from '../config';
+import { getUnitDefinition, type UnitTypeId } from '../config';
 import type { AStarPathfinder } from '../pathfinding/astar';
-import type { GameMapData, UnitEntity, Vec2 } from '../types/game';
+import type { GameMapData, OwnerId, PlayerEconomy, UnitEntity, Vec2 } from '../types/game';
+import { hasTechUpgrade } from './combatSystems';
 import { findNearestPassableWorldPoint, issueMoveOrder } from './units';
 
 export interface TransportCapacityInfo {
@@ -8,7 +9,23 @@ export interface TransportCapacityInfo {
   usedSlots: number;
   maxSlots: number;
   infantryOnly: boolean;
+  vehicleTransportEnabled: boolean;
+  maxVehicles: number;
   label: string;
+}
+
+export interface BoardEvaluation {
+  ok: boolean;
+  slotCost: number;
+  reason?: string;
+}
+
+export function isInfantryUnit(type: UnitTypeId): boolean {
+  return type === 'storm_infantry' || type === 'rocket_squad' || type === 'recon_scout';
+}
+
+export function isGroundVehicleUnit(type: UnitTypeId): boolean {
+  return type === 'recon_buggy' || type === 'battle_tank' || type === 'flak_tank';
 }
 
 export function isTransportUnit(unit: UnitEntity): boolean {
@@ -19,17 +36,32 @@ export function isTransportUnit(unit: UnitEntity): boolean {
   );
 }
 
-export function getTransportCapacityInfo(unit: UnitEntity): TransportCapacityInfo {
+export function getPassengerSlotCost(type: UnitTypeId): number {
+  if (isGroundVehicleUnit(type)) return 2;
+  return getUnitDefinition(type).transportSize ?? 1;
+}
+
+export function getTransportCapacityInfo(
+  unit: UnitEntity,
+  economy?: PlayerEconomy
+): TransportCapacityInfo {
   const def = getUnitDefinition(unit.type);
+  const vehicleUpgraded = hasTechUpgrade(economy, 'vehicle_transport');
+
   if (unit.type === 'tactical_dropship') {
-    const maxSlots = def.transportCapacitySlots ?? 6;
-    const usedSlots = unit.cargo.reduce((sum, u) => sum + (getUnitDefinition(u.type).transportSize ?? 1), 0);
+    const maxSlots = def.transportCapacityInfantry ?? def.transportCapacitySlots ?? 4;
+    const maxVehicles = vehicleUpgraded ? (def.transportCapacityVehicles ?? 2) : 0;
+    const usedSlots = unit.cargo.reduce((sum, u) => sum + getPassengerSlotCost(u.type), 0);
     return {
       isTransport: true,
       usedSlots,
       maxSlots,
-      infantryOnly: false,
-      label: `${usedSlots}/${maxSlots} Slots`
+      infantryOnly: !vehicleUpgraded,
+      vehicleTransportEnabled: vehicleUpgraded,
+      maxVehicles,
+      label: vehicleUpgraded
+        ? `${usedSlots}/${maxSlots} Pl. (bis ${maxVehicles} Fzg.)`
+        : `${usedSlots}/${maxSlots} Inf.`
     };
   }
   if (unit.type === 'recon_buggy') {
@@ -40,39 +72,59 @@ export function getTransportCapacityInfo(unit: UnitEntity): TransportCapacityInf
       usedSlots,
       maxSlots,
       infantryOnly: true,
+      vehicleTransportEnabled: false,
+      maxVehicles: 0,
       label: `${usedSlots}/${maxSlots} Inf.`
     };
   }
   if (unit.type === 'orbital_transporter') {
-    const maxSlots = def.cargoUnits ?? 4;
-    const usedSlots = unit.cargo.length;
+    const maxSlots = def.cargoUnits ?? 8;
+    const maxVehicles = vehicleUpgraded ? (def.cargoVehicles ?? 4) : 0;
+    const usedSlots = unit.cargo.reduce((sum, u) => sum + getPassengerSlotCost(u.type), 0);
     return {
       isTransport: true,
       usedSlots,
       maxSlots,
-      infantryOnly: false,
-      label: `${usedSlots}/${maxSlots} Truppen`
+      infantryOnly: !vehicleUpgraded,
+      vehicleTransportEnabled: vehicleUpgraded,
+      maxVehicles,
+      label: vehicleUpgraded
+        ? `${usedSlots}/${maxSlots} Pl. (bis ${maxVehicles} Fzg.)`
+        : `${usedSlots}/${maxSlots} Inf.`
     };
   }
-  return { isTransport: false, usedSlots: 0, maxSlots: 0, infantryOnly: false, label: '' };
+  return {
+    isTransport: false,
+    usedSlots: 0,
+    maxSlots: 0,
+    infantryOnly: false,
+    vehicleTransportEnabled: false,
+    maxVehicles: 0,
+    label: ''
+  };
 }
 
-export function canUnitBoardTransport(passenger: UnitEntity, transport: UnitEntity): boolean {
-  if (passenger.id === transport.id || passenger.owner !== transport.owner) return false;
-  if (passenger.planet !== transport.planet) return false;
+export function evaluateBoardTransport(
+  passenger: UnitEntity,
+  transport: UnitEntity,
+  economy?: PlayerEconomy,
+  extraReservedSlots = 0
+): BoardEvaluation {
+  if (passenger.id === transport.id || passenger.owner !== transport.owner) {
+    return { ok: false, slotCost: 0, reason: 'Ungültiger Transporter' };
+  }
+  if (passenger.planet !== transport.planet) {
+    return { ok: false, slotCost: 0, reason: 'Einheit befindet sich auf einem anderen Planeten' };
+  }
 
   const pDef = getUnitDefinition(passenger.type);
-  if (!pDef.controllable || pDef.domain !== 'ground') return false;
-  if (isTransportUnit(passenger) && passenger.cargo.length > 0) return false;
+  if (!pDef.controllable || pDef.domain !== 'ground') {
+    return { ok: false, slotCost: 0, reason: 'Nur steuerbare Bodeneinheiten können einsteigen' };
+  }
 
-  const info = getTransportCapacityInfo(transport);
-  if (!info.isTransport) return false;
-
-  if (info.infantryOnly) {
-    if (passenger.type !== 'storm_infantry' && passenger.type !== 'rocket_squad') {
-      return false;
-    }
-    return info.usedSlots + 1 <= info.maxSlots;
+  const info = getTransportCapacityInfo(transport, economy);
+  if (!info.isTransport) {
+    return { ok: false, slotCost: 0, reason: 'Ziel ist kein Transporter' };
   }
 
   if (transport.type === 'orbital_transporter') {
@@ -81,13 +133,52 @@ export function canUnitBoardTransport(passenger: UnitEntity, transport: UnitEnti
       (transport.orbital?.he3Cargo ?? 0) > 0 ||
       (transport.orbital?.metalCargo ?? 0) > 0
     ) {
-      return false;
+      return { ok: false, slotCost: 0, reason: 'Frachtraum des Orbital-Transporters ist belegt' };
     }
-    return info.usedSlots + 1 <= info.maxSlots;
   }
 
-  const size = pDef.transportSize ?? 1;
-  return info.usedSlots + size <= info.maxSlots;
+  if (isGroundVehicleUnit(passenger.type)) {
+    if (transport.type === 'recon_buggy') {
+      return { ok: false, slotCost: 0, reason: 'Buggy kann nur Infanterie transportieren' };
+    }
+    if (!info.vehicleTransportEnabled) {
+      return {
+        ok: false,
+        slotCost: 0,
+        reason: 'Fahrzeugtransport-Upgrade (Flugfeld / Raumhafen / Labor) erforderlich'
+      };
+    }
+    if (passenger.cargo.length > 0) {
+      return {
+        ok: false,
+        slotCost: 0,
+        reason: 'Fahrzeug muss vor dem Einladen leer sein (erst ausladen)'
+      };
+    }
+    const slotCost = getPassengerSlotCost(passenger.type);
+    if (info.usedSlots + extraReservedSlots + slotCost > info.maxSlots) {
+      return { ok: false, slotCost, reason: 'Kein Platz mehr im Transporter' };
+    }
+    return { ok: true, slotCost };
+  }
+
+  if (isInfantryUnit(passenger.type)) {
+    const slotCost = 1;
+    if (info.usedSlots + extraReservedSlots + slotCost > info.maxSlots) {
+      return { ok: false, slotCost, reason: 'Kein Platz mehr im Transporter' };
+    }
+    return { ok: true, slotCost };
+  }
+
+  return { ok: false, slotCost: 0, reason: 'Einheitentyp nicht transportierbar' };
+}
+
+export function canUnitBoardTransport(
+  passenger: UnitEntity,
+  transport: UnitEntity,
+  economy?: PlayerEconomy
+): boolean {
+  return evaluateBoardTransport(passenger, transport, economy).ok;
 }
 
 /**
@@ -97,16 +188,28 @@ export function issueBoardOrder(
   selectedUnits: UnitEntity[],
   transport: UnitEntity,
   map: GameMapData,
-  pathfinder: AStarPathfinder
-): { boardingCount: number; rejectedCount: number } {
+  pathfinder: AStarPathfinder,
+  economy?: PlayerEconomy
+): { boardingCount: number; rejectedCount: number; rejectionReason?: string } {
   let boardingCount = 0;
   let rejectedCount = 0;
+  let reservedSlots = 0;
+  let rejectionReason: string | undefined;
   const toMove: UnitEntity[] = [];
 
   for (const u of selectedUnits) {
     if (u.id === transport.id) continue;
-    if (!canUnitBoardTransport(u, transport)) {
+    const check = evaluateBoardTransport(u, transport, economy, reservedSlots);
+    if (!check.ok) {
       rejectedCount++;
+      // Priorisiere die wichtigste Rückmeldung (besetztes Fahrzeug > fehlendes Upgrade > Rest)
+      if (
+        !rejectionReason ||
+        check.reason?.includes('leer sein') ||
+        (check.reason?.includes('Upgrade') && !rejectionReason.includes('leer sein'))
+      ) {
+        rejectionReason = check.reason;
+      }
       continue;
     }
     u.manualTargetUnitId = null;
@@ -114,6 +217,7 @@ export function issueBoardOrder(
     u.aggroTargetUnitId = null;
     u.returningToAnchor = false;
     u.boardingTargetId = transport.id;
+    reservedSlots += check.slotCost;
     toMove.push(u);
     boardingCount++;
   }
@@ -132,7 +236,7 @@ export function issueBoardOrder(
     issueMoveOrder(toMove, pickupPoint, map, pathfinder, true);
   }
 
-  return { boardingCount, rejectedCount };
+  return { boardingCount, rejectedCount, rejectionReason };
 }
 
 /**
@@ -142,16 +246,18 @@ export function loadNearbyUnitsIntoTransport(
   transport: UnitEntity,
   units: UnitEntity[],
   map: GameMapData,
-  pathfinder: AStarPathfinder
-): number {
+  pathfinder: AStarPathfinder,
+  economy?: PlayerEconomy
+): { boardingCount: number; blockedReason?: string } {
   const maxDistPx = 7 * map.tileSize;
-  const candidates = units
+  const nearbyGround = units
     .filter(
       (u) =>
         u.owner === transport.owner &&
         u.id !== transport.id &&
-        Math.hypot(u.x - transport.x, u.y - transport.y) <= maxDistPx &&
-        canUnitBoardTransport(u, transport)
+        getUnitDefinition(u.type).controllable &&
+        getUnitDefinition(u.type).domain === 'ground' &&
+        Math.hypot(u.x - transport.x, u.y - transport.y) <= maxDistPx
     )
     .sort(
       (a, b) =>
@@ -159,13 +265,18 @@ export function loadNearbyUnitsIntoTransport(
         Math.hypot(b.x - transport.x, b.y - transport.y)
     );
 
-  if (candidates.length === 0) return 0;
-  return issueBoardOrder(candidates, transport, map, pathfinder).boardingCount;
+  if (nearbyGround.length === 0) return { boardingCount: 0 };
+
+  const res = issueBoardOrder(nearbyGround, transport, map, pathfinder, economy);
+  return {
+    boardingCount: res.boardingCount,
+    blockedReason: res.boardingCount === 0 ? res.rejectionReason : undefined
+  };
 }
 
 /**
  * Entlädt alle geladenen Einheiten auf begehbare Felder rund um den Transporter.
- * Gibt false zurück, wenn unter dem Transporter ein Berg/Gebäude liegt.
+ * Gibt blockedTerrain=true zurück, wenn unter dem Transporter ein Berg/Gebäude liegt.
  */
 export function unloadTransportNow(
   transport: UnitEntity,
@@ -240,16 +351,18 @@ export function issueUnloadAtOrder(
 export function updateTransports(
   units: UnitEntity[],
   map: GameMapData,
-  pathfinder: AStarPathfinder
+  pathfinder: AStarPathfinder,
+  economies?: Record<OwnerId, PlayerEconomy>
 ): void {
   const boardDistPx = map.tileSize * 1.9;
 
-  // 1. Einsteigen prüfen
+  // 1. Einsteigen prüfen (inkl. erneuter Prüfung auf leeres Fahrzeug & Fahrzeugtransport-Upgrade)
   for (let i = units.length - 1; i >= 0; i--) {
     const u = units[i];
     if (u.boardingTargetId === null) continue;
     const transport = units.find((t) => t.id === u.boardingTargetId);
-    if (!transport || !canUnitBoardTransport(u, transport)) {
+    const econ = transport ? economies?.[transport.owner] : undefined;
+    if (!transport || !canUnitBoardTransport(u, transport, econ)) {
       u.boardingTargetId = null;
       continue;
     }
@@ -262,7 +375,6 @@ export function updateTransports(
       units.splice(i, 1);
       transport.cargo.push(u);
     } else if (u.path.length === 0) {
-      // Nachrücken, falls Transporter sich leicht bewegt hat
       const pickup = findNearestPassableWorldPoint(
         { x: transport.x, y: transport.y },
         { x: u.x, y: u.y },

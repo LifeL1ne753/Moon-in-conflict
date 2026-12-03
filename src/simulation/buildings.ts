@@ -29,6 +29,11 @@ import {
   completeBuildingUpgrade,
   getBuildingTotalInvestedFe
 } from './buildingUpgrades';
+import {
+  canBuildingSwitchWeaponMode,
+  computeBuildingMaxShield,
+  getEffectiveUnitCost
+} from './combatSystems';
 import { refundMetal, spendMetal } from './economy';
 import { cleanupHarvesterFromDeposits } from './harvesterRouting';
 import { isSwitchableTurret, updateReactorAndTurretTimers } from './reactorAndTurretMechanics';
@@ -104,6 +109,7 @@ export function placeBuilding(
     map.zones.push(createRadarOutpostZone(zoneId, owner, id, topLeft, true, map.planet));
   }
 
+  const maxShield = computeBuildingMaxShield(buildingType, 1);
   const building: BuildingEntity = {
     id,
     type: buildingType,
@@ -115,6 +121,8 @@ export function placeBuilding(
     footprint,
     hp: def.hp,
     maxHp: def.hp,
+    shield: maxShield,
+    maxShield,
     status: 'constructing',
     level: 1,
     upgradingToLevel: null,
@@ -143,6 +151,10 @@ export function placeBuilding(
     turretTargetMode: null,
     turretSwitchRemainingSec: 0,
     turretSwitchCooldownSec: 0,
+    weaponMode: canBuildingSwitchWeaponMode({ type: buildingType } as BuildingEntity) ? 'kinetic' : undefined,
+    weaponTargetMode: null,
+    weaponSwitchRemainingSec: 0,
+    weaponSwitchCooldownSec: 0,
     overclockRemainingSec: 0,
     overclockCooldownSec: 0,
     lastDamagedAtMs: -10000,
@@ -277,7 +289,7 @@ export function enqueueUnitProduction(
     return { ok: false, reason: `Warteschlange voll (max. ${MAX_PRODUCTION_QUEUE})` };
   }
   const def = getUnitDefinition(unitType);
-  const cost = def.cost ?? 0;
+  const cost = getEffectiveUnitCost(unitType, economy);
   if (!spendMetal(economy, cost, building.planet)) {
     const feLabel = building.planet === 'moon' ? 'Mond-Fe' : 'Fe';
     return { ok: false, reason: `Nicht genug ${feLabel} (${cost} Fe benötigt)` };

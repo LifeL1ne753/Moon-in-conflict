@@ -8,6 +8,7 @@ import {
   drawOreHarvester,
   drawTeamSupplyTransporter
 } from './airAndHarvesterSprites';
+import { drawReconScoutSprite } from './shieldAndStealthOverlays';
 
 const SPRITE_WORLD_SIZE = 64;
 const SPRITE_HALF = SPRITE_WORLD_SIZE * 0.5;
@@ -66,6 +67,11 @@ export function drawUnitSprite(
     }
     case 'rocket_squad': {
       const sprite = getOrBakeSprite(`rocket|${color.id}`, (c) => drawRocketSquad(c, color));
+      drawCachedRotated(ctx, sprite, unit.angle);
+      break;
+    }
+    case 'recon_scout': {
+      const sprite = getOrBakeSprite(`scout|${color.id}`, (c) => drawReconScoutSprite(c, color));
       drawCachedRotated(ctx, sprite, unit.angle);
       break;
     }

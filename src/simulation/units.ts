@@ -1,6 +1,7 @@
 import { getUnitDefinition, type UnitTypeId } from '../config';
 import type { AStarPathfinder } from '../pathfinding/astar';
 import type { GameMapData, OwnerId, PlanetId, UnitEntity, Vec2 } from '../types/game';
+import { getUnitEffectiveSpeed } from './stealth';
 import { findNearestPassableWorldPoint } from './unitReroute';
 
 export {
@@ -40,6 +41,17 @@ export function createUnit(
     turretAngle: angle,
     hp: def.hp,
     maxHp: def.hp,
+    shield: def.shield ?? 0,
+    maxShield: def.shield ?? 0,
+    weaponMode: def.canSwitchWeaponMode ? 'kinetic' : undefined,
+    weaponTargetMode: null,
+    weaponSwitchRemainingSec: 0,
+    weaponSwitchCooldownSec: 0,
+    stealthed: false,
+    stealthRevealedSec: 0,
+    detectedByEnemy: false,
+    detectedByProximity: false,
+    detectedByScout: false,
     selected: false,
     path: [],
     hoverPhase: Math.random() * Math.PI * 2,
@@ -188,7 +200,7 @@ export function updateUnits(
     if (unit.path.length === 0) continue;
 
     const checkPhysicalBlock = Boolean(map && def.domain === 'ground');
-    let remainingMove = def.speed * tileSize * dtSec;
+    let remainingMove = getUnitEffectiveSpeed(unit) * tileSize * dtSec;
 
     while (remainingMove > 0 && unit.path.length > 0) {
       const waypoint = unit.path[0];

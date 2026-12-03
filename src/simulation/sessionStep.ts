@@ -17,6 +17,7 @@ import { updateEconomy } from './economy';
 import { cleanupHarvesterFromDeposits, spawnHarvesterForRefinery, updateHarvesters } from './harvester';
 import { evaluateMatchResult, type PlanetWorldState } from './matchState';
 import { updateOrbitalAndHe3 } from './orbital';
+import { updateStealthDetection } from './stealth';
 import { getActiveOwners, isLocalTeamOwner } from './teams';
 import { formatSupplyCargoLabel, updateTeamSupplyTransporters } from './teamSupply';
 import { updateTransports } from './transport';
@@ -253,7 +254,8 @@ export function runSessionStep(
       rerouteUnitsForRevealedObstacles([blockedUnit], blockedUnit.owner, world.map, world.pathfinder);
     });
     world.separator.separate(world.units, world.map, dtSec);
-    updateTransports(world.units, world.map, world.pathfinder);
+    updateTransports(world.units, world.map, world.pathfinder, ctx.economies);
+    updateStealthDetection(dtSec, world.units, world.buildings, world.map);
     updateTeamSupplyTransporters(world, earth.buildings, moon.buildings, ctx.economies, nowMs, {
       onSupplyDelivered: (supply, planet, actualRecipient) => {
         const label = formatSupplyCargoLabel(supply.cargoKind, supply.amount);
@@ -324,7 +326,11 @@ export function runSessionStep(
             ctx.onCombatAlarm?.({ planet, x, y, atMs: nowMs });
           }
         },
-        onEconomyDirty: (owner) => ctx.syncEconomy(owner)
+        onEconomyDirty: (owner) => ctx.syncEconomy(owner),
+        onBuildingWeaponModeSwitched: (b, newMode) => {
+          const label = newMode === 'energy' ? 'Energiewaffe (+MW)' : 'Kinetikwaffe';
+          emitNotify(b.owner, `Geschützturm umgerüstet → ${label}`, 'info');
+        }
       }
     );
 

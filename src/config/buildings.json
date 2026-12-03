@@ -94,19 +94,25 @@
           "range": 8.0
         }
       }
+    },
+    "turretWeaponModes": {
+      "switchTimeSec": 5.0,
+      "switchCooldownSec": 10.0,
+      "switchCostFe": 40,
+      "energyModeExtraMw": 10
     }
   },
   "buildings": {
-    "hq": { "size": [5, 5], "planets": ["earth"], "buildableOnEarth": false, "hp": 3000, "energy": 30, "sight": 16, "passiveMetalPerSec": 5, "sellable": false, "definesBuildZone": true, "buildZoneSquareSize": 41, "buildZoneMargin": 18, "dps": 70, "weapon": "cannon", "range": 7.0, "aaDps": 72, "aaWeapon": "flak", "aaRange": 8.0 },
-    "moon_outpost": { "size": [3, 3], "planets": ["moon"], "buildableOnEarth": false, "moonKitCost": 1000, "moonDeploySec": 10, "deployStartMetalMoon": 250, "maxPerPlayerOnMoon": 1, "hp": 3000, "energy": 30, "sight": 12, "passiveMetalPerSec": 5, "sellable": false, "definesBuildZone": true, "buildZoneSquareSize": 41, "buildZoneMargin": 19, "dps": 70, "weapon": "cannon", "range": 7.0, "aaDps": 72, "aaWeapon": "flak", "aaRange": 8.0, "moonExpansionFeature": true },
+    "hq": { "size": [5, 5], "planets": ["earth"], "buildableOnEarth": false, "hp": 3000, "shield": 600, "energy": 30, "sight": 16, "passiveMetalPerSec": 5, "sellable": false, "definesBuildZone": true, "buildZoneSquareSize": 41, "buildZoneMargin": 18, "dps": 70, "weapon": "cannon", "range": 7.0, "aaDps": 72, "aaWeapon": "flak", "aaRange": 8.0 },
+    "moon_outpost": { "size": [3, 3], "planets": ["moon"], "buildableOnEarth": false, "moonKitCost": 1000, "moonDeploySec": 10, "deployStartMetalMoon": 250, "maxPerPlayerOnMoon": 1, "hp": 3000, "shield": 600, "energy": 30, "sight": 12, "passiveMetalPerSec": 5, "sellable": false, "definesBuildZone": true, "buildZoneSquareSize": 41, "buildZoneMargin": 19, "dps": 70, "weapon": "cannon", "range": 7.0, "aaDps": 72, "aaWeapon": "flak", "aaRange": 8.0, "moonExpansionFeature": true },
     "moon_miner": { "size": [2, 2], "planets": ["moon"], "cost": 400, "buildTime": 10, "hp": 900, "energy": -20, "sight": 8, "passiveMetalPerSec": 10, "sellable": true, "requires": ["moon_outpost"], "allowedInOutpostZone": true, "maxPerPlayerOnMoon": 2, "moonExpansionFeature": true },
     "reactor": { "size": [2, 2], "planets": ["earth", "moon"], "cost": 180, "buildTime": 12, "hp": 600, "energy": 50, "sight": 6, "sellable": true, "requires": ["hq"] },
     "barracks": { "size": [2, 2], "planets": ["earth", "moon"], "cost": 250, "buildTime": 16, "hp": 800, "energy": -15, "sight": 7, "sellable": true, "requires": ["hq"] },
     "factory": { "size": [3, 2], "planets": ["earth", "moon"], "cost": 450, "buildTime": 24, "hp": 1200, "energy": -30, "sight": 8, "sellable": true, "requires": ["barracks"] },
     "airfield": { "size": [3, 2], "planets": ["earth", "moon"], "cost": 600, "buildTime": 28, "hp": 1100, "energy": -40, "sight": 9, "sellable": true, "requires": ["factory"] },
-    "wall": { "size": [1, 1], "planets": ["earth", "moon"], "cost": 40, "buildTime": 4, "hp": 450, "energy": 0, "sight": 3, "sellable": true, "requires": ["hq"], "allowedInOutpostZone": true, "blocksGroundLineOfFire": true },
-    "turret_ground": { "size": [1, 1], "planets": ["earth", "moon"], "cost": 200, "buildTime": 10, "hp": 550, "energy": -15, "firingEnergySpike": 5, "sight": 8, "sellable": true, "requires": ["barracks"], "allowedInOutpostZone": true, "dps": 35, "weapon": "cannon", "range": 7.0 },
-    "turret_aa": { "size": [1, 1], "planets": ["earth", "moon"], "cost": 220, "buildTime": 10, "hp": 500, "energy": -15, "firingEnergySpike": 5, "sight": 9, "sellable": true, "requires": ["barracks"], "allowedInOutpostZone": true, "dps": 36, "weapon": "flak", "range": 8.0 },
+    "wall": { "size": [1, 1], "planets": ["earth", "moon"], "cost": 40, "buildTime": 4, "hp": 450, "shield": 100, "energy": 0, "sight": 3, "sellable": true, "requires": ["hq"], "allowedInOutpostZone": true, "blocksGroundLineOfFire": true },
+    "turret_ground": { "size": [1, 1], "planets": ["earth", "moon"], "cost": 200, "buildTime": 10, "hp": 550, "shield": 220, "energy": -15, "firingEnergySpike": 5, "canSwitchWeaponMode": true, "energyModeExtraMw": 10, "sight": 8, "sellable": true, "requires": ["barracks"], "allowedInOutpostZone": true, "dps": 35, "weapon": "cannon", "range": 7.0 },
+    "turret_aa": { "size": [1, 1], "planets": ["earth", "moon"], "cost": 220, "buildTime": 10, "hp": 500, "shield": 200, "energy": -15, "firingEnergySpike": 5, "canSwitchWeaponMode": true, "energyModeExtraMw": 10, "sight": 9, "sellable": true, "requires": ["barracks"], "allowedInOutpostZone": true, "dps": 36, "weapon": "flak", "range": 8.0 },
     "radar": { "size": [2, 2], "planets": ["earth", "moon"], "cost": 350, "buildTime": 20, "hp": 650, "energy": -25, "sight": 18, "sellable": true, "requires": ["hq"], "maxPerPlayerOnEarth": 3, "maxPerPlayerOnMoon": 1, "canPlaceOutsideHqOnEarth": true, "canPlaceOutsideHqOnMoon": true, "outsideHqRequiresFriendlyUnitRadius": 12, "outpostZoneSquareSize": 12, "outpostZoneMargin": 5, "outpostAllowedBuildings": ["metal_refinery", "moon_miner", "wall", "turret_ground", "turret_aa"], "radarInsideHqCreatesOutpostZone": false },
     "metal_refinery": { "size": [2, 2], "planets": ["earth"], "cost": 300, "buildTime": 18, "hp": 900, "energy": -15, "sight": 7, "sellable": true, "requires": ["hq"], "allowedInOutpostZone": true, "spawnsHarvester": "ore_harvester", "harvesterAutoRespawnDefault": true },
     "spaceport": { "size": [6, 6], "planets": ["earth"], "cost": 900, "buildTime": 40, "hp": 1800, "energy": -60, "sight": 10, "sellable": true, "requires": ["airfield", "radar"], "requiresHqLevel": 2, "moonExpansionFeature": true },

@@ -14,6 +14,7 @@ import {
   type CombatTarget
 } from './combatTargeting';
 import { isUnitVisibleTo } from './fogOfWar';
+import { canAttackerSeeStealthedTarget } from './stealth';
 import { areAllies, areEnemies } from './teams';
 import { findNearestPassableWorldPoint } from './units';
 
@@ -90,6 +91,7 @@ export function evaluateActiveDefense(
       existing.hp > 0 &&
       areEnemies(attackerOwner, existing.owner) &&
       isUnitVisibleTo(existing, ownerFog, map) &&
+      canAttackerSeeStealthedTarget(unit.x, unit.y, attackerOwner, existing, units, ts) &&
       getDamageMultiplier(weapon, getUnitDefinition(existing.type).armor) > 0;
 
     if (valid && existing) {
@@ -140,6 +142,7 @@ export function evaluateActiveDefense(
           recorded.hp > 0 &&
           areEnemies(attackerOwner, recorded.owner) &&
           isUnitVisibleTo(recorded, ownerFog, map) &&
+          canAttackerSeeStealthedTarget(unit.x, unit.y, attackerOwner, recorded, units, ts) &&
           getDamageMultiplier(weapon, getUnitDefinition(recorded.type).armor) > 0
         ) {
           candidate = recorded;
@@ -154,7 +157,11 @@ export function evaluateActiveDefense(
           const eDef = getUnitDefinition(e.type);
           if (eDef.dps <= 0 || getDamageMultiplier(weapon, eDef.armor) <= 0) continue;
           const dAlly = Math.hypot(e.x - ally.x, e.y - ally.y);
-          if (dAlly <= nearDist && isUnitVisibleTo(e, ownerFog, map)) {
+          if (
+            dAlly <= nearDist &&
+            isUnitVisibleTo(e, ownerFog, map) &&
+            canAttackerSeeStealthedTarget(unit.x, unit.y, attackerOwner, e, units, ts)
+          ) {
             nearDist = dAlly;
             candidate = e;
           }

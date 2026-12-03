@@ -14,13 +14,14 @@ import {
   startOrCancelSellBuilding
 } from '../simulation/buildings';
 import { issueManualAttackOrder } from '../simulation/combat';
-import { isBuildingVisibleTo, isUnitVisibleTo } from '../simulation/fogOfWar';
+import { isBuildingVisibleTo } from '../simulation/fogOfWar';
 import { getRevealedEnemyMoonOwners, type PlanetWorldState } from '../simulation/matchState';
 import {
   launchOrbitalMission,
   loadMoonHqKitOntoTransporter,
   startMoonHqDeployment
 } from '../simulation/orbital';
+import { isUnitVisibleAndDetectedTo } from '../simulation/stealth';
 import { areEnemies, getTeamOfOwner } from '../simulation/teams';
 import {
   issueBoardOrder,
@@ -48,6 +49,12 @@ import {
   handleUnloadMetalOrbitalIntent,
   handleUpgradeBuildingIntent
 } from './intentExtendedHandlers';
+import {
+  handleBuyTechUpgradeIntent,
+  handleSwitchBuildingWeaponModeIntent,
+  handleSwitchUnitWeaponModeIntent,
+  handleToggleStealthIntent
+} from './intentV3cHandlers';
 
 const MAX_INTENT_UNIT_IDS = 120;
 
@@ -101,8 +108,8 @@ export function executeAuthoritativeIntent(
           (u) => u.id === intent.targetUnitId && areEnemies(owner, u.owner) && u.hp > 0
         );
         if (!target) return { ok: false, reason: 'Ziel-Einheit nicht mehr vorhanden' };
-        if (!isUnitVisibleTo(target, world.fog[owner], world.map)) {
-          return { ok: false, reason: 'Ziel liegt im Nebel des Krieges' };
+        if (!isUnitVisibleAndDetectedTo(target, world.fog[owner], world.map)) {
+          return { ok: false, reason: 'Ziel ist verborgen oder getarnt' };
         }
         const res = issueManualAttackOrder(owned, { kind: 'unit', unit: target });
         return res.acceptedCount > 0
@@ -204,6 +211,18 @@ export function executeAuthoritativeIntent(
     case 'SWITCH_TURRET_MODE':
       return handleSwitchTurretModeIntent(host, owner, planet, intent);
 
+    case 'SWITCH_BUILDING_WEAPON_MODE':
+      return handleSwitchBuildingWeaponModeIntent(host, owner, planet, economy, intent);
+
+    case 'SWITCH_UNIT_WEAPON_MODE':
+      return handleSwitchUnitWeaponModeIntent(host, owner, planet, economy, intent);
+
+    case 'TOGGLE_STEALTH':
+      return handleToggleStealthIntent(host, owner, planet, intent);
+
+    case 'BUY_TECH_UPGRADE':
+      return handleBuyTechUpgradeIntent(host, owner, planet, economy, intent);
+
     case 'TOGGLE_RESPAWN': {
       const b = world.buildings.find(
         (item) => item.id === intent.buildingId && item.owner === owner && item.type === 'metal_refinery'
@@ -248,22 +267,31 @@ export function executeAuthoritativeIntent(
         (u) => u.id !== transport.id
       );
       if (owned.length === 0) return { ok: false, reason: 'Keine passenden Einheiten gewählt' };
-      const res = issueBoardOrder(owned, transport, world.map, world.pathfinder);
+      const res = issueBoardOrder(owned, transport, world.map, world.pathfinder, economy);
       if (res.boardingCount <= 0) {
-        return { ok: false, reason: 'Einheiten passen nicht in diesen Transporter' };
+        return { ok: false, reason: res.rejectionReason ?? 'Einheiten passen nicht in diesen Transporter' };
       }
       host.notifyOwner(owner, `${res.boardingCount} Einheit(en) steigen ein`, 'info');
+      if (res.rejectedCount > 0 && res.rejectionReason) {
+        host.notifyOwner(owner, res.rejectionReason, 'danger');
+      }
       return { ok: true };
     }
 
     case 'LOAD_TRANSPORT': {
       const transport = world.units.find((u) => u.id === intent.transportId && u.owner === owner);
       if (!transport) return { ok: false, reason: 'Transporter nicht gefunden' };
-      const count = loadNearbyUnitsIntoTransport(transport, world.units, world.map, world.pathfinder);
-      if (count <= 0) {
-        return { ok: false, reason: 'Keine passenden Bodentruppen in Nähe (≤ 7 F)' };
+      const res = loadNearbyUnitsIntoTransport(
+        transport,
+        world.units,
+        world.map,
+        world.pathfinder,
+        economy
+      );
+      if (res.boardingCount <= 0) {
+        return { ok: false, reason: res.blockedReason ?? 'Keine passenden Bodentruppen in Nähe (≤ 7 F)' };
       }
-      host.notifyOwner(owner, `${count} nahe Einheit(en) steigen ein`, 'info');
+      host.notifyOwner(owner, `${res.boardingCount} nahe Einheit(en) steigen ein`, 'info');
       return { ok: true };
     }
 

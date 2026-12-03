@@ -14,6 +14,7 @@ import type {
   WeaponTypeId
 } from '../types/game';
 import { isBuildingVisibleTo, isUnitVisibleTo } from './fogOfWar';
+import { canAttackerSeeStealthedTarget } from './stealth';
 import { areEnemies } from './teams';
 import { findNearestPassableWorldPoint } from './units';
 
@@ -58,7 +59,11 @@ export function resolveManualTarget(
     const target = units.find(
       (u) => u.id === unit.manualTargetUnitId && u.hp > 0 && areEnemies(unit.owner, u.owner)
     );
-    if (!target || !isUnitVisibleTo(target, ownerFog, map)) {
+    if (
+      !target ||
+      !isUnitVisibleTo(target, ownerFog, map) ||
+      !canAttackerSeeStealthedTarget(unit.x, unit.y, unit.owner, target, units, ts)
+    ) {
       unit.manualTargetUnitId = null;
       return null;
     }
@@ -134,6 +139,7 @@ export function findBestAutoTarget(
     const dist = Math.hypot(u.x - fromX, u.y - fromY);
     if (dist > rangePx + ts * 0.25) continue;
     if (!isUnitVisibleTo(u, ownerFog, map)) continue;
+    if (!canAttackerSeeStealthedTarget(fromX, fromY, attackerOwner, u, units, ts)) continue;
 
     const priority = def.dps > 0 ? 1 : 2;
     if (!best || priority < best.priority || (priority === best.priority && dist < best.distPx)) {

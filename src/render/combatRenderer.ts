@@ -44,6 +44,29 @@ export class CombatRenderer {
       const ux = dx / dist;
       const uy = dy / dist;
 
+      if (p.weaponMode === 'energy') {
+        const beamLen = p.weapon === 'cannon' || p.weapon === 'rocket' ? 26 : 19;
+        ctx.strokeStyle = 'rgba(168, 85, 247, 0.65)';
+        ctx.lineWidth = p.weapon === 'cannon' ? 5.6 : 4.0;
+        ctx.beginPath();
+        ctx.moveTo(p.x - ux * beamLen, p.y - uy * beamLen);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#38BDF8';
+        ctx.lineWidth = p.weapon === 'cannon' ? 2.8 : 2.0;
+        ctx.beginPath();
+        ctx.moveTo(p.x - ux * beamLen, p.y - uy * beamLen);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+
+        ctx.fillStyle = '#F0F9FF';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.weapon === 'cannon' ? 3.5 : 2.3, 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      }
+
       switch (p.weapon) {
         case 'rifle_mg': {
           const tailLen = 16;
@@ -139,6 +162,18 @@ export class CombatRenderer {
         ctx.fillStyle = ex.color;
         ctx.beginPath();
         ctx.arc(ex.x, ex.y, ex.radius * (0.4 + t * 0.9), 0, Math.PI * 2);
+        ctx.fill();
+      } else if (ex.kind === 'shield_hit') {
+        ctx.globalAlpha = alpha * 0.92;
+        ctx.strokeStyle = '#38BDF8';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(ex.x, ex.y, ex.radius * (0.45 + t * 0.95), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = alpha * 0.35;
+        ctx.fillStyle = '#7DD3FC';
+        ctx.beginPath();
+        ctx.arc(ex.x, ex.y, ex.radius * (0.35 + t * 0.5), 0, Math.PI * 2);
         ctx.fill();
       } else if (ex.kind === 'flak') {
         ctx.globalAlpha = alpha * 0.85;

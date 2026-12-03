@@ -363,20 +363,25 @@ export class HudController {
 
     this.selectedUnitsPanel.sync(selectedUnits);
     this.selectionChip.classList.remove('hidden');
-    const summary = formatUnitSelectionSummary(selectedUnits);
+    const summary = formatUnitSelectionSummary(selectedUnits, economy);
     this.selectionTitle.textContent = summary.title;
     this.selectionMeta.textContent = summary.meta;
 
-    if (summary.isHarvester || count !== 1) {
+    if (summary.isHarvester) {
       this.clearContextActions();
       return;
     }
 
-    const first = selectedUnits[0];
-    const unitCtxKey = buildUnitContextKey(first, economy, hasMoonOutpost);
+    const unitCtxKey = buildUnitContextKey(selectedUnits, economy, hasMoonOutpost);
     if (unitCtxKey !== this.lastContextKey) {
       this.lastContextKey = unitCtxKey;
-      renderUnitContextActions(this.contextActions, first, economy, this.callbacks, hasMoonOutpost);
+      renderUnitContextActions(
+        this.contextActions,
+        selectedUnits,
+        economy,
+        this.callbacks,
+        hasMoonOutpost
+      );
     }
   }
 

@@ -6,6 +6,7 @@ import type {
   PlanetId,
   PlayerEconomy
 } from '../types/game';
+import { getTurretWeaponModeExtraMw } from './combatSystems';
 
 interface OreDeliveryRecord {
   timeSec: number;
@@ -56,6 +57,7 @@ export function createPlayerEconomy(owner: OwnerId): PlayerEconomy {
     recentOreMetalPerSec: 0,
     hqTechLevel: 1,
     reactorExplosionProtected: false,
+    techUpgrades: [],
     planets: {
       earth: createEmptyPlanetEnergy(),
       moon: createEmptyPlanetEnergy()
@@ -187,6 +189,12 @@ export function recalculateEconomyStats(
         produced += effectiveEnergy;
       } else {
         consumed += Math.abs(effectiveEnergy);
+      }
+
+      // Dauerhaft höherer Energiebedarf stationärer Energiewaffen (+MW im Planeten-Stromnetz)
+      const energyWeaponExtra = getTurretWeaponModeExtraMw(b);
+      if (energyWeaponExtra > 0) {
+        consumed += energyWeaponExtra;
       }
 
       // Feuerspitze (+5 MW) solange ein Verteidigungsturm aktiv auf ein Ziel feuert

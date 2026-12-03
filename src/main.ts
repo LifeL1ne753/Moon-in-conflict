@@ -370,6 +370,22 @@ function bootstrap(): void {
       session.switchTurretMode(id);
       syncSelectionHud();
     },
+    onSwitchBuildingWeaponMode: (id) => {
+      session.switchBuildingWeaponMode(id);
+      syncSelectionHud();
+    },
+    onSwitchUnitWeaponMode: (targetMode) => {
+      session.switchSelectedUnitsWeaponMode(targetMode);
+      syncSelectionHud();
+    },
+    onToggleStealth: (enabled) => {
+      session.toggleSelectedUnitsStealth(enabled);
+      syncSelectionHud();
+    },
+    onBuyTechUpgrade: (upgradeId, buildingId) => {
+      session.buyTechUpgrade(upgradeId, buildingId);
+      syncSelectionHud();
+    },
     onLoadNearbyTransport: (id) => { session.loadNearbyForTransport(id); syncSelectionHud(); },
     onUnloadTransport: (id) => { session.unloadTransport(id); syncSelectionHud(); },
     onLoadMoonHqKit: (id) => { session.loadMoonHqKit(id); syncSelectionHud(); },

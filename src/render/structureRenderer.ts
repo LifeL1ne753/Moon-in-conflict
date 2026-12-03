@@ -13,6 +13,7 @@ import {
 } from './buildingOverlays';
 import { drawEarthBuildingSprite } from './buildingSprites';
 import { drawPlacementPreview } from './placementPreviewRenderer';
+import { drawBuildingShieldAndWeaponMode } from './shieldAndStealthOverlays';
 import { drawHqDualTurret } from './specialBuildingSprites';
 
 /**
@@ -92,6 +93,9 @@ export class StructureRenderer {
         hpRatio > 0.55 ? '#22C55E' : hpRatio > 0.25 ? '#F59E0B' : '#EF4444';
       drawBuildingProgressBar(ctx, x + 4, y - 9, w - 8, 5, hpRatio, hpColor);
     }
+
+    // Energieschild-Rahmen, Schildbalken & Kinetik/Energie-Turmmodus
+    drawBuildingShieldAndWeaponMode(ctx, building, x, y, w, h, timeSec, isSelected);
 
     // ³He-Extraktor: Katapult-Ladebalken
     if (building.type === 'he3_extractor' && building.status === 'completed') {

@@ -1,5 +1,6 @@
 import type { UnitTypeId } from '../config';
-import { isBuildingVisibleTo, isUnitVisibleTo } from '../simulation/fogOfWar';
+import { isBuildingVisibleTo } from '../simulation/fogOfWar';
+import { isUnitVisibleAndDetectedTo } from '../simulation/stealth';
 import { isEnemyTeamOwner } from '../simulation/teams';
 import type {
   BuildingEntity,
@@ -29,6 +30,8 @@ export function getUnitVisualRadius(type: UnitTypeId): number {
       return 19;
     case 'recon_buggy':
       return 18;
+    case 'recon_scout':
+      return 15;
     case 'storm_infantry':
     case 'rocket_squad':
       return 16;
@@ -53,7 +56,7 @@ export function findHitUnit(
   for (const unit of units) {
     if (searchEnemies) {
       if (!isEnemyTeamOwner(unit.owner)) continue;
-      if (!isUnitVisibleTo(unit, fog, map)) continue;
+      if (!isUnitVisibleAndDetectedTo(unit, fog, map)) continue;
     } else if (unit.owner !== owner) {
       continue;
     }

@@ -1,4 +1,4 @@
-import type { BuildingTypeId, UnitTypeId } from '../config';
+import type { BuildingTypeId, TechUpgradeId, UnitTypeId } from '../config';
 import type { EarthContinentId } from '../config/themes';
 import type {
   BotDifficulty,
@@ -21,7 +21,8 @@ import type {
   TileCoord,
   UnitEntity,
   Vec2,
-  WallBendMode
+  WallBendMode,
+  WeaponDamageMode
 } from '../types/game';
 
 export const DISCONNECT_GRACE_SEC = 30;
@@ -60,6 +61,10 @@ export type PlayerIntent =
   | { type: 'BUY_BUILDING_EXTENSION'; buildingId: number; extensionId: BuildingExtensionId }
   | { type: 'ACTIVATE_REACTOR_OVERCLOCK'; buildingId: number }
   | { type: 'SWITCH_TURRET_MODE'; buildingId: number }
+  | { type: 'SWITCH_BUILDING_WEAPON_MODE'; buildingId: number }
+  | { type: 'SWITCH_UNIT_WEAPON_MODE'; unitIds: number[]; targetMode?: WeaponDamageMode }
+  | { type: 'TOGGLE_STEALTH'; unitIds: number[]; enabled?: boolean }
+  | { type: 'BUY_TECH_UPGRADE'; upgradeId: TechUpgradeId; buildingId?: number }
   | { type: 'TOGGLE_RESPAWN'; buildingId: number }
   | { type: 'SET_RALLY_POINT'; buildingId: number; target: Vec2 }
   | { type: 'BOARD_TRANSPORT'; unitIds: number[]; transportId: number }
