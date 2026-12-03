@@ -97,6 +97,7 @@ export function requestHarvesterPath(
   };
   pathfinder.enqueueRequest({
     unitId: unit.id,
+    owner: unit.owner,
     startWorld: { x: unit.x, y: unit.y },
     goalWorld,
     onComplete: (_id, path) => {

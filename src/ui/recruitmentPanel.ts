@@ -1,0 +1,121 @@
+import {
+  BUILDING_DISPLAY_NAMES,
+  getProducibleUnitsForBuilding,
+  getUnitDefinition,
+  UNIT_SHORT_NAMES,
+  type UnitTypeId
+} from '../config';
+import { TEAM_COLOR_PRESETS, type TeamColorPreset } from '../config/themes';
+import { renderUnitMenuIconUrl } from '../render/unitIconCache';
+import type { BuildingEntity, PlayerEconomy } from '../types/game';
+import {
+  buildProductionQueueKey,
+  renderProductionQueueBand,
+  type BuildingContextCallbacks
+} from './buildingContextActions';
+
+/**
+ * Steuert das kompakte Einheiten-Rekrutierungsmenü direkt unter der Minimap (oben rechts)
+ * inklusive gecachter Top-Down-Einheitengrafik, Name, Metallkosten und separatem
+ * Warteschlangen-Band direkt darunter, damit Buttons beim Hinzufügen/Abbrechen nicht verrutschen.
+ */
+export class RecruitmentPanelController {
+  private readonly panel = document.getElementById('recruitment-panel') as HTMLElement;
+  private readonly titleEl = document.getElementById('recruitment-title') as HTMLSpanElement;
+  private readonly listEl = document.getElementById('recruitment-list') as HTMLDivElement;
+  private readonly queueBar = document.getElementById('production-queue-bar') as HTMLDivElement;
+
+  private readonly callbacks: BuildingContextCallbacks;
+  private playerColor: TeamColorPreset = TEAM_COLOR_PRESETS.cyan;
+  private lastMenuKey = '';
+  private lastQueueKey = '';
+
+  constructor(callbacks: BuildingContextCallbacks) {
+    this.callbacks = callbacks;
+  }
+
+  setTeamColor(color: TeamColorPreset): void {
+    if (this.playerColor.id === color.id) return;
+    this.playerColor = color;
+    this.lastMenuKey = '';
+  }
+
+  clear(): void {
+    if (this.lastMenuKey !== '') {
+      this.panel.classList.add('hidden');
+      this.listEl.innerHTML = '';
+      this.lastMenuKey = '';
+    }
+    if (this.lastQueueKey !== '') {
+      this.queueBar.classList.add('hidden');
+      this.queueBar.innerHTML = '';
+      this.lastQueueKey = '';
+    }
+  }
+
+  sync(building: BuildingEntity | null, economy: PlayerEconomy): void {
+    if (!building || building.status !== 'completed') {
+      this.clear();
+      return;
+    }
+
+    const producibleUnits = getProducibleUnitsForBuilding(building.type);
+    if (producibleUnits.length === 0) {
+      this.clear();
+      return;
+    }
+
+    const metalBucket = Math.floor(economy.metal / 10);
+    const menuKey = `${building.id}|${building.type}|${this.playerColor.id}|${metalBucket}`;
+
+    if (menuKey !== this.lastMenuKey) {
+      this.lastMenuKey = menuKey;
+      this.renderRecruitmentButtons(building, producibleUnits, economy);
+    }
+
+    const queueKey = buildProductionQueueKey(building);
+    if (queueKey !== this.lastQueueKey) {
+      this.lastQueueKey = queueKey;
+      renderProductionQueueBand(this.queueBar, building, this.callbacks);
+    }
+  }
+
+  private renderRecruitmentButtons(
+    building: BuildingEntity,
+    units: UnitTypeId[],
+    economy: PlayerEconomy
+  ): void {
+    this.titleEl.textContent = BUILDING_DISPLAY_NAMES[building.type].toUpperCase();
+    this.listEl.innerHTML = '';
+    this.panel.classList.remove('hidden');
+
+    for (const unitType of units) {
+      const def = getUnitDefinition(unitType);
+      const cost = def.cost ?? 0;
+      const affordable = economy.metal >= cost;
+      const iconUrl = renderUnitMenuIconUrl(unitType, this.playerColor, 36);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = affordable ? 'recruit-card' : 'recruit-card unaffordable';
+      btn.disabled = !affordable;
+      btn.title = `${UNIT_SHORT_NAMES[unitType]} · ${cost} Metall · ${def.buildTime ?? 0}s Bauzeit`;
+
+      btn.innerHTML = `
+        <div class="recruit-card-icon">
+          <img class="recruit-card-img" src="${iconUrl}" width="36" height="36" alt="" draggable="false" />
+        </div>
+        <div class="recruit-card-body">
+          <span class="recruit-card-name">${UNIT_SHORT_NAMES[unitType]}</span>
+          <span class="recruit-card-meta">
+            <span class="recruit-card-cost">${cost} M</span>
+            <span class="recruit-card-time">${def.buildTime ?? 0}s</span>
+          </span>
+        </div>
+      `;
+
+      btn.addEventListener('click', () => this.callbacks.onEnqueueUnit(building.id, unitType));
+      this.listEl.appendChild(btn);
+    }
+  }
+}

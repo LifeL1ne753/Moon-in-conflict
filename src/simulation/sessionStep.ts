@@ -16,7 +16,7 @@ import { cleanupHarvesterFromDeposits, spawnHarvesterForRefinery, updateHarveste
 import { evaluateMatchResult, type PlanetWorldState } from './matchState';
 import { updateOrbitalAndHe3 } from './orbital';
 import { updateTransports } from './transport';
-import { updateUnits } from './units';
+import { rerouteUnitsForRevealedObstacles, updateUnits } from './units';
 
 export interface SessionStepContext {
   planets: Record<PlanetId, PlanetWorldState>;
@@ -170,7 +170,10 @@ export function runSessionStep(
 
   for (const world of [earth, moon]) {
     world.pathfinder.processFrameBudget();
-    updateUnits(world.units, dtSec, world.map.tileSize);
+    updateUnits(world.units, dtSec, world.map.tileSize, world.map, (blockedUnit) => {
+      world.fog[blockedUnit.owner].dirty = true;
+      rerouteUnitsForRevealedObstacles([blockedUnit], blockedUnit.owner, world.map, world.pathfinder);
+    });
     world.separator.separate(world.units, world.map, dtSec);
     updateTransports(world.units, world.map, world.pathfinder);
 

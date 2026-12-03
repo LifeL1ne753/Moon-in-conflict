@@ -3,12 +3,19 @@ import { EARTH_CONTINENT_THEMES, type EarthContinentId } from '../config/themes'
 import {
   DISCONNECT_GRACE_SEC,
   type LobbyState,
-  type PauseStatePayload,
   type PlayerIntent,
   type ServerMessage
 } from '../network/protocol';
 import type { OwnerId, PlanetId, TeamColorId } from '../types/game';
 import { AuthoritativeSimulation } from './authoritativeSim';
+import {
+  broadcastRoomPauseState,
+  broadcastRoomSnapshots,
+  sendMatchStartedToSeat,
+  sendPauseStateToSeat,
+  sendRoomJoinedToSeat,
+  sendToSeat
+} from './roomMessaging';
 import {
   buildLobbyState,
   createRoomSeat,
@@ -17,7 +24,6 @@ import {
   validateContinentSelection,
   type RoomSeat
 } from './roomSeats';
-import { buildFilteredSnapshot } from './snapshotBuilder';
 
 export type { RoomSeat } from './roomSeats';
 
@@ -158,13 +164,7 @@ export class MatchRoom {
       promoted.ready = false;
       this.seats.player = promoted;
       this.seats.opponent = null;
-      this.sendToSeat(promoted, {
-        type: 'ROOM_JOINED',
-        roomCode: this.roomCode,
-        sessionToken: promoted.sessionToken,
-        slot: promoted.slot,
-        lobby: this.getLobbyState()
-      });
+      sendRoomJoinedToSeat(this.roomCode, promoted, this.getLobbyState());
       this.sendToSeat(promoted, {
         type: 'TOAST',
         message: 'Host hat den Raum verlassen – du bist jetzt der neue Host',
@@ -221,13 +221,7 @@ export class MatchRoom {
     this.lastActivityAt = Date.now();
 
     if (this.status === 'waiting' || this.status === 'countdown') {
-      this.sendToSeat(seat, {
-        type: 'ROOM_JOINED',
-        roomCode: this.roomCode,
-        sessionToken: seat.sessionToken,
-        slot: seat.slot,
-        lobby: this.getLobbyState()
-      });
+      sendRoomJoinedToSeat(this.roomCode, seat, this.getLobbyState());
       this.broadcastLobby();
       return seat;
     }
@@ -248,29 +242,15 @@ export class MatchRoom {
         }
       }
 
-      const snap = buildFilteredSnapshot(
-        this.sim,
-        seat.slot,
-        this.tickCount,
-        Date.now(),
-        seat.fogTracker,
-        true
-      );
-      this.sendToSeat(seat, {
-        type: 'MATCH_STARTED',
-        roomCode: this.roomCode,
-        slot: seat.slot,
-        continent: this.continent,
-        playerColor: seat.color,
-        opponentColor: other?.color ?? 'crimson',
-        snapshot: snap
-      });
+      sendMatchStartedToSeat(this.sim, this.roomCode, this.continent, seat, other, this.tickCount, Date.now());
       this.sendToSeat(seat, {
         type: 'TOAST',
         message: 'Verbindung wiederhergestellt – Spielstand synchronisiert',
         variant: 'info'
       });
-      if (this.paused) this.sendPauseStateToSeat(seat);
+      if (this.paused) {
+        sendPauseStateToSeat(seat, this.paused, this.disconnectedSlot, this.graceRemainingSec);
+      }
     }
 
     return seat;
@@ -320,8 +300,7 @@ export class MatchRoom {
   }
 
   sendToSeat(seat: RoomSeat, msg: ServerMessage): void {
-    if (!seat.ws || seat.ws.readyState !== WebSocket.OPEN) return;
-    seat.ws.send(JSON.stringify(msg));
+    sendToSeat(seat, msg);
   }
 
   broadcastLobby(): void {
@@ -376,24 +355,7 @@ export class MatchRoom {
 
     const nowMs = Date.now();
     for (const seat of [p, o]) {
-      const other = this.getOtherSeat(seat.slot)!;
-      const snap = buildFilteredSnapshot(
-        this.sim,
-        seat.slot,
-        this.tickCount,
-        nowMs,
-        seat.fogTracker,
-        true
-      );
-      this.sendToSeat(seat, {
-        type: 'MATCH_STARTED',
-        roomCode: this.roomCode,
-        slot: seat.slot,
-        continent: this.continent,
-        playerColor: seat.color,
-        opponentColor: other.color,
-        snapshot: snap
-      });
+      sendMatchStartedToSeat(this.sim, this.roomCode, this.continent, seat, this.getOtherSeat(seat.slot), this.tickCount, nowMs);
     }
   }
 
@@ -403,21 +365,10 @@ export class MatchRoom {
     const oConn = !!this.seats.opponent?.connected;
     this.paused = false;
     this.disconnectedSlot = null;
-
-    if (pConn && !oConn) {
-      this.sim.forceVictory(
-        'player',
-        `Gegner hat die Verbindung verloren (${DISCONNECT_GRACE_SEC}s Kulanzzeit abgelaufen).`
-      );
-    } else if (oConn && !pConn) {
-      this.sim.forceVictory(
-        'opponent',
-        `Gegner hat die Verbindung verloren (${DISCONNECT_GRACE_SEC}s Kulanzzeit abgelaufen).`
-      );
-    } else {
-      this.status = 'finished';
-      return;
-    }
+    const reason = `Gegner hat die Verbindung verloren (${DISCONNECT_GRACE_SEC}s Kulanzzeit abgelaufen).`;
+    if (pConn && !oConn) this.sim.forceVictory('player', reason);
+    else if (oConn && !pConn) this.sim.forceVictory('opponent', reason);
+    else { this.status = 'finished'; return; }
 
     this.status = 'finished';
     this.broadcastPauseState();
@@ -426,40 +377,11 @@ export class MatchRoom {
 
   private broadcastSnapshots(nowMs: number, forceFullFog: boolean): void {
     if (!this.sim) return;
-    for (const seat of [this.seats.player, this.seats.opponent]) {
-      if (!seat?.connected) continue;
-      const snapshot = buildFilteredSnapshot(
-        this.sim,
-        seat.slot,
-        this.tickCount,
-        nowMs,
-        seat.fogTracker,
-        forceFullFog
-      );
-      this.sendToSeat(seat, { type: 'STATE_SNAPSHOT', snapshot });
-    }
+    broadcastRoomSnapshots(this.sim, this.seats, this.tickCount, nowMs, forceFullFog);
   }
 
   private broadcastPauseState(): void {
-    for (const seat of [this.seats.player, this.seats.opponent]) {
-      if (seat?.connected) this.sendPauseStateToSeat(seat);
-    }
-  }
-
-  private sendPauseStateToSeat(seat: RoomSeat): void {
-    const remappedDisconnected: OwnerId | null =
-      this.disconnectedSlot === null
-        ? null
-        : this.disconnectedSlot === seat.slot
-          ? 'player'
-          : 'opponent';
-    const pause: PauseStatePayload = {
-      paused: this.paused,
-      reason: this.paused ? 'Verbindung zum Gegner unterbrochen – Reconnect-Kulanzzeit läuft' : '',
-      disconnectedSlot: remappedDisconnected,
-      remainingSec: Math.ceil(this.graceRemainingSec)
-    };
-    this.sendToSeat(seat, { type: 'PAUSE_STATE', pause });
+    broadcastRoomPauseState(this.seats, this.paused, this.disconnectedSlot, this.graceRemainingSec);
   }
 
   private getOtherSeat(slot: OwnerId): RoomSeat | null {

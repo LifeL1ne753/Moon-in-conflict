@@ -81,6 +81,7 @@ export function generateGameMap(): GameMapData {
   const totalTiles = cols * rows;
 
   const blocked = new Uint8Array(totalTiles);
+  const buildingOwner = new Uint8Array(totalTiles);
   const terrainVariant = new Uint8Array(totalTiles);
   const mountainLevel = new Uint8Array(totalTiles);
 
@@ -253,9 +254,12 @@ export function generateGameMap(): GameMapData {
 
   // 6. HQ-Grundflächen als unpassierbare Struktur (blocked = 2) markieren
   for (const hq of hqs) {
+    const ownerCode = hq.owner === 'player' ? 1 : 2;
     for (let ty = hq.footprint.minY; ty <= hq.footprint.maxY; ty++) {
       for (let tx = hq.footprint.minX; tx <= hq.footprint.maxX; tx++) {
-        blocked[ty * cols + tx] = 2;
+        const idx = ty * cols + tx;
+        blocked[idx] = 2;
+        buildingOwner[idx] = ownerCode;
       }
     }
   }
@@ -280,6 +284,7 @@ export function generateGameMap(): GameMapData {
     worldWidth: worldW,
     worldHeight: worldH,
     blocked,
+    buildingOwner,
     terrainVariant,
     mountainLevel,
     hqs,

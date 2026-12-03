@@ -1,0 +1,19 @@
+{
+  "name": "Moon in Conflict",
+  "short_name": "MoonConflict",
+  "description": "Taktisches 90°-Top-Down Sci-Fi RTS (Erde & Mond · 1vComputer & 1v1 Online)",
+  "start_url": "/",
+  "scope": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b0f17",
+  "theme_color": "#0b0f17",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

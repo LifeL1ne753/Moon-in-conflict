@@ -45,7 +45,7 @@ export function cmdSetRallyPoint(host: CommandHost, worldPos: Vec2, nowMs: numbe
   if (
     selected.type !== 'airfield' &&
     selected.type !== 'spaceport' &&
-    !world.pathfinder.isTilePassable(tile.tx, tile.ty)
+    !world.pathfinder.isTilePassable(tile.tx, tile.ty, selected.owner)
   ) {
     world.feedbacks.push({ x: worldPos.x, y: worldPos.y, createdAt: nowMs, durationMs: 650, kind: 'blocked' });
     host.notify('Sammelpunkt blockiert (Berg / Gebäude)', 'danger');

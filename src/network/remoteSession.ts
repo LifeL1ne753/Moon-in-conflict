@@ -1,5 +1,4 @@
 import {
-  getBuildingDefinition,
   getProducibleUnitsForBuilding,
   getUnitDefinition,
   UNIT_DISPLAY_NAMES,
@@ -12,7 +11,6 @@ import { createPlayerEconomy } from '../simulation/economy';
 import type { ToastNotifier } from '../simulation/gameSession';
 import { createPlanetWorld, type PlanetWorldState } from '../simulation/matchState';
 import type { ISimulationSession } from '../simulation/sessionInterface';
-import { updateUnits } from '../simulation/units';
 import type {
   BuildingEntity,
   MatchResult,
@@ -27,7 +25,11 @@ import type {
   Vec2
 } from '../types/game';
 import type { FilteredMatchSnapshot } from './protocol';
-import { applyPlanetSnapshotToWorld } from './snapshotApplier';
+import {
+  applyPlanetSnapshotToWorld,
+  snapWorldPosToBuildingTile,
+  stepRemotePlanetVisuals
+} from './snapshotApplier';
 import type { GameWsClient } from './wsClient';
 
 /**
@@ -195,12 +197,12 @@ export class RemoteGameSession implements ISimulationSession {
     this.selectedBuildingId = null;
     this.unloadModeTransportId = null;
     this.placementType = type;
-    this.placementTile = this.snapWorldToPlacementTile(cameraWorldCenter, type);
+    this.placementTile = snapWorldPosToBuildingTile(this.getActiveWorld(), cameraWorldCenter, type);
   }
 
   setPlacementFromWorldTap(worldPos: Vec2): void {
     if (!this.placementType) return;
-    this.placementTile = this.snapWorldToPlacementTile(worldPos, this.placementType);
+    this.placementTile = snapWorldPosToBuildingTile(this.getActiveWorld(), worldPos, this.placementType);
   }
 
   confirmPlacement(): void {
@@ -327,45 +329,15 @@ export class RemoteGameSession implements ISimulationSession {
     this.wsClient.sendIntent(this.activePlanet, { type: 'UNLOAD_TRANSPORT', transportId: id });
   }
 
-  loadMoonHqKit(id: number): void {
-    this.wsClient.sendIntent('earth', { type: 'LOAD_MOON_HQ_KIT', transportId: id });
-  }
-
-  loadHe3IntoOrbital(id: number): void {
-    this.wsClient.sendIntent('moon', { type: 'SEND_HE3', transportId: id });
-  }
-
-  launchOrbital(id: number): void {
-    this.wsClient.sendIntent(this.activePlanet, { type: 'LAUNCH_ORBITAL', transportId: id });
-  }
-
-  deployMoonHq(id: number): void {
-    this.wsClient.sendIntent('moon', { type: 'DEPLOY_MOON_HQ', transportId: id });
-  }
-
-  enqueueUnit(buildingId: number, unitType: UnitTypeId): void {
-    this.wsClient.sendIntent(this.activePlanet, { type: 'PRODUCE', buildingId, unitType });
-  }
-
-  cancelQueue(buildingId: number, queueIndex: number): void {
-    this.wsClient.sendIntent(this.activePlanet, {
-      type: 'CANCEL_PRODUCTION',
-      buildingId,
-      queueIndex
-    });
-  }
-
-  toggleHarvesterRespawn(buildingId: number): void {
-    this.wsClient.sendIntent(this.activePlanet, { type: 'TOGGLE_RESPAWN', buildingId });
-  }
-
-  toggleSellBuilding(buildingId: number): void {
-    this.wsClient.sendIntent(this.activePlanet, { type: 'SELL_BUILDING', buildingId });
-  }
-
-  isEnemyMoonHqRevealedToPlayer(): boolean {
-    return this.revealEnemyMoonHq;
-  }
+  loadMoonHqKit(id: number): void { this.wsClient.sendIntent('earth', { type: 'LOAD_MOON_HQ_KIT', transportId: id }); }
+  loadHe3IntoOrbital(id: number): void { this.wsClient.sendIntent('moon', { type: 'SEND_HE3', transportId: id }); }
+  launchOrbital(id: number): void { this.wsClient.sendIntent(this.activePlanet, { type: 'LAUNCH_ORBITAL', transportId: id }); }
+  deployMoonHq(id: number): void { this.wsClient.sendIntent('moon', { type: 'DEPLOY_MOON_HQ', transportId: id }); }
+  enqueueUnit(buildingId: number, unitType: UnitTypeId): void { this.wsClient.sendIntent(this.activePlanet, { type: 'PRODUCE', buildingId, unitType }); }
+  cancelQueue(buildingId: number, queueIndex: number): void { this.wsClient.sendIntent(this.activePlanet, { type: 'CANCEL_PRODUCTION', buildingId, queueIndex }); }
+  toggleHarvesterRespawn(buildingId: number): void { this.wsClient.sendIntent(this.activePlanet, { type: 'TOGGLE_RESPAWN', buildingId }); }
+  toggleSellBuilding(buildingId: number): void { this.wsClient.sendIntent(this.activePlanet, { type: 'SELL_BUILDING', buildingId }); }
+  isEnemyMoonHqRevealedToPlayer(): boolean { return this.revealEnemyMoonHq; }
 
   applySnapshot(snapshot: FilteredMatchSnapshot, clientNowMs: number): void {
     const timeDeltaMs = clientNowMs - snapshot.serverNowMs;
@@ -394,23 +366,7 @@ export class RemoteGameSession implements ISimulationSession {
 
   step(dtSec: number, nowMs: number): void {
     if (this.matchResult) return;
-
-    for (const world of [this.planets.earth, this.planets.moon]) {
-      updateUnits(world.units, dtSec, world.map.tileSize);
-
-      for (let i = world.projectiles.length - 1; i >= 0; i--) {
-        const p = world.projectiles[i];
-        p.lifeSec += dtSec;
-        const ratio = Math.min(1, p.lifeSec / Math.max(0.02, p.maxLifeSec));
-        p.x = p.startX + (p.targetX - p.startX) * ratio;
-        p.y = p.startY + (p.targetY - p.startY) * ratio;
-        if (p.lifeSec >= p.maxLifeSec) world.projectiles.splice(i, 1);
-      }
-
-      pruneByAge(world.feedbacks, nowMs);
-      pruneByAge(world.explosions, nowMs);
-      pruneByAge(world.floatingTexts, nowMs);
-    }
+    stepRemotePlanetVisuals([this.planets.earth, this.planets.moon], dtSec, nowMs);
   }
 
   private pushFeedback(
@@ -421,22 +377,5 @@ export class RemoteGameSession implements ISimulationSession {
     kind: 'valid' | 'blocked' | 'attack'
   ): void {
     this.getActiveWorld().feedbacks.push({ x, y, createdAt, durationMs, kind });
-  }
-
-  private snapWorldToPlacementTile(worldPos: Vec2, type: BuildingTypeId): TileCoord {
-    const { map } = this.getActiveWorld();
-    const [w, h] = getBuildingDefinition(type).size;
-    const rawX = Math.floor(worldPos.x / map.tileSize - (w - 1) * 0.5);
-    const rawY = Math.floor(worldPos.y / map.tileSize - (h - 1) * 0.5);
-    return {
-      tx: Math.max(0, Math.min(map.cols - w, rawX)),
-      ty: Math.max(0, Math.min(map.rows - h, rawY))
-    };
-  }
-}
-
-function pruneByAge(list: Array<{ createdAt: number; durationMs: number }>, nowMs: number): void {
-  for (let i = list.length - 1; i >= 0; i--) {
-    if (nowMs - list[i].createdAt > list[i].durationMs) list.splice(i, 1);
   }
 }

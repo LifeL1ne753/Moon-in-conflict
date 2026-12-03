@@ -1,7 +1,13 @@
 import { getUnitDefinition, type UnitTypeId } from '../config';
-import { isTileInAABB } from '../map/zones';
 import type { AStarPathfinder } from '../pathfinding/astar';
-import type { GameMapData, GridAABB, OwnerId, PlanetId, UnitEntity, Vec2 } from '../types/game';
+import type { GameMapData, OwnerId, PlanetId, UnitEntity, Vec2 } from '../types/game';
+import { findNearestPassableWorldPoint } from './unitReroute';
+
+export {
+  findNearestPassableWorldPoint,
+  rerouteUnitsBlockedByFootprint,
+  rerouteUnitsForRevealedObstacles
+} from './unitReroute';
 
 let nextUnitId = 1;
 
@@ -63,7 +69,7 @@ export function createUnit(
 
 /**
  * Erteilt allen ausgewählten steuerbaren Einheiten einen Bewegungsbefehl inklusive Formations-Spreizung:
- * - Bodeneinheiten nutzen Min-Heap A* (Frame-budgetiert) um Berge/Gebäude herum.
+ * - Bodeneinheiten nutzen FoW-aware Min-Heap A* (Frame-budgetiert) um bekannte Hindernisse herum.
  * - Lufteinheiten (VTOL) fliegen auf direkter Luftlinie über Berge hinweg.
  */
 export function issueMoveOrder(
@@ -79,8 +85,6 @@ export function issueMoveOrder(
   };
 
   const targetTile = pathfinder.worldToTile(clampedTarget.x, clampedTarget.y);
-  const targetPassableForGround = pathfinder.isTilePassable(targetTile.tx, targetTile.ty);
-
   const groundUnits: UnitEntity[] = [];
   const airUnits: UnitEntity[] = [];
 
@@ -95,17 +99,13 @@ export function issueMoveOrder(
       unit.boardingTargetId = null;
       unit.unloadDestination = null;
     }
-    if (def.domain === 'air') {
-      airUnits.push(unit);
-    } else {
-      groundUnits.push(unit);
-    }
+    if (def.domain === 'air') airUnits.push(unit);
+    else groundUnits.push(unit);
   }
 
   let movedCount = 0;
   let blockedGroundCount = 0;
 
-  // Lufteinheiten: strikt O(1) direkte Vektorbewegung mit Ziel-Spreizung (ohne A* & ohne LOS-Glättung)
   const airOffsets = computeFormationOffsets(airUnits.length, map.tileSize * 1.2);
   airUnits.forEach((unit, idx) => {
     const off = airOffsets[idx];
@@ -114,14 +114,13 @@ export function issueMoveOrder(
       y: clamp(clampedTarget.y + off.y, map.tileSize * 0.5, map.worldHeight - map.tileSize * 0.5)
     };
     unit.path = [dest];
-    if (!preserveCombatTargets) {
-      unit.anchorPos = { x: dest.x, y: dest.y };
-    }
+    if (!preserveCombatTargets) unit.anchorPos = { x: dest.x, y: dest.y };
     movedCount++;
   });
 
-  // Bodeneinheiten: Bei direkt angetipptem Berg/Gebäude -> rotes Sperr-Feedback, kein Befehl!
   if (groundUnits.length > 0) {
+    const groupOwner = groundUnits[0].owner;
+    const targetPassableForGround = pathfinder.isTilePassable(targetTile.tx, targetTile.ty, groupOwner);
     if (!targetPassableForGround) {
       blockedGroundCount = groundUnits.length;
     } else {
@@ -129,31 +128,26 @@ export function issueMoveOrder(
       groundUnits.forEach((unit, idx) => {
         const off = groundOffsets[idx];
         const desired: Vec2 = {
-          x: clamp(
-            clampedTarget.x + off.x,
-            map.tileSize * 0.5,
-            map.worldWidth - map.tileSize * 0.5
-          ),
-          y: clamp(
-            clampedTarget.y + off.y,
-            map.tileSize * 0.5,
-            map.worldHeight - map.tileSize * 0.5
-          )
+          x: clamp(clampedTarget.x + off.x, map.tileSize * 0.5, map.worldWidth - map.tileSize * 0.5),
+          y: clamp(clampedTarget.y + off.y, map.tileSize * 0.5, map.worldHeight - map.tileSize * 0.5)
         };
-        const resolvedGoal = findNearestPassableWorldPoint(desired, clampedTarget, pathfinder, map);
-        if (!preserveCombatTargets) {
-          unit.anchorPos = { x: resolvedGoal.x, y: resolvedGoal.y };
-        }
+        const resolvedGoal = findNearestPassableWorldPoint(
+          desired,
+          clampedTarget,
+          pathfinder,
+          map,
+          unit.owner
+        );
+        if (!preserveCombatTargets) unit.anchorPos = { x: resolvedGoal.x, y: resolvedGoal.y };
         movedCount++;
 
         pathfinder.enqueueRequest({
           unitId: unit.id,
+          owner: unit.owner,
           startWorld: { x: unit.x, y: unit.y },
           goalWorld: resolvedGoal,
           onComplete: (_id, path) => {
-            if (path && path.length > 0) {
-              unit.path = path;
-            }
+            if (path && path.length > 0) unit.path = path;
           }
         });
       });
@@ -164,77 +158,29 @@ export function issueMoveOrder(
 }
 
 /**
- * Wenn ein Gebäude fertiggestellt wird und das A*-Raster aktualisiert wird,
- * werden Bodeneinheiten und Erzsammler auf betroffenen Routen sofort neu geroutet.
- */
-export function rerouteUnitsBlockedByFootprint(
-  units: UnitEntity[],
-  footprint: GridAABB,
-  map: GameMapData,
-  pathfinder: AStarPathfinder
-): void {
-  const expanded: GridAABB = {
-    minX: footprint.minX - 1,
-    maxX: footprint.maxX + 1,
-    minY: footprint.minY - 1,
-    maxY: footprint.maxY + 1
-  };
-
-  for (const unit of units) {
-    const def = getUnitDefinition(unit.type);
-    if (def.domain === 'air') continue;
-
-    const curTile = pathfinder.worldToTile(unit.x, unit.y);
-    if (isTileInAABB(curTile.tx, curTile.ty, footprint)) {
-      const safe = findNearestPassableWorldPoint(
-        { x: unit.x, y: unit.y },
-        { x: unit.x, y: unit.y },
-        pathfinder,
-        map
-      );
-      unit.x = safe.x;
-      unit.y = safe.y;
-    }
-
-    if (unit.path.length === 0) continue;
-
-    const touchesNewBuilding = unit.path.some((wp) => {
-      const t = pathfinder.worldToTile(wp.x, wp.y);
-      return isTileInAABB(t.tx, t.ty, expanded);
-    });
-
-    const finalGoal = unit.path[unit.path.length - 1];
-    if (touchesNewBuilding || !pathfinder.isTilePassable(curTile.tx, curTile.ty)) {
-      const safeGoal = findNearestPassableWorldPoint(finalGoal, finalGoal, pathfinder, map);
-      pathfinder.enqueueRequest({
-        unitId: unit.id,
-        startWorld: { x: unit.x, y: unit.y },
-        goalWorld: safeGoal,
-        onComplete: (_id, path) => {
-          unit.path = path && path.length > 0 ? path : [];
-        }
-      });
-    }
-  }
-}
-
-/**
  * Aktualisiert Position, Ausrichtung und VTOL-Schwebephase aller Einheiten.
+ * Verhindert für Bodeneinheiten physisches Durchfahren blockierter Kacheln und löst ggf. Repath aus.
  */
-export function updateUnits(units: UnitEntity[], dtSec: number, tileSize: number): void {
+export function updateUnits(
+  units: UnitEntity[],
+  dtSec: number,
+  tileSize: number,
+  map?: GameMapData,
+  onBlockedGroundStep?: (unit: UnitEntity) => void
+): void {
   for (const unit of units) {
     const def = getUnitDefinition(unit.type);
     if (def.vtolHover) {
       unit.hoverPhase += dtSec * 3.2;
     }
 
-    // Während ein Orbital-Transporter ein Mond-HQ entfaltet, schwebt er ruhig an Ort und Stelle
     if (unit.orbital?.deployingHqSec !== null && unit.orbital?.deployingHqSec !== undefined) {
       continue;
     }
 
     if (unit.path.length === 0) continue;
 
+    const checkPhysicalBlock = Boolean(map && def.domain === 'ground');
     let remainingMove = def.speed * tileSize * dtSec;
 
     while (remainingMove > 0 && unit.path.length > 0) {
@@ -251,14 +197,34 @@ export function updateUnits(units: UnitEntity[], dtSec: number, tileSize: number
         }
       }
 
+      const stepDist = Math.min(dist, remainingMove);
+      const nextX = dist <= remainingMove ? waypoint.x : unit.x + (dx / dist) * stepDist;
+      const nextY = dist <= remainingMove ? waypoint.y : unit.y + (dy / dist) * stepDist;
+
+      if (checkPhysicalBlock && map) {
+        const curTx = Math.floor(unit.x / tileSize);
+        const curTy = Math.floor(unit.y / tileSize);
+        const nextTx = Math.floor(nextX / tileSize);
+        const nextTy = Math.floor(nextY / tileSize);
+        if (
+          (nextTx !== curTx || nextTy !== curTy) &&
+          nextTx >= 0 &&
+          nextTx < map.cols &&
+          nextTy >= 0 &&
+          nextTy < map.rows &&
+          map.blocked[nextTy * map.cols + nextTx] !== 0
+        ) {
+          onBlockedGroundStep?.(unit);
+          break;
+        }
+      }
+
+      unit.x = nextX;
+      unit.y = nextY;
       if (dist <= remainingMove) {
-        unit.x = waypoint.x;
-        unit.y = waypoint.y;
         unit.path.shift();
         remainingMove -= dist;
       } else {
-        unit.x += (dx / dist) * remainingMove;
-        unit.y += (dy / dist) * remainingMove;
         remainingMove = 0;
       }
     }
@@ -284,35 +250,6 @@ function computeFormationOffsets(count: number, spacingPx: number): Vec2[] {
     });
   }
   return offsets;
-}
-
-export function findNearestPassableWorldPoint(
-  desired: Vec2,
-  fallback: Vec2,
-  pathfinder: AStarPathfinder,
-  map: GameMapData
-): Vec2 {
-  const tile = pathfinder.worldToTile(desired.x, desired.y);
-  if (pathfinder.isTilePassable(tile.tx, tile.ty)) {
-    return desired;
-  }
-
-  for (let radius = 1; radius <= 6; radius++) {
-    for (let dy = -radius; dy <= radius; dy++) {
-      for (let dx = -radius; dx <= radius; dx++) {
-        const nx = tile.tx + dx;
-        const ny = tile.ty + dy;
-        if (pathfinder.isTilePassable(nx, ny)) {
-          return {
-            x: (nx + 0.5) * map.tileSize,
-            y: (ny + 0.5) * map.tileSize
-          };
-        }
-      }
-    }
-  }
-
-  return fallback;
 }
 
 export function rotateToward(current: number, target: number, maxStep: number): number {

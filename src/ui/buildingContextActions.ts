@@ -2,7 +2,6 @@ import {
   BUILDINGS_CONFIG,
   getBuildingDefinition,
   getProducibleUnitsForBuilding,
-  getUnitDefinition,
   UNIT_SHORT_NAMES,
   type UnitTypeId
 } from '../config';
@@ -103,38 +102,19 @@ export function buildProductionQueueKey(building: BuildingEntity): string {
 }
 
 /**
- * Erzeugt ausschließlich die fest positionierten unteren Kontext-Schaltflächen
- * (Rekrutierung für Kaserne / Fabrik / Luftwaffenstützpunkt / Raumhafen, Auto-Respawn, Abriss).
+ * Erzeugt die schwebenden Gebäude-Kontextaktionen (Auto-Respawn für Raffinerie, Abriss).
+ * Einheiten-Rekrutierung und Warteschlange sitzen im kompakten Panel unter der Minimap.
  */
 export function renderBuildingContextActions(
   container: HTMLElement,
   building: BuildingEntity,
-  economy: PlayerEconomy,
+  _economy: PlayerEconomy,
   callbacks: BuildingContextCallbacks
 ): void {
   const def = getBuildingDefinition(building.type);
-  const producibleUnits = getProducibleUnitsForBuilding(building.type);
-
   container.innerHTML = '';
-  container.classList.remove('hidden');
 
-  if (building.status === 'completed' && producibleUnits.length > 0) {
-    const prodRow = document.createElement('div');
-    prodRow.className = 'prod-buttons';
-
-    for (const unitType of producibleUnits) {
-      const uDef = getUnitDefinition(unitType);
-      const cost = uDef.cost ?? 0;
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'hud-btn prod-btn';
-      btn.disabled = economy.metal < cost;
-      btn.innerHTML = `<span class="prod-name">${UNIT_SHORT_NAMES[unitType]}</span><span class="prod-cost">${cost} M · ${uDef.buildTime ?? 0}s</span>`;
-      btn.addEventListener('click', () => callbacks.onEnqueueUnit(building.id, unitType));
-      prodRow.appendChild(btn);
-    }
-    container.appendChild(prodRow);
-  }
+  let hasAny = false;
 
   if (building.type === 'metal_refinery' && building.status === 'completed') {
     const toggleBtn = document.createElement('button');
@@ -147,6 +127,7 @@ export function renderBuildingContextActions(
       : 'Auto-Respawn: AUS';
     toggleBtn.addEventListener('click', () => callbacks.onToggleHarvesterRespawn(building.id));
     container.appendChild(toggleBtn);
+    hasAny = true;
   }
 
   if (def.sellable) {
@@ -161,7 +142,10 @@ export function renderBuildingContextActions(
         : `Abreißen (+${refund} M)`;
     sellBtn.addEventListener('click', () => callbacks.onToggleSellBuilding(building.id));
     container.appendChild(sellBtn);
+    hasAny = true;
   }
+
+  container.classList.toggle('hidden', !hasAny);
 }
 
 /**

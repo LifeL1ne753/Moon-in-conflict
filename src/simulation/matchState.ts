@@ -38,6 +38,12 @@ export function createPlanetWorld(planet: PlanetId): PlanetWorldState {
   const map = planet === 'earth' ? generateGameMap() : generateMoonMap();
   const pathfinder = new AStarPathfinder(map);
   const buildings = planet === 'earth' ? createInitialHqBuildings(map) : [];
+  const fog = {
+    player: createFogOfWarState(map.cols, map.rows),
+    opponent: createFogOfWarState(map.cols, map.rows)
+  };
+  pathfinder.setFogSources(fog.player.tiles, fog.opponent.tiles);
+
   return {
     planet,
     map,
@@ -49,10 +55,7 @@ export function createPlanetWorld(planet: PlanetId): PlanetWorldState {
     explosions: [],
     feedbacks: [],
     floatingTexts: [],
-    fog: {
-      player: createFogOfWarState(map.cols, map.rows),
-      opponent: createFogOfWarState(map.cols, map.rows)
-    }
+    fog
   };
 }
 

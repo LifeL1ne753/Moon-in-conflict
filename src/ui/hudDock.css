@@ -1,35 +1,42 @@
-/* Bottom Dock: Touch Lasso + Separate Production Queue Band directly above fixed Bottom Bar */
+/* Floating Bottom Controls (Kein durchgehender schwarzer Balken am unteren Bildschirmrand) */
 #bottom-dock {
   position: fixed;
   left: 10px;
   right: 10px;
   bottom: 10px;
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 6px;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
   pointer-events: none;
-  z-index: 10;
+  z-index: 11;
 }
 
-#bottom-dock-upper {
+.floating-left-cluster,
+.floating-right-cluster {
   display: flex;
   align-items: flex-end;
-  justify-content: flex-start;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
   pointer-events: none;
+}
+
+.floating-right-cluster {
+  justify-content: flex-end;
+  max-width: min(70vw, 760px);
 }
 
 .lasso-hold-btn {
   position: static;
   pointer-events: auto;
   flex-shrink: 0;
-  min-width: 84px;
-  min-height: 54px;
-  padding: 8px 14px;
+  min-width: 82px;
+  min-height: 46px;
+  padding: 7px 13px;
   border-radius: 12px;
   border: 1.5px solid var(--team-primary);
-  background: rgba(15, 21, 32, 0.94);
+  background: rgba(15, 21, 32, 0.92);
   color: #f8fafc;
   display: inline-flex;
   align-items: center;
@@ -56,47 +63,88 @@
 }
 
 .lasso-icon {
-  font-size: 18px;
+  font-size: 17px;
   line-height: 1;
   color: var(--team-highlight);
 }
 
-/* Bottom Bar (fest am unteren Bildschirmrand verankert) */
-#bottom-bar {
+.floating-deselect-btn {
   position: static;
   pointer-events: auto;
-  padding: 9px 12px;
+  min-height: 46px;
+  padding: 7px 12px;
   border-radius: 12px;
-  display: flex;
+  border: 1px solid rgba(230, 57, 70, 0.72);
+  background: rgba(35, 18, 28, 0.9);
+  color: #ffd6da;
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, opacity 0.15s;
 }
 
-.selection-info {
-  min-width: 180px;
-  flex: 1;
+.floating-deselect-btn:hover:not(:disabled) {
+  background: rgba(230, 57, 70, 0.36);
+  border-color: #ff5c6c;
+}
+
+.floating-deselect-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.selection-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--team-primary);
+  color: #06101a;
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.selection-chip {
+  position: static;
+  pointer-events: auto;
+  padding: 7px 11px;
+  border-radius: 10px;
+  border-color: rgba(148, 163, 184, 0.32);
+  max-width: min(460px, 60vw);
 }
 
 .selection-title {
-  font-size: 13px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 800;
   color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .selection-meta {
   font-size: 11px;
   color: var(--hud-muted);
   margin-top: 2px;
-  line-height: 1.3;
+  line-height: 1.25;
 }
 
-.bottom-actions {
+.context-actions {
+  position: static;
+  pointer-events: auto;
+  padding: 6px 8px;
+  border-radius: 10px;
   display: flex;
   align-items: center;
-  gap: 7px;
-  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .btn-deselect {
@@ -104,7 +152,7 @@
   border-color: rgba(230, 57, 70, 0.72);
   color: #ffd6da;
   font-weight: 700;
-  padding: 8px 12px;
+  padding: 7px 11px;
 }
 
 .btn-deselect:hover:not(:disabled) {
@@ -112,24 +160,201 @@
   border-color: #ff5c6c;
 }
 
+/* Kompaktes Rekrutierungsmenü direkt unter der Minimap (oben rechts) */
+#recruitment-panel {
+  position: static;
+  pointer-events: auto;
+  padding: 6px;
+  border-radius: 10px;
+  border-color: var(--team-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  overflow: hidden;
+}
+
+.recruit-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 2px 3px 4px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.recruit-title {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--team-highlight);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.recruit-hint {
+  font-size: 10px;
+  color: var(--hud-muted);
+  flex-shrink: 0;
+}
+
+.recruit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 220px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.recruit-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  background: rgba(30, 41, 59, 0.86);
+  color: var(--hud-text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s, background 0.14s, opacity 0.14s;
+}
+
+.recruit-card:hover:not(:disabled) {
+  border-color: var(--team-highlight);
+  background: rgba(51, 65, 85, 0.96);
+}
+
+.recruit-card:disabled,
+.recruit-card.unaffordable {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.recruit-card.unaffordable .recruit-card-cost {
+  color: #fca5a5;
+}
+
+.recruit-card-icon {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: #0b111d;
+}
+
+.recruit-card-img {
+  display: block;
+  width: 36px;
+  height: 36px;
+  pointer-events: none;
+}
+
+.recruit-card-body {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.recruit-card-name {
+  font-size: 11px;
+  font-weight: 700;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.recruit-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.recruit-card-cost {
+  color: #fde68a;
+  font-weight: 700;
+}
+
+.recruit-card-time {
+  color: var(--hud-muted);
+}
+
+/* Separates Warteschlangen-Band direkt unter dem Rekrutierungsmenü */
+#production-queue-bar {
+  position: static;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border-color: var(--team-primary);
+}
+
+.queue-band-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--hud-muted);
+}
+
+.queue-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.queue-pill {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--hud-border);
+  background: rgba(11, 15, 23, 0.9);
+  color: var(--hud-text);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 4px 7px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.queue-pill.queue-active {
+  border-color: var(--team-highlight);
+  color: #f8fafc;
+  background: linear-gradient(
+    90deg,
+    rgba(0, 180, 216, 0.35) var(--queue-progress, 0%),
+    rgba(11, 15, 23, 0.9) var(--queue-progress, 0%)
+  );
+}
+
 @media (max-width: 820px) {
-  .lasso-hold-btn {
-    min-width: 88px;
-    min-height: 56px;
+  .lasso-hold-btn,
+  .floating-deselect-btn {
+    min-height: 44px;
+    padding: 6px 10px;
   }
 
-  #bottom-bar {
-    padding: 8px 10px;
-    gap: 7px;
+  .selection-chip {
+    max-width: min(300px, 56vw);
   }
 
-  .bottom-actions {
-    width: 100%;
-    justify-content: space-between;
+  .recruit-card-icon,
+  .recruit-card-img {
+    width: 30px;
+    height: 30px;
   }
 
-  .bottom-actions .hud-btn {
-    flex: 1;
-    padding: 9px 8px;
+  .recruit-list {
+    max-height: 155px;
   }
 }

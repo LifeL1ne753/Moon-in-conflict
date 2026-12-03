@@ -8,6 +8,7 @@ import {
   type PlanetWorldState
 } from '../simulation/matchState';
 import { runSessionStep } from '../simulation/sessionStep';
+import { rerouteUnitsForRevealedObstacles } from '../simulation/units';
 import type {
   MatchResult,
   MatchStats,
@@ -154,7 +155,8 @@ export class AuthoritativeSimulation {
         world.buildings,
         world.units,
         this.economies.player.planets[world.planet].isLowPower,
-        revealEnemyMoonToPlayer
+        revealEnemyMoonToPlayer,
+        () => rerouteUnitsForRevealedObstacles(world.units, 'player', world.map, world.pathfinder)
       );
       syncFogOfWarIfDirty(
         world.fog.opponent,
@@ -163,7 +165,8 @@ export class AuthoritativeSimulation {
         world.buildings,
         world.units,
         this.economies.opponent.planets[world.planet].isLowPower,
-        revealPlayerMoonToEnemy
+        revealPlayerMoonToEnemy,
+        () => rerouteUnitsForRevealedObstacles(world.units, 'opponent', world.map, world.pathfinder)
       );
     }
   }

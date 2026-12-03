@@ -39,9 +39,11 @@ export function getDefaultWsUrl(): string {
   if (override && (override.startsWith('ws://') || override.startsWith('wss://'))) {
     return override;
   }
-  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  if (window.location.protocol === 'https:') {
+    return `wss://${window.location.host}/ws`;
+  }
   const host = window.location.hostname || 'localhost';
-  return `${proto}//${host}:${DEFAULT_WS_PORT}`;
+  return `ws://${host}:${DEFAULT_WS_PORT}`;
 }
 
 export function loadStoredReconnectInfo(): StoredReconnectInfo | null {
@@ -227,9 +229,10 @@ export class GameWsClient {
         this.scheduleAutoReconnect();
       } else {
         this.setState('disconnected');
-        this.callbacks.onError(
-          `Verbindung zum Server (${this.wsUrl}) verloren. Läuft der Server mit "npm run dev:full"?`
-        );
+        const hint = this.wsUrl.startsWith('wss://')
+          ? 'Bitte Server-Status prüfen oder Adresse anpassen.'
+          : 'Läuft der Server mit "npm run dev:full"?';
+        this.callbacks.onError(`Verbindung zum Server (${this.wsUrl}) verloren. ${hint}`);
       }
     });
 

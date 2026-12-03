@@ -100,7 +100,8 @@ export function syncFogOfWarIfDirty(
   buildings: BuildingEntity[],
   units: UnitEntity[],
   isLowPower: boolean,
-  revealEnemyMoonHqs = false
+  revealEnemyMoonHqs = false,
+  onEnemyObstacleRevealed?: () => void
 ): boolean {
   const tracker = getTracker(fog);
   const cols = fog.cols;
@@ -155,12 +156,23 @@ export function syncFogOfWarIfDirty(
   tracker.isLowPower = isLowPower;
   tracker.revealEnemyMoonHqs = revealEnemyMoonHqs;
 
-  return recomputeFogOfWar(fog, owner, map, buildings, units, isLowPower, revealEnemyMoonHqs);
+  return recomputeFogOfWar(
+    fog,
+    owner,
+    map,
+    buildings,
+    units,
+    isLowPower,
+    revealEnemyMoonHqs,
+    onEnemyObstacleRevealed
+  );
 }
 
 /**
  * Aktualisiert die Sichtbarkeits-Maske eines Spielers auf einem Planeten mithilfe
  * vorberechneter Kreis-Offsets. Erhöht `fog.version` nur, wenn sich mindestens ein Feld ändert.
+ * Meldet über `onEnemyObstacleRevealed`, sobald eine bisher unerkundete (0 -> 2) feindliche
+ * Mauer oder Struktur aufgedeckt wurde, damit betroffene A*-Pfade neu berechnet werden.
  */
 export function recomputeFogOfWar(
   fog: FogOfWarState,
@@ -169,10 +181,12 @@ export function recomputeFogOfWar(
   buildings: BuildingEntity[],
   units: UnitEntity[],
   isLowPower: boolean,
-  revealEnemyMoonHqs = false
+  revealEnemyMoonHqs = false,
+  onEnemyObstacleRevealed?: () => void
 ): boolean {
   const { cols, rows, tiles } = fog;
-  let changed = false;
+  const ownCode = owner === 'player' ? 1 : 2;
+  const flags = { changed: false, revealedEnemyObstacle: false };
 
   // Aktive Sicht (2) vorübergehend mit Sentinel (3) markieren, um exakte Änderungen ohne Kopie zu erkennen
   for (let i = 0; i < tiles.length; i++) {
@@ -196,9 +210,7 @@ export function recomputeFogOfWar(
     }
     const cx = Math.floor((b.footprint.minX + b.footprint.maxX + 1) * 0.5);
     const cy = Math.floor((b.footprint.minY + b.footprint.maxY + 1) * 0.5);
-    if (stampPrecomputedCircle(tiles, cols, rows, cx, cy, sightTiles)) {
-      changed = true;
-    }
+    stampPrecomputedCircle(tiles, cols, rows, cx, cy, sightTiles, map.blocked, map.buildingOwner, ownCode, flags);
   }
 
   // Eigene Einheiten (inklusive Erzsammler mit 6 Feldern Sicht)
@@ -208,9 +220,7 @@ export function recomputeFogOfWar(
     const def = getUnitDefinition(u.type);
     const cx = Math.floor(u.x / map.tileSize);
     const cy = Math.floor(u.y / map.tileSize);
-    if (stampPrecomputedCircle(tiles, cols, rows, cx, cy, def.sight)) {
-      changed = true;
-    }
+    stampPrecomputedCircle(tiles, cols, rows, cx, cy, def.sight, map.blocked, map.buildingOwner, ownCode, flags);
   }
 
   // Sonderregel docs/01 Abschnitt 3.2: Ist das gegnerische Erd-HQ zerstört, wird der Mond-Außenposten aufgedeckt
@@ -220,9 +230,7 @@ export function recomputeFogOfWar(
       if (b.owner !== owner && b.type === 'moon_outpost') {
         const cx = Math.floor((b.footprint.minX + b.footprint.maxX + 1) * 0.5);
         const cy = Math.floor((b.footprint.minY + b.footprint.maxY + 1) * 0.5);
-        if (stampPrecomputedCircle(tiles, cols, rows, cx, cy, 5)) {
-          changed = true;
-        }
+        stampPrecomputedCircle(tiles, cols, rows, cx, cy, 5, map.blocked, map.buildingOwner, ownCode, flags);
       }
     }
   }
@@ -231,15 +239,18 @@ export function recomputeFogOfWar(
   for (let i = 0; i < tiles.length; i++) {
     if (tiles[i] === 3) {
       tiles[i] = 1;
-      changed = true;
+      flags.changed = true;
     }
   }
 
   fog.dirty = false;
-  if (changed) {
+  if (flags.changed) {
     fog.version++;
   }
-  return changed;
+  if (flags.revealedEnemyObstacle) {
+    onEnemyObstacleRevealed?.();
+  }
+  return flags.changed;
 }
 
 function stampPrecomputedCircle(
@@ -248,10 +259,13 @@ function stampPrecomputedCircle(
   rows: number,
   cx: number,
   cy: number,
-  radiusTiles: number
-): boolean {
+  radiusTiles: number,
+  blocked: Uint8Array,
+  buildingOwner: Uint8Array,
+  ownCode: number,
+  outFlags: { changed: boolean; revealedEnemyObstacle: boolean }
+): void {
   const offsets = getCircleOffsets(radiusTiles);
-  let changed = false;
 
   for (let i = 0; i < offsets.length; i += 2) {
     const tx = cx + offsets[i];
@@ -260,13 +274,20 @@ function stampPrecomputedCircle(
     const idx = ty * cols + tx;
     const prev = tiles[idx];
     if (prev < 2) {
-      changed = true;
+      outFlags.changed = true;
+      if (
+        prev === 0 &&
+        blocked[idx] === 2 &&
+        buildingOwner[idx] !== 0 &&
+        buildingOwner[idx] !== ownCode
+      ) {
+        outFlags.revealedEnemyObstacle = true;
+      }
       tiles[idx] = 2;
     } else if (prev === 3) {
       tiles[idx] = 2;
     }
   }
-  return changed;
 }
 
 export function isTileActivelyVisible(fog: FogOfWarState, tx: number, ty: number): boolean {

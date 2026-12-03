@@ -15,6 +15,7 @@ import type {
   PlanetId,
   PlayerEconomy
 } from '../types/game';
+import { DraggablePanelController, observeTopHudHeight } from './draggablePanel';
 
 export interface BuildMenuCallbacks {
   onSelectBuildingToPlace: (type: BuildingTypeId) => void;
@@ -36,7 +37,9 @@ interface BuildButtonRefs {
  */
 export class BuildMenuController {
   private readonly callbacks: BuildMenuCallbacks;
+  private readonly topBar = document.getElementById('top-bar') as HTMLElement;
   private readonly menuRoot = document.getElementById('build-menu') as HTMLElement;
+  private readonly dragHandle = document.getElementById('build-menu-drag-handle') as HTMLElement;
   private readonly toggleBtn = document.getElementById('btn-build-menu-toggle') as HTMLButtonElement;
   private readonly titleEl = document.getElementById('build-menu-title') as HTMLSpanElement;
   private readonly chevron = document.getElementById('build-menu-chevron') as HTMLSpanElement;
@@ -48,6 +51,7 @@ export class BuildMenuController {
   private readonly btnConfirm = document.getElementById('btn-placement-confirm') as HTMLButtonElement;
   private readonly btnCancel = document.getElementById('btn-placement-cancel') as HTMLButtonElement;
 
+  private readonly draggable: DraggablePanelController;
   private items: BuildButtonRefs[] = [];
   private activePlanet: PlanetId = 'earth';
   private playerColor: TeamColorPreset = TEAM_COLOR_PRESETS.cyan;
@@ -56,6 +60,13 @@ export class BuildMenuController {
 
   constructor(callbacks: BuildMenuCallbacks) {
     this.callbacks = callbacks;
+    this.draggable = new DraggablePanelController(
+      this.menuRoot,
+      this.dragHandle,
+      () => Math.max(58, Math.ceil(this.topBar.getBoundingClientRect().bottom)) + 10
+    );
+    observeTopHudHeight(this.topBar, () => this.draggable.clampToViewport());
+
     this.collapsed = window.innerWidth < 700;
     this.applyCollapseState();
 
@@ -68,6 +79,7 @@ export class BuildMenuController {
     this.btnCancel.addEventListener('click', () => callbacks.onCancelPlacement());
 
     this.rebuildList('earth');
+    this.draggable.clampToViewport();
   }
 
   setTeamColor(color: TeamColorPreset): void {
@@ -199,5 +211,6 @@ export class BuildMenuController {
   private applyCollapseState(): void {
     this.menuRoot.classList.toggle('collapsed', this.collapsed);
     this.chevron.textContent = this.collapsed ? '▸' : '▾';
+    this.draggable.clampToViewport();
   }
 }

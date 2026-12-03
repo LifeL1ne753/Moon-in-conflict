@@ -2,8 +2,7 @@ import {
   BUILDING_DISPLAY_NAMES,
   getUnitDefinition,
   UNIT_COUNTER_HINTS,
-  UNIT_DISPLAY_NAMES,
-  type UnitTypeId
+  UNIT_DISPLAY_NAMES
 } from '../config';
 import {
   EARTH_CONTINENT_THEMES,
@@ -25,13 +24,13 @@ import type {
 } from '../types/game';
 import {
   buildBuildingContextKey,
-  buildProductionQueueKey,
   formatBuildingSelectionMeta,
   renderBuildingContextActions,
-  renderProductionQueueBand,
   type BuildingContextCallbacks
 } from './buildingContextActions';
+import { FullscreenController } from './fullscreen';
 import { HudOverlayController } from './hudOverlays';
+import { RecruitmentPanelController } from './recruitmentPanel';
 import {
   buildUnitContextKey,
   renderUnitContextActions,
@@ -48,7 +47,6 @@ export interface HudCallbacks extends UnitContextCallbacks, BuildingContextCallb
   onJumpHq: () => void;
   onJumpCenter: () => void;
   onJumpEnemyHq: () => void;
-  onSelectVisibleType: (type: UnitTypeId) => void;
   onDeselect: () => void;
   onLassoHoldChange: (held: boolean) => void;
   onRestartMatch: () => void;
@@ -60,6 +58,7 @@ export interface HudCallbacks extends UnitContextCallbacks, BuildingContextCallb
 export class HudController {
   private readonly callbacks: HudCallbacks;
   private readonly overlays: HudOverlayController;
+  private readonly recruitment: RecruitmentPanelController;
 
   private readonly btnPlanetEarth = document.getElementById('btn-planet-earth') as HTMLButtonElement;
   private readonly btnPlanetMoon = document.getElementById('btn-planet-moon') as HTMLButtonElement;
@@ -82,18 +81,19 @@ export class HudController {
   private readonly btnZoomIn = document.getElementById('btn-zoom-in') as HTMLButtonElement;
   private readonly btnZoomOut = document.getElementById('btn-zoom-out') as HTMLButtonElement;
   private readonly zoomLabel = document.getElementById('zoom-label') as HTMLSpanElement;
+  private readonly btnFullscreen = document.getElementById('btn-fullscreen') as HTMLButtonElement;
 
   private readonly btnJumpHq = document.getElementById('btn-jump-hq') as HTMLButtonElement;
   private readonly btnJumpCenter = document.getElementById('btn-jump-center') as HTMLButtonElement;
   private readonly btnJumpEnemy = document.getElementById('btn-jump-enemy') as HTMLButtonElement;
 
+  private readonly selectionChip = document.getElementById('selection-chip') as HTMLDivElement;
   private readonly selectionTitle = document.getElementById('selection-title') as HTMLDivElement;
   private readonly selectionMeta = document.getElementById('selection-meta') as HTMLDivElement;
   private readonly contextActions = document.getElementById('context-actions') as HTMLDivElement;
-  private readonly productionQueueBar = document.getElementById('production-queue-bar') as HTMLDivElement;
   private readonly btnLassoHold = document.getElementById('btn-lasso-hold') as HTMLButtonElement;
-  private readonly btnSelectVisibleType = document.getElementById('btn-select-visible-type') as HTMLButtonElement;
   private readonly btnDeselect = document.getElementById('btn-deselect') as HTMLButtonElement;
+  private readonly selectionCountBadge = document.getElementById('selection-count-badge') as HTMLSpanElement;
   private readonly toastContainer = document.getElementById('toast-container') as HTMLDivElement;
 
   private readonly hudColorPicker = document.getElementById('hud-color-picker') as HTMLDivElement;
@@ -101,16 +101,16 @@ export class HudController {
   private readonly btnLeaveMatch = document.getElementById('btn-leave-match') as HTMLButtonElement;
 
   private readonly colorButtons: HTMLButtonElement[];
-  private activeSelectType: UnitTypeId | null = null;
   private lassoPointerId: number | null = null;
   private lastZoomText = '';
   private lastResourceKey = '';
   private lastContextKey = '';
-  private lastQueueKey = '';
 
   constructor(callbacks: HudCallbacks) {
     this.callbacks = callbacks;
     this.overlays = new HudOverlayController(callbacks);
+    this.recruitment = new RecruitmentPanelController(callbacks);
+    new FullscreenController(this.btnFullscreen, (msg, variant) => this.showToast(msg, variant));
     this.colorButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.color-swatch'));
 
     this.btnPlanetEarth.addEventListener('click', () => callbacks.onSwitchPlanet('earth'));
@@ -124,9 +124,6 @@ export class HudController {
     this.btnJumpCenter.addEventListener('click', () => callbacks.onJumpCenter());
     this.btnJumpEnemy.addEventListener('click', () => callbacks.onJumpEnemyHq());
 
-    this.btnSelectVisibleType.addEventListener('click', () => {
-      if (this.activeSelectType) callbacks.onSelectVisibleType(this.activeSelectType);
-    });
     this.btnDeselect.addEventListener('click', () => callbacks.onDeselect());
     this.btnLeaveMatch.addEventListener('click', () => callbacks.onLeaveMatch());
 
@@ -167,6 +164,7 @@ export class HudController {
     root.style.setProperty('--team-primary', preset.primary);
     root.style.setProperty('--team-glow', preset.glow);
     root.style.setProperty('--team-highlight', preset.highlight);
+    this.recruitment.setTeamColor(preset);
 
     for (const btn of this.colorButtons) {
       btn.classList.toggle('active', btn.dataset.color === colorId);
@@ -265,26 +263,24 @@ export class HudController {
       return;
     }
 
+    this.recruitment.clear();
     const count = selectedUnits.length;
     this.btnDeselect.disabled = count === 0;
+    this.selectionCountBadge.textContent = String(count);
+    this.selectionCountBadge.classList.toggle('hidden', count === 0);
 
     if (count === 0) {
       this.clearContextActions();
-      this.activeSelectType = null;
-      this.btnSelectVisibleType.disabled = true;
-      this.selectionTitle.textContent = 'Keine Auswahl';
-      this.selectionMeta.textContent =
-        'PC: Rechtsklick schiebt Karte · Linksklick zieht Rahmen · Touch: Lasso halten zum Einkreisen';
+      this.selectionChip.classList.add('hidden');
       return;
     }
 
+    this.selectionChip.classList.remove('hidden');
     const first = selectedUnits[0];
     const firstDef = getUnitDefinition(first.type);
 
     if (first.type === 'ore_harvester' && first.harvester) {
       this.clearContextActions();
-      this.activeSelectType = null;
-      this.btnSelectVisibleType.disabled = true;
       const stateLabel = first.harvester.waitingAtRefinery
         ? 'Wartet an Raffinerie (Quellen voll)'
         : (HARVESTER_STATE_LABELS[first.harvester.state] ?? first.harvester.state);
@@ -295,9 +291,6 @@ export class HudController {
     }
 
     const allSameType = selectedUnits.every((u) => u.type === first.type);
-    this.activeSelectType = firstDef.controllable ? first.type : null;
-    this.btnSelectVisibleType.disabled = !firstDef.controllable;
-
     if (allSameType) {
       const name = UNIT_DISPLAY_NAMES[first.type];
       const domainLabel = firstDef.domain === 'air' ? 'Luft (VTOL)' : 'Boden (A*)';
@@ -310,11 +303,10 @@ export class HudController {
       const typesCount = new Set(selectedUnits.map((u) => u.type)).size;
       this.selectionTitle.textContent = `${count} Einheiten ausgewählt (${typesCount} Typen)`;
       this.selectionMeta.textContent =
-        'Kurzes Tippen auf Feld bewegt · Tippen auf Feind greift gezielt an · Tippen auf Transporter lädt ein';
+        'Kurzer Klick bewegt · Klick auf Feind greift an · Shift+Ziehen / Lasso wählt Gruppen';
     }
 
     if (count === 1) {
-      this.clearProductionQueue();
       const unitCtxKey = buildUnitContextKey(first, economy, hasMoonOutpost);
       if (unitCtxKey !== this.lastContextKey) {
         this.lastContextKey = unitCtxKey;
@@ -325,15 +317,7 @@ export class HudController {
     }
   }
 
-  private clearProductionQueue(): void {
-    if (this.lastQueueKey === '') return;
-    this.productionQueueBar.classList.add('hidden');
-    this.productionQueueBar.innerHTML = '';
-    this.lastQueueKey = '';
-  }
-
   private clearContextActions(): void {
-    this.clearProductionQueue();
     if (this.lastContextKey === '') return;
     this.contextActions.classList.add('hidden');
     this.contextActions.innerHTML = '';
@@ -345,9 +329,9 @@ export class HudController {
     economy: PlayerEconomy,
     activePlanet: PlanetId
   ): void {
-    this.activeSelectType = null;
-    this.btnSelectVisibleType.disabled = true;
     this.btnDeselect.disabled = false;
+    this.selectionCountBadge.classList.add('hidden');
+    this.selectionChip.classList.remove('hidden');
 
     const name = BUILDING_DISPLAY_NAMES[building.type];
     const progressPct =
@@ -365,11 +349,7 @@ export class HudController {
       renderBuildingContextActions(this.contextActions, building, economy, this.callbacks);
     }
 
-    const queueKey = buildProductionQueueKey(building);
-    if (queueKey !== this.lastQueueKey) {
-      this.lastQueueKey = queueKey;
-      renderProductionQueueBand(this.productionQueueBar, building, this.callbacks);
-    }
+    this.recruitment.sync(building, economy);
   }
 
   showToast(message: string, variant: 'info' | 'danger' = 'info'): void {

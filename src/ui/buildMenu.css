@@ -1,64 +1,104 @@
-/* Build Menu (Left Edge) */
+/* Build Menu (Starts cleanly below Top HUD Bar & freely draggable via Drag-Handle) */
 #build-menu {
-  top: 68px;
+  top: calc(var(--top-hud-height) + 10px);
   left: 10px;
   width: 248px;
-  max-height: calc(100vh - 224px);
+  max-height: calc(100dvh - var(--top-hud-height) - 86px);
   border-radius: 12px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  z-index: 12;
+}
+
+#build-menu.dragging {
+  border-color: var(--team-highlight);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.58), 0 0 0 1px var(--team-primary);
 }
 
 #build-menu.collapsed {
   width: auto;
-  min-width: 184px;
+  min-width: 212px;
 }
 
 #build-menu.collapsed .build-menu-list {
   display: none;
 }
 
-/* Deutlich vergrößerter Touch-Toggle zum Ein- und Ausklappen */
+/* Header mit eigenem Drag-Handle + vergrößertem Touch-Toggle */
 .build-menu-header {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  align-items: stretch;
   width: 100%;
-  min-height: 52px;
-  padding: 11px 14px;
-  border: none;
+  min-height: 48px;
   border-bottom: 1px solid var(--hud-border);
-  background: rgba(11, 15, 23, 0.84);
-  color: #f8fafc;
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  cursor: pointer;
-  touch-action: manipulation;
-  transition: background 0.15s, border-color 0.15s;
-}
-
-.build-menu-header:hover {
-  background: rgba(30, 41, 59, 0.92);
+  background: rgba(11, 15, 23, 0.88);
 }
 
 #build-menu.collapsed .build-menu-header {
   border-bottom: none;
 }
 
+.build-menu-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  flex-shrink: 0;
+  border-right: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(30, 41, 59, 0.72);
+  color: var(--team-glow);
+  font-size: 18px;
+  line-height: 1;
+  cursor: grab;
+  touch-action: none;
+  transition: background 0.15s, color 0.15s;
+}
+
+.build-menu-drag-handle:hover {
+  background: rgba(51, 65, 85, 0.92);
+  color: var(--team-highlight);
+}
+
+#build-menu.dragging .build-menu-drag-handle {
+  cursor: grabbing;
+  background: rgba(0, 180, 216, 0.28);
+  color: #ffffff;
+}
+
+.build-menu-toggle {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border: none;
+  background: transparent;
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.15s;
+}
+
+.build-menu-toggle:hover {
+  background: rgba(30, 41, 59, 0.78);
+}
+
 #build-menu-chevron {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
   background: rgba(30, 41, 59, 0.95);
   border: 1px solid var(--team-primary);
   color: var(--team-highlight);
-  font-size: 19px;
+  font-size: 17px;
   line-height: 1;
   flex-shrink: 0;
 }
@@ -194,9 +234,9 @@
 /* Fixed Placement Confirmation Bar */
 #placement-bar {
   left: 50%;
-  bottom: 148px;
+  bottom: 76px;
   transform: translateX(-50%);
-  width: min(640px, calc(100vw - 24px));
+  width: min(600px, calc(100vw - 24px));
   padding: 9px 12px;
   border-radius: 12px;
   border-color: var(--team-primary);
@@ -251,92 +291,6 @@
   border-color: #4ade80;
 }
 
-/* Context Actions (Feste Rekrutierungsbuttons, Raffinerie-Toggle, Gebäude-Abriss) */
-.context-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.prod-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.prod-btn {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  min-width: 92px;
-  padding: 6px 10px;
-  gap: 2px;
-}
-
-.prod-name {
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.prod-cost {
-  font-size: 10px;
-  color: #fde68a;
-}
-
-/* Getrenntes Produktions-Warteschlangen-Band direkt über den Rekrutierungsbuttons */
-#production-queue-bar {
-  position: static;
-  pointer-events: auto;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 7px 11px;
-  border-radius: 10px;
-  border-color: var(--team-primary);
-  max-width: 100%;
-}
-
-.queue-band-label {
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  color: var(--hud-muted);
-  white-space: nowrap;
-}
-
-.queue-strip {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.queue-pill {
-  position: relative;
-  overflow: hidden;
-  border: 1px solid var(--hud-border);
-  background: rgba(11, 15, 23, 0.88);
-  color: var(--hud-text);
-  font-size: 11px;
-  font-weight: 700;
-  padding: 5px 9px;
-  border-radius: 999px;
-  cursor: pointer;
-}
-
-.queue-pill.queue-active {
-  border-color: var(--team-highlight);
-  color: #f8fafc;
-  background: linear-gradient(
-    90deg,
-    rgba(0, 180, 216, 0.35) var(--queue-progress, 0%),
-    rgba(11, 15, 23, 0.88) var(--queue-progress, 0%)
-  );
-}
-
 .btn-respawn-on {
   background: rgba(34, 197, 94, 0.2);
   border-color: rgba(34, 197, 94, 0.78);
@@ -363,17 +317,16 @@
 
 @media (max-width: 820px) {
   #build-menu {
-    top: 98px;
-    width: 228px;
-    max-height: calc(100vh - 290px);
+    width: 226px;
+    max-height: calc(100dvh - var(--top-hud-height) - 86px);
   }
 
   #build-menu.collapsed {
-    min-width: 174px;
+    min-width: 196px;
   }
 
   #placement-bar {
-    bottom: 186px;
+    bottom: 72px;
     flex-direction: column;
     align-items: stretch;
     gap: 8px;

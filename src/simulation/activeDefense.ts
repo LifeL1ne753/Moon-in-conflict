@@ -227,10 +227,12 @@ export function returnUnitToAnchor(
     unit.anchorPos,
     { x: unit.x, y: unit.y },
     pathfinder,
-    map
+    map,
+    unit.owner
   );
   pathfinder.enqueueRequest({
     unitId: unit.id,
+    owner: unit.owner,
     startWorld: { x: unit.x, y: unit.y },
     goalWorld: safeAnchor,
     onComplete: (_id, path) => {

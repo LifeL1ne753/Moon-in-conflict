@@ -79,13 +79,13 @@ export class LobbyController {
 
   constructor(callbacks: LobbyCallbacks) {
     this.callbacks = callbacks;
-    this.mpServerInput.value = getDefaultWsUrl();
+    const defaultWsUrl = getDefaultWsUrl();
+    this.mpServerInput.value = defaultWsUrl;
+    this.mpServerInput.placeholder = defaultWsUrl;
 
     // Einladungslink ?room=XXXXX automatisch übernehmen
     const urlRoom = new URLSearchParams(window.location.search).get('room');
-    if (urlRoom) {
-      this.mpCodeInput.value = urlRoom.trim().toUpperCase().slice(0, 6);
-    }
+    if (urlRoom) this.mpCodeInput.value = urlRoom.trim().toUpperCase().slice(0, 6);
 
     this.bindEvents();
     this.renderLocalPickers();

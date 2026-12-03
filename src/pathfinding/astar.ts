@@ -1,4 +1,4 @@
-import type { GameMapData, TileCoord, Vec2 } from '../types/game';
+import type { GameMapData, OwnerId, TileCoord, Vec2 } from '../types/game';
 import { TypedMinHeap } from './minHeap';
 
 const SQRT2 = Math.SQRT2;
@@ -8,20 +8,27 @@ const DIRS_COST = new Float32Array([1, 1, 1, 1, SQRT2, SQRT2, SQRT2, SQRT2]);
 
 export interface PathRequest {
   unitId: number;
+  owner?: OwnerId;
   startWorld: Vec2;
   goalWorld: Vec2;
   onComplete: (unitId: number, path: Vec2[] | null) => void;
 }
 
 /**
- * Hochleistungs-A* mit binärem Min-Heap und flachen TypedArrays (keine JS-Objekte pro Feld)
- * sowie Frame-Budgetierung (2–3 Einheiten pro Frame) gemäß docs/07 Abschnitt 3.1 & 3.2.
+ * Hochleistungs-A* mit binärem Min-Heap und flachen TypedArrays (keine JS-Objekte pro Feld),
+ * Frame-Budgetierung (3 Einheiten/Frame) sowie Fog-of-War-Aware Hindernisprüfung:
+ * Feindliche Gebäude/Mauern blockieren A* erst ab `fogState >= 1` (mindestens einmal aufgeklärt).
  */
 export class AStarPathfinder {
   private readonly cols: number;
   private readonly rows: number;
   private readonly tileSize: number;
   private readonly blocked: Uint8Array;
+  private readonly buildingOwner: Uint8Array;
+  private readonly fogByOwner: Record<OwnerId, Uint8Array | null> = {
+    player: null,
+    opponent: null
+  };
 
   private readonly gScore: Float32Array;
   private readonly cameFrom: Int32Array;
@@ -39,6 +46,7 @@ export class AStarPathfinder {
     this.rows = map.rows;
     this.tileSize = map.tileSize;
     this.blocked = map.blocked;
+    this.buildingOwner = map.buildingOwner;
 
     const total = this.cols * this.rows;
     this.gScore = new Float32Array(total);
@@ -49,9 +57,31 @@ export class AStarPathfinder {
     this.rawPathBuffer = new Int32Array(total);
   }
 
-  isTilePassable(tx: number, ty: number): boolean {
+  /** Bindet die Fog-of-War-Kachelfelder beider Spieler für FoW-korrektes A*-Pathfinding. */
+  setFogSources(playerFogTiles: Uint8Array, opponentFogTiles: Uint8Array): void {
+    this.fogByOwner.player = playerFogTiles;
+    this.fogByOwner.opponent = opponentFogTiles;
+  }
+
+  /**
+   * Prüft, ob ein Rasterfeld für das Pathfinding blockiert ist:
+   * - Ohne `owner`: physische Blockierung (Berge + alle Gebäude)
+   * - Mit `owner`: Berge + eigene Gebäude immer; feindliche Gebäude/Mauern nur ab `fog >= 1`
+   */
+  private isIndexBlocked(idx: number, owner?: OwnerId): boolean {
+    const b = this.blocked[idx];
+    if (b === 0) return false;
+    if (b === 1 || !owner) return true;
+    const ownCode = owner === 'player' ? 1 : 2;
+    if (this.buildingOwner[idx] === ownCode) return true;
+    const fogTiles = this.fogByOwner[owner];
+    if (!fogTiles) return true;
+    return fogTiles[idx] >= 1;
+  }
+
+  isTilePassable(tx: number, ty: number, owner?: OwnerId): boolean {
     if (tx < 0 || tx >= this.cols || ty < 0 || ty >= this.rows) return false;
-    return this.blocked[ty * this.cols + tx] === 0;
+    return !this.isIndexBlocked(ty * this.cols + tx, owner);
   }
 
   worldToTile(wx: number, wy: number): TileCoord {
@@ -66,6 +96,12 @@ export class AStarPathfinder {
       x: (tx + 0.5) * this.tileSize,
       y: (ty + 0.5) * this.tileSize
     };
+  }
+
+  hasLineOfSightWorld(a: Vec2, b: Vec2, owner?: OwnerId): boolean {
+    const t0 = this.worldToTile(a.x, a.y);
+    const t1 = this.worldToTile(b.x, b.y);
+    return this.hasLineOfSight(t0.tx, t0.ty, t1.tx, t1.ty, owner);
   }
 
   /**
@@ -88,7 +124,7 @@ export class AStarPathfinder {
     let processed = 0;
     while (processed < this.maxPathsPerFrame && this.pendingQueue.length > 0) {
       const req = this.pendingQueue.shift()!;
-      const path = this.findPath(req.startWorld, req.goalWorld);
+      const path = this.findPath(req.startWorld, req.goalWorld, req.owner);
       req.onComplete(req.unitId, path);
       processed++;
     }
@@ -97,11 +133,11 @@ export class AStarPathfinder {
   /**
    * Berechnet einen A*-Pfad in Weltkoordinaten inklusive Sichtlinien-Glättung.
    */
-  findPath(startWorld: Vec2, goalWorld: Vec2): Vec2[] | null {
+  findPath(startWorld: Vec2, goalWorld: Vec2, owner?: OwnerId): Vec2[] | null {
     const startTile = this.worldToTile(startWorld.x, startWorld.y);
     const goalTile = this.worldToTile(goalWorld.x, goalWorld.y);
 
-    if (!this.isTilePassable(goalTile.tx, goalTile.ty)) {
+    if (!this.isTilePassable(goalTile.tx, goalTile.ty, owner)) {
       return null;
     }
 
@@ -113,7 +149,7 @@ export class AStarPathfinder {
     }
 
     // Schneller Direktweg, wenn freie Sichtlinie existiert
-    if (this.hasLineOfSight(startTile.tx, startTile.ty, goalTile.tx, goalTile.ty)) {
+    if (this.hasLineOfSight(startTile.tx, startTile.ty, goalTile.tx, goalTile.ty, owner)) {
       return [{ x: goalWorld.x, y: goalWorld.y }];
     }
 
@@ -128,7 +164,6 @@ export class AStarPathfinder {
     const stamp = this.currentStamp;
     const cols = this.cols;
     const rows = this.rows;
-    const blocked = this.blocked;
     const gScore = this.gScore;
     const cameFrom = this.cameFrom;
     const visited = this.visitedStamp;
@@ -162,11 +197,14 @@ export class AStarPathfinder {
         if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
 
         const nIdx = ny * cols + nx;
-        if (blocked[nIdx] !== 0 || closed[nIdx] === stamp) continue;
+        if (closed[nIdx] === stamp || this.isIndexBlocked(nIdx, owner)) continue;
 
-        // Kein diagonaler Eckenschnitt durch Berge/Gebäude
+        // Kein diagonaler Eckenschnitt durch Berge/bekannte Gebäude
         if (d >= 4) {
-          if (blocked[cy * cols + nx] !== 0 || blocked[ny * cols + cx] !== 0) {
+          if (
+            this.isIndexBlocked(cy * cols + nx, owner) ||
+            this.isIndexBlocked(ny * cols + cx, owner)
+          ) {
             continue;
           }
         }
@@ -195,7 +233,7 @@ export class AStarPathfinder {
 
     // Umkehren + String-Pulling-Glättung für saubere, natürliche Fahrtwege
     const smoothedTiles: TileCoord[] = [];
-    let anchorPos = len - 1; // Start-Tile
+    let anchorPos = len - 1;
     while (anchorPos > 0) {
       const ax = this.rawPathBuffer[anchorPos] % cols;
       const ay = (this.rawPathBuffer[anchorPos] - ax) / cols;
@@ -204,7 +242,7 @@ export class AStarPathfinder {
       for (let probe = 0; probe < anchorPos - 1; probe++) {
         const px = this.rawPathBuffer[probe] % cols;
         const py = (this.rawPathBuffer[probe] - px) / cols;
-        if (this.hasLineOfSight(ax, ay, px, py)) {
+        if (this.hasLineOfSight(ax, ay, px, py, owner)) {
           furthest = probe;
           break;
         }
@@ -224,9 +262,9 @@ export class AStarPathfinder {
   }
 
   /**
-   * Supercover-Bresenham Sichtlinien-Test gegen blockierte Felder.
+   * Supercover-Bresenham Sichtlinien-Test gegen für `owner` bekannte blockierte Felder.
    */
-  private hasLineOfSight(x0: number, y0: number, x1: number, y1: number): boolean {
+  private hasLineOfSight(x0: number, y0: number, x1: number, y1: number, owner?: OwnerId): boolean {
     const dx = Math.abs(x1 - x0);
     const dy = Math.abs(y1 - y0);
     const sx = x0 < x1 ? 1 : -1;
@@ -236,7 +274,7 @@ export class AStarPathfinder {
     let y = y0;
 
     while (true) {
-      if (this.blocked[y * this.cols + x] !== 0) return false;
+      if (this.isIndexBlocked(y * this.cols + x, owner)) return false;
       if (x === x1 && y === y1) return true;
 
       const e2 = err * 2;
@@ -250,11 +288,10 @@ export class AStarPathfinder {
         err += dx;
         y += sy;
       }
-      // Diagonalschritt nur zulässig, wenn beide orthogonale Nachbarn frei sind
       if (x !== prevX && y !== prevY) {
         if (
-          this.blocked[prevY * this.cols + x] !== 0 ||
-          this.blocked[y * this.cols + prevX] !== 0
+          this.isIndexBlocked(prevY * this.cols + x, owner) ||
+          this.isIndexBlocked(y * this.cols + prevX, owner)
         ) {
           return false;
         }

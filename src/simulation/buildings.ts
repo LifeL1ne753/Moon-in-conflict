@@ -162,8 +162,8 @@ export function updateBuildings(
         b.buildProgressSec = b.buildTimeSec;
         b.status = 'completed';
 
-        setFootprintBlocked(map, b.footprint, 2);
-        rerouteUnitsBlockedByFootprint(units, b.footprint, map, pathfinder);
+        setFootprintBlocked(map, b.footprint, 2, b.owner);
+        rerouteUnitsBlockedByFootprint(units, b.footprint, map, pathfinder, b.owner);
 
         if (b.isOutpostRadar && b.zoneId) {
           const zone = map.zones.find((z) => z.id === b.zoneId);

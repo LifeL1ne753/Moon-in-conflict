@@ -185,6 +185,7 @@ export function generateMoonMap(): GameMapData {
     worldWidth: worldW,
     worldHeight: worldH,
     blocked,
+    buildingOwner: new Uint8Array(cols * rows),
     terrainVariant,
     mountainLevel,
     hqs: [],

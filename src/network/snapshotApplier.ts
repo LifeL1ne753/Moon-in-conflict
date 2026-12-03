@@ -1,6 +1,8 @@
+import { getBuildingDefinition, type BuildingTypeId } from '../config';
 import { getBuildingCenterPx } from '../simulation/combat';
 import type { PlanetWorldState } from '../simulation/matchState';
-import type { PlanetAlert, PlanetId, Vec2 } from '../types/game';
+import { updateUnits } from '../simulation/units';
+import type { PlanetAlert, PlanetId, TileCoord, Vec2 } from '../types/game';
 import { decodeFogRle, type FilteredPlanetSnapshot } from './protocol';
 
 export interface PlanetSnapshotApplyState {
@@ -32,8 +34,12 @@ export function applyPlanetSnapshotToWorld(
 
   world.map.zones = snap.zones;
   const blocked = world.map.blocked;
+  const buildingOwner = world.map.buildingOwner;
   for (let i = 0; i < blocked.length; i++) {
-    if (blocked[i] === 2) blocked[i] = 0;
+    if (blocked[i] === 2) {
+      blocked[i] = 0;
+      buildingOwner[i] = 0;
+    }
   }
 
   let newestDamageAt = state.lastKnownDamageMs[world.planet];
@@ -42,10 +48,13 @@ export function applyPlanetSnapshotToWorld(
   for (const b of snap.buildings) {
     b.lastDamagedAtMs = b.lastDamagedAtMs + timeDeltaMs;
     if (b.status === 'completed') {
+      const ownerCode = b.owner === 'player' ? 1 : 2;
       for (let ty = b.footprint.minY; ty <= b.footprint.maxY; ty++) {
         for (let tx = b.footprint.minX; tx <= b.footprint.maxX; tx++) {
           if (tx >= 0 && tx < world.map.cols && ty >= 0 && ty < world.map.rows) {
-            blocked[ty * world.map.cols + tx] = 2;
+            const idx = ty * world.map.cols + tx;
+            blocked[idx] = 2;
+            buildingOwner[idx] = ownerCode;
           }
         }
       }
@@ -127,4 +136,51 @@ export function applyPlanetSnapshotToWorld(
     ...ft,
     createdAt: ft.createdAt + timeDeltaMs
   }));
+}
+
+/**
+ * Interpoliert Bewegungen, Projektile und zeitgesteuerte Effekte zwischen Server-Snapshots (60 FPS).
+ */
+export function stepRemotePlanetVisuals(
+  worlds: PlanetWorldState[],
+  dtSec: number,
+  nowMs: number
+): void {
+  for (const world of worlds) {
+    updateUnits(world.units, dtSec, world.map.tileSize);
+
+    for (let i = world.projectiles.length - 1; i >= 0; i--) {
+      const p = world.projectiles[i];
+      p.lifeSec += dtSec;
+      const ratio = Math.min(1, p.lifeSec / Math.max(0.02, p.maxLifeSec));
+      p.x = p.startX + (p.targetX - p.startX) * ratio;
+      p.y = p.startY + (p.targetY - p.startY) * ratio;
+      if (p.lifeSec >= p.maxLifeSec) world.projectiles.splice(i, 1);
+    }
+
+    pruneByAge(world.feedbacks, nowMs);
+    pruneByAge(world.explosions, nowMs);
+    pruneByAge(world.floatingTexts, nowMs);
+  }
+}
+
+export function snapWorldPosToBuildingTile(
+  world: PlanetWorldState,
+  worldPos: Vec2,
+  type: BuildingTypeId
+): TileCoord {
+  const { map } = world;
+  const [w, h] = getBuildingDefinition(type).size;
+  const rawX = Math.floor(worldPos.x / map.tileSize - (w - 1) * 0.5);
+  const rawY = Math.floor(worldPos.y / map.tileSize - (h - 1) * 0.5);
+  return {
+    tx: Math.max(0, Math.min(map.cols - w, rawX)),
+    ty: Math.max(0, Math.min(map.rows - h, rawY))
+  };
+}
+
+function pruneByAge(list: Array<{ createdAt: number; durationMs: number }>, nowMs: number): void {
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (nowMs - list[i].createdAt > list[i].durationMs) list.splice(i, 1);
+  }
 }

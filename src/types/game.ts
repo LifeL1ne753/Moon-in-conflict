@@ -81,6 +81,8 @@ export interface GameMapData {
   worldHeight: number;
   /** 0 = passable, 1 = impassable mountain, 2 = impassable completed building */
   blocked: Uint8Array;
+  /** 0 = none, 1 = player building, 2 = opponent building (für FoW-A*-Pathfinding) */
+  buildingOwner: Uint8Array;
   /** Visual terrain variation per tile (0..3) */
   terrainVariant: Uint8Array;
   /** Mountain height level (0 = none, 1 = slope, 2 = ridge, 3 = peak) */

@@ -199,7 +199,7 @@ export function executeAuthoritativeIntent(
       if (
         b.type !== 'airfield' &&
         b.type !== 'spaceport' &&
-        !world.pathfinder.isTilePassable(tile.tx, tile.ty)
+        !world.pathfinder.isTilePassable(tile.tx, tile.ty, owner)
       ) {
         return { ok: false, reason: 'Sammelpunkt blockiert (Berg / Gebäude)' };
       }

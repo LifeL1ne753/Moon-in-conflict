@@ -316,10 +316,12 @@ export function chaseTarget(
     { x: goalX, y: goalY },
     { x: unit.x, y: unit.y },
     pathfinder,
-    map
+    map,
+    unit.owner
   );
   pathfinder.enqueueRequest({
     unitId: unit.id,
+    owner: unit.owner,
     startWorld: { x: unit.x, y: unit.y },
     goalWorld: safeGoal,
     onComplete: (_id, path) => {

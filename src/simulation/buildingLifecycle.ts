@@ -87,8 +87,8 @@ export function createDeployedMoonOutpost(
     buildZone
   });
 
-  setFootprintBlocked(moonMap, footprint, 2);
-  rerouteUnitsBlockedByFootprint(moonUnits, footprint, moonMap, pathfinder);
+  setFootprintBlocked(moonMap, footprint, 2, owner);
+  rerouteUnitsBlockedByFootprint(moonUnits, footprint, moonMap, pathfinder, owner);
 
   const outpost: BuildingEntity = {
     id,
@@ -147,11 +147,19 @@ export function cleanupDestroyedBuilding(building: BuildingEntity, map: GameMapD
   }
 }
 
-export function setFootprintBlocked(map: GameMapData, footprint: GridAABB, value: 0 | 2): void {
+export function setFootprintBlocked(
+  map: GameMapData,
+  footprint: GridAABB,
+  value: 0 | 2,
+  owner?: OwnerId
+): void {
+  const ownerCode = value === 0 ? 0 : owner === 'opponent' ? 2 : 1;
   for (let ty = footprint.minY; ty <= footprint.maxY; ty++) {
     for (let tx = footprint.minX; tx <= footprint.maxX; tx++) {
       if (tx >= 0 && tx < map.cols && ty >= 0 && ty < map.rows) {
-        map.blocked[ty * map.cols + tx] = value;
+        const idx = ty * map.cols + tx;
+        map.blocked[idx] = value;
+        map.buildingOwner[idx] = ownerCode;
       }
     }
   }

@@ -51,7 +51,7 @@ import {
 } from './sessionCommands';
 import { runSessionStep } from './sessionStep';
 import type { ISimulationSession } from './sessionInterface';
-import { resetUnitIdCounter } from './units';
+import { rerouteUnitsForRevealedObstacles, resetUnitIdCounter } from './units';
 
 export type ToastNotifier = (message: string, variant?: 'info' | 'danger') => void;
 
@@ -341,7 +341,8 @@ export class GameSession implements ISimulationSession {
         world.buildings,
         world.units,
         this.economies.player.planets[world.planet].isLowPower,
-        revealEnemyMoonToPlayer
+        revealEnemyMoonToPlayer,
+        () => rerouteUnitsForRevealedObstacles(world.units, 'player', world.map, world.pathfinder)
       );
       syncFogOfWarIfDirty(
         world.fog.opponent,
@@ -350,7 +351,8 @@ export class GameSession implements ISimulationSession {
         world.buildings,
         world.units,
         this.economies.opponent.planets[world.planet].isLowPower,
-        revealPlayerMoonToEnemy
+        revealPlayerMoonToEnemy,
+        () => rerouteUnitsForRevealedObstacles(world.units, 'opponent', world.map, world.pathfinder)
       );
     }
   }

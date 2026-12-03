@@ -11,7 +11,9 @@ import {
   findUnitsInSelectionOverlay,
   type SelectionOverlayState
 } from './lassoGeometry';
+import { MouseInputHandler } from './mouseHandler';
 import { dispatchShortTap, type TapMemory } from './tapDispatcher';
+import { PinchZoomTracker, type ActivePointer } from './touchPinch';
 
 export { getUnitVisualRadius } from './hitTesting';
 export type { SelectionOverlayState } from './lassoGeometry';
@@ -45,19 +47,12 @@ export interface InputCallbacks {
   isInputBlocked?: () => boolean;
 }
 
-interface ActivePointer {
-  id: number;
-  x: number;
-  y: number;
-}
-
 /**
  * Mobile-First & PC Eingabe-Controller:
- * - Touch: Halten & Ziehen verschiebt IMMER die Karte; gedrückter „Lasso“-Button sperrt
- *   Verschieben und lässt den Spieler mit einem zweiten Finger Einheiten frei einkreisen.
- * - PC/Maus: Gedrückte linke Maustaste (>= 10 px) zieht Auswahlrahmen auf; rechte oder
- *   mittlere Maustaste verschiebt die Karte; kurzes Linksklicken (< 10 px & < 300 ms)
- *   führt Auswahl, Bewegungs- und Angriffsbefehle aus.
+ * - Touch: Halten & Ziehen verschiebt IMMER die Karte; gedrückter „Lasso“-Button erlaubt
+ *   freies Einkreisen mit einem zweiten Finger.
+ * - PC/Maus (via MouseInputHandler): Linke Maustaste ziehen verschiebt die Karte,
+ *   Shift + Linksklick ziehen öffnet das Auswahlwerkzeug in Teamfarbe, kurzes Klicken befiehlt.
  */
 export class InputController {
   private readonly canvas: HTMLCanvasElement;
@@ -67,6 +62,8 @@ export class InputController {
   private readonly pointers = new Map<number, ActivePointer>();
   private readonly keysDown = new Set<string>();
   private readonly tapMemory: TapMemory = { lastTapTime: 0, lastTapUnitType: null };
+  private readonly pinch = new PinchZoomTracker();
+  private readonly mouse: MouseInputHandler;
 
   private gesturePointerId: number | null = null;
   private gestureStartX = 0;
@@ -81,22 +78,11 @@ export class InputController {
   private lastLassoScreenX = 0;
   private lastLassoScreenY = 0;
 
-  private mousePanPointerId: number | null = null;
-  private mousePanLastX = 0;
-  private mousePanLastY = 0;
-  private mouseLeftPointerId: number | null = null;
-  private mouseBoxActive = false;
-  private mouseBoxStartWorld: Vec2 | null = null;
-  private mouseBoxEndWorld: Vec2 | null = null;
-
-  private lastPinchDist = 0;
-  private lastPinchMidX = 0;
-  private lastPinchMidY = 0;
-
   constructor(canvas: HTMLCanvasElement, camera: Camera2D, callbacks: InputCallbacks) {
     this.canvas = canvas;
     this.camera = camera;
     this.callbacks = callbacks;
+    this.mouse = new MouseInputHandler(canvas, camera, callbacks, this.tapMemory);
     this.attachEvents();
   }
 
@@ -118,14 +104,7 @@ export class InputController {
     if (this.lassoPointerId !== null && this.lassoPointsWorld.length >= 2) {
       return { kind: 'lasso', pointsWorld: this.lassoPointsWorld };
     }
-    if (this.mouseBoxActive && this.mouseBoxStartWorld && this.mouseBoxEndWorld) {
-      return {
-        kind: 'box',
-        startWorld: this.mouseBoxStartWorld,
-        endWorld: this.mouseBoxEndWorld
-      };
-    }
-    return null;
+    return this.mouse.getSelectionOverlay();
   }
 
   updateKeyboardPan(dtSec: number): void {
@@ -155,6 +134,7 @@ export class InputController {
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', () => {
       this.keysDown.clear();
+      this.mouse.reset();
       this.setTouchLassoHeld(false);
     });
   }
@@ -177,27 +157,7 @@ export class InputController {
     }
 
     if (e.pointerType === 'mouse') {
-      if (e.button === 2 || e.button === 1) {
-        e.preventDefault();
-        this.canvas.setPointerCapture(e.pointerId);
-        this.mousePanPointerId = e.pointerId;
-        this.mousePanLastX = sx;
-        this.mousePanLastY = sy;
-        return;
-      }
-      if (e.button === 0) {
-        e.preventDefault();
-        this.canvas.setPointerCapture(e.pointerId);
-        this.mouseLeftPointerId = e.pointerId;
-        this.gestureStartX = sx;
-        this.gestureStartY = sy;
-        this.gestureStartTime = performance.now();
-        this.gestureMaxMove = 0;
-        this.mouseBoxActive = false;
-        const worldPos = this.camera.screenToWorld(sx, sy);
-        this.mouseBoxStartWorld = worldPos;
-        this.mouseBoxEndWorld = worldPos;
-      }
+      this.mouse.handlePointerDown(e, sx, sy);
       return;
     }
 
@@ -215,7 +175,7 @@ export class InputController {
     } else if (this.pointers.size === 2) {
       this.gestureUsedPinch = true;
       this.gesturePointerId = null;
-      this.syncPinchState();
+      this.pinch.sync(this.pointers);
     }
   };
 
@@ -233,24 +193,7 @@ export class InputController {
       return;
     }
 
-    if (e.pointerId === this.mousePanPointerId) {
-      const dx = sx - this.mousePanLastX;
-      const dy = sy - this.mousePanLastY;
-      this.mousePanLastX = sx;
-      this.mousePanLastY = sy;
-      if (dx !== 0 || dy !== 0) this.camera.panByScreenDelta(dx, dy);
-      return;
-    }
-
-    if (e.pointerId === this.mouseLeftPointerId) {
-      const distFromStart = Math.hypot(sx - this.gestureStartX, sy - this.gestureStartY);
-      if (distFromStart > this.gestureMaxMove) this.gestureMaxMove = distFromStart;
-      if (distFromStart >= TAP_MAX_MOVE_PX && !this.callbacks.isPlacementActive()) {
-        this.mouseBoxActive = true;
-        this.mouseBoxEndWorld = this.camera.screenToWorld(sx, sy);
-      }
-      return;
-    }
+    if (this.mouse.handlePointerMove(e, sx, sy)) return;
 
     if (this.touchLassoHeld) return;
     const existing = this.pointers.get(e.pointerId);
@@ -262,7 +205,7 @@ export class InputController {
     existing.y = sy;
 
     if (this.pointers.size >= 2) {
-      this.handlePinchMove();
+      this.pinch.applyMove(this.pointers, this.camera);
       return;
     }
 
@@ -284,37 +227,7 @@ export class InputController {
       return;
     }
 
-    if (e.pointerId === this.mousePanPointerId) {
-      this.mousePanPointerId = null;
-      return;
-    }
-
-    if (e.pointerId === this.mouseLeftPointerId) {
-      this.mouseLeftPointerId = null;
-      const totalMaxMove = Math.max(
-        this.gestureMaxMove,
-        Math.hypot(sx - this.gestureStartX, sy - this.gestureStartY)
-      );
-      const elapsedMs = performance.now() - this.gestureStartTime;
-
-      if (this.mouseBoxActive && this.mouseBoxStartWorld && this.mouseBoxEndWorld) {
-        const matched = findUnitsInSelectionOverlay(this.callbacks.getUnits(), {
-          kind: 'box',
-          startWorld: this.mouseBoxStartWorld,
-          endWorld: this.camera.screenToWorld(sx, sy)
-        });
-        this.clearMouseBox();
-        this.tapMemory.lastTapUnitType = null;
-        this.callbacks.onSelectUnits(matched);
-        return;
-      }
-
-      this.clearMouseBox();
-      if (totalMaxMove < TAP_MAX_MOVE_PX && elapsedMs < TAP_MAX_DURATION_MS) {
-        dispatchShortTap(sx, sy, this.camera, this.callbacks, this.tapMemory);
-      }
-      return;
-    }
+    if (this.mouse.handlePointerUp(e, sx, sy)) return;
 
     if (!this.pointers.has(e.pointerId)) return;
     const isGesturePointer = this.gesturePointerId === e.pointerId;
@@ -349,15 +262,7 @@ export class InputController {
       this.lassoPointsWorld = [];
       return;
     }
-    if (e.pointerId === this.mousePanPointerId) {
-      this.mousePanPointerId = null;
-      return;
-    }
-    if (e.pointerId === this.mouseLeftPointerId) {
-      this.mouseLeftPointerId = null;
-      this.clearMouseBox();
-      return;
-    }
+    if (this.mouse.handlePointerCancel(e)) return;
     this.pointers.delete(e.pointerId);
     if (this.pointers.size === 0) {
       this.gesturePointerId = null;
@@ -376,12 +281,6 @@ export class InputController {
     });
     this.tapMemory.lastTapUnitType = null;
     this.callbacks.onSelectUnits(matched);
-  }
-
-  private clearMouseBox(): void {
-    this.mouseBoxActive = false;
-    this.mouseBoxStartWorld = null;
-    this.mouseBoxEndWorld = null;
   }
 
   private readonly onWheel = (e: WheelEvent): void => {
@@ -407,29 +306,4 @@ export class InputController {
   private readonly onKeyUp = (e: KeyboardEvent): void => {
     this.keysDown.delete(e.code);
   };
-
-  private syncPinchState(): void {
-    const [p1, p2] = Array.from(this.pointers.values());
-    if (!p1 || !p2) return;
-    this.lastPinchDist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
-    this.lastPinchMidX = (p1.x + p2.x) * 0.5;
-    this.lastPinchMidY = (p1.y + p2.y) * 0.5;
-  }
-
-  private handlePinchMove(): void {
-    const [p1, p2] = Array.from(this.pointers.values());
-    if (!p1 || !p2) return;
-    const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
-    const midX = (p1.x + p2.x) * 0.5;
-    const midY = (p1.y + p2.y) * 0.5;
-    if (this.lastPinchDist > 4 && dist > 4) {
-      this.camera.zoomAtScreenPoint(dist / this.lastPinchDist, midX, midY);
-    }
-    const panDx = midX - this.lastPinchMidX;
-    const panDy = midY - this.lastPinchMidY;
-    if (panDx !== 0 || panDy !== 0) this.camera.panByScreenDelta(panDx, panDy);
-    this.lastPinchDist = dist;
-    this.lastPinchMidX = midX;
-    this.lastPinchMidY = midY;
-  }
 }

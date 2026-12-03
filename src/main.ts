@@ -276,10 +276,6 @@ function bootstrap(): void {
         (isNE ? 119.5 : 30.5) * map.tileSize
       );
     },
-    onSelectVisibleType: (type) => {
-      session.selectAllVisibleOfType(type, (wx, wy) => camera.isWorldPointVisible(wx, wy, 12));
-      syncSelectionHud();
-    },
     onDeselect: () => {
       session.deselectAll();
       syncSelectionHud();
@@ -352,6 +348,7 @@ function bootstrap(): void {
   };
   resizeCanvas();
   window.addEventListener('resize', resizeCanvas);
+  document.addEventListener('fullscreenchange', resizeCanvas);
 
   let lastFrameMs = performance.now();
   const frame = (nowMs: number): void => {
