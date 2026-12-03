@@ -1,7 +1,24 @@
 import { MAP_ECONOMY_CONFIG } from '../config';
-import { getActiveOwners, isClassic1v1Slots } from '../simulation/teams';
-import type { GameMapData, GridAABB, He3Vein, MatchMode, MoonCrater, OwnerId, TileCoord } from '../types/game';
-import { isTileInAABB, mirrorQuadTopLeft2x2 } from './zones';
+import {
+  DEFAULT_EARTH_CONTINENT,
+  getContinentInfo,
+  MAP_SIZE_SPECS,
+  type EarthContinentId
+} from '../config/themes';
+import { getAllowedSlotsForSize, getSlotHqCenter } from '../simulation/teams';
+import type {
+  GameMapData,
+  GridAABB,
+  He3Vein,
+  MapSizePresetId,
+  MoonCrater,
+  TileCoord
+} from '../types/game';
+import {
+  getCenterDepositTopLeft,
+  isTileInAABB,
+  mirrorPointTopLeft2x2
+} from './zones';
 
 interface CraterRidgeSeed {
   cx: number;
@@ -9,6 +26,13 @@ interface CraterRidgeSeed {
   rx: number;
   ry: number;
   angle: number;
+}
+
+interface MoonSizeLayout {
+  seed: number;
+  he3LeftSeeds: Array<{ id: string; topLeft: TileCoord }>;
+  ridgeSeeds: CraterRidgeSeed[];
+  craterPairCount: number;
 }
 
 function mulberry32(seed: number): () => number {
@@ -30,98 +54,157 @@ function makeFootprint2x2(topLeft: TileCoord): TileCoord[] {
   ];
 }
 
-function mirrorPointTopLeft2x2(topLeft: TileCoord, cols: number, rows: number): TileCoord {
-  return { tx: cols - 2 - topLeft.tx, ty: rows - 2 - topLeft.ty };
-}
+/**
+ * Exakt 1 eigenes, 180°-punktsymmetrisches Mond-Layout pro Kartengröße (`small`, `medium`, `large`):
+ * - `small` (200×150): Mare Tranquillitatis (2-Slot-Becken)
+ * - `medium` (250×200): Tycho-Kraterkette (4-Slot-Becken)
+ * - `large` (300×300): Südpol-Aitken-Großbecken (6-Slot-Becken)
+ */
+const MOON_LAYOUTS_BY_SIZE: Record<MapSizePresetId, MoonSizeLayout> = {
+  small: {
+    seed: 20260711,
+    he3LeftSeeds: [
+      { id: 'he3_sw_1', topLeft: { tx: 39, ty: 112 } },
+      { id: 'he3_sw_2', topLeft: { tx: 22, ty: 108 } },
+      { id: 'he3_mid_1', topLeft: { tx: 66, ty: 94 } },
+      { id: 'he3_mid_2', topLeft: { tx: 80, ty: 58 } }
+    ],
+    ridgeSeeds: [
+      { cx: 56, cy: 132, rx: 8.5, ry: 5.5, angle: 0.25 },
+      { cx: 48, cy: 78, rx: 10.5, ry: 7.5, angle: -0.35 },
+      { cx: 26, cy: 52, rx: 9.0, ry: 7.5, angle: 0.45 },
+      { cx: 92, cy: 32, rx: 14.5, ry: 6.5, angle: 0.12 },
+      { cx: 88, cy: 118, rx: 13.0, ry: 6.0, angle: -0.16 },
+      { cx: 64, cy: 40, rx: 7.5, ry: 6.0, angle: 0.3 }
+    ],
+    craterPairCount: 64
+  },
+
+  medium: {
+    seed: 20260722,
+    he3LeftSeeds: [
+      { id: 'he3_bl_near', topLeft: { tx: 42, ty: 162 } },
+      { id: 'he3_tl_near', topLeft: { tx: 42, ty: 38 } },
+      { id: 'he3_bl_mid', topLeft: { tx: 82, ty: 148 } },
+      { id: 'he3_tl_mid', topLeft: { tx: 82, ty: 50 } },
+      { id: 'he3_center_west', topLeft: { tx: 96, ty: 98 } }
+    ],
+    ridgeSeeds: [
+      { cx: 70, cy: 98, rx: 11.5, ry: 8.0, angle: -0.22 },
+      { cx: 102, cy: 34, rx: 14.0, ry: 6.5, angle: 0.14 },
+      { cx: 112, cy: 166, rx: 13.5, ry: 6.5, angle: -0.16 },
+      { cx: 134, cy: 62, rx: 11.0, ry: 6.5, angle: 0.32 },
+      { cx: 84, cy: 122, rx: 9.5, ry: 6.5, angle: 0.28 },
+      { cx: 160, cy: 120, rx: 10.0, ry: 7.5, angle: -0.3 }
+    ],
+    craterPairCount: 78
+  },
+
+  large: {
+    seed: 20260733,
+    he3LeftSeeds: [
+      { id: 'he3_bl_near', topLeft: { tx: 44, ty: 262 } },
+      { id: 'he3_tl_near', topLeft: { tx: 44, ty: 38 } },
+      { id: 'he3_ml_near', topLeft: { tx: 44, ty: 150 } },
+      { id: 'he3_bl_mid', topLeft: { tx: 94, ty: 236 } },
+      { id: 'he3_tl_mid', topLeft: { tx: 94, ty: 62 } },
+      { id: 'he3_ml_mid', topLeft: { tx: 96, ty: 150 } },
+      { id: 'he3_north_ring', topLeft: { tx: 148, ty: 88 } }
+    ],
+    ridgeSeeds: [
+      { cx: 76, cy: 100, rx: 13.5, ry: 8.5, angle: 0.24 },
+      { cx: 76, cy: 200, rx: 13.5, ry: 8.0, angle: -0.24 },
+      { cx: 124, cy: 48, rx: 16.5, ry: 7.5, angle: 0.12 },
+      { cx: 128, cy: 118, rx: 12.0, ry: 8.0, angle: -0.28 },
+      { cx: 118, cy: 184, rx: 12.5, ry: 7.5, angle: 0.22 },
+      { cx: 174, cy: 96, rx: 13.0, ry: 7.0, angle: 0.34 },
+      { cx: 156, cy: 250, rx: 16.0, ry: 7.5, angle: -0.14 }
+    ],
+    craterPairCount: 96
+  }
+};
 
 /**
- * Generiert die parallele 200×150 Mond-Karte gemäß docs/05 & docs/06:
- * - `1v1` / `1vComputer`: 180°-Punktsymmetrie
- * - `2v2`: 4-Quadranten-Symmetrie mit 1 nahen ³He-Ader im 40-Felder-Radius + 1 mittelnahen
- *   ³He-Ader je Quadrant + 1 umkämpften Zentrums-Ader, offenem Verbündeten-Korridor je Seite
- *   und 4 breiten Durchgängen zur Mitte.
+ * Generiert die separate Mondkarte exakt in einer der 3 Kartengrößen (`small`, `medium`, `large`).
+ * Pro Kartengröße existiert genau 1 festes, 180°-punktsymmetrisches Mond-Layout.
  */
-export function generateMoonMap(
-  mode: MatchMode = '1v1',
-  activeSlots?: readonly OwnerId[]
-): GameMapData {
-  const occupiedSlots = getActiveOwners(mode, activeSlots);
-  const useQuadLayout = !isClassic1v1Slots(occupiedSlots);
-  const layoutMode: MatchMode = useQuadLayout ? '2v2' : '1v1';
+export function generateMoonMap(sizePreset: MapSizePresetId = 'large'): GameMapData {
+  const spec = MAP_SIZE_SPECS[sizePreset];
+  const layout = MOON_LAYOUTS_BY_SIZE[sizePreset];
   const mapCfg = MAP_ECONOMY_CONFIG.map;
-  const cols = mapCfg.gridCols;
-  const rows = mapCfg.gridRows;
+  const cols = spec.cols;
+  const rows = spec.rows;
   const tileSize = mapCfg.tileSizePx;
   const totalTiles = cols * rows;
 
   const blocked = new Uint8Array(totalTiles);
   const terrainVariant = new Uint8Array(totalTiles);
   const mountainLevel = new Uint8Array(totalTiles);
-  const rng = mulberry32(layoutMode === '2v2' ? 20260712 : 20260711);
+  const rng = mulberry32(layout.seed);
 
   const halfX = (cols - 1) * 0.5;
   const halfY = (rows - 1) * 0.5;
   for (let ty = 0; ty < rows; ty++) {
     for (let tx = 0; tx < cols; tx++) {
-      const dx = layoutMode === '2v2' ? Math.abs(tx - halfX) : tx - halfX;
-      const dy = layoutMode === '2v2' ? Math.abs(ty - halfY) : ty - halfY;
+      const dx = tx - halfX;
+      const dy = ty - halfY;
+      // Gerade Funktion -> exakte 180°-Punktsymmetrie
       const v =
-        Math.sin(dx * 0.07 - dy * 0.05) * Math.cos(dy * 0.09 + dx * 0.04) +
+        Math.cos(dx * 0.07 - dy * 0.05) * Math.cos(dy * 0.09 + dx * 0.04) +
         Math.cos(dx * 0.14 + dy * 0.11) * 0.4;
       terrainVariant[ty * cols + tx] = v > 0.48 ? 2 : v < -0.28 ? 1 : 0;
     }
   }
 
   const he3Veins: He3Vein[] = [];
-  const centerTopLeft: TileCoord = { tx: 99, ty: 74 };
-
-  if (layoutMode === '2v2') {
-    const nearQuad = mirrorQuadTopLeft2x2({ tx: 40, ty: 38 }, cols, rows);
-    const midQuad = mirrorQuadTopLeft2x2({ tx: 72, ty: 24 }, cols, rows);
-    const quadEntries: Array<[string, TileCoord]> = [
-      ['he3_near_ally', nearQuad.tl],
-      ['he3_near_player', nearQuad.bl],
-      ['he3_near_opponent', nearQuad.tr],
-      ['he3_near_opponent2', nearQuad.br],
-      ['he3_mid_ally', midQuad.tl],
-      ['he3_mid_player', midQuad.bl],
-      ['he3_mid_opponent', midQuad.tr],
-      ['he3_mid_opponent2', midQuad.br],
-      ['he3_center', centerTopLeft]
-    ];
-    for (const [id, tl] of quadEntries) {
-      he3Veins.push({ id, topLeft: tl, tiles: makeFootprint2x2(tl) });
-    }
-  } else {
-    const he3LeftSeeds: Array<{ id: string; topLeft: TileCoord }> = [
-      { id: 'he3_sw_1', topLeft: { tx: 39, ty: 112 } },
-      { id: 'he3_sw_2', topLeft: { tx: 22, ty: 108 } },
-      { id: 'he3_mid_1', topLeft: { tx: 66, ty: 94 } },
-      { id: 'he3_mid_2', topLeft: { tx: 80, ty: 58 } }
-    ];
-    for (const seed of he3LeftSeeds) {
-      const mirrored = mirrorPointTopLeft2x2(seed.topLeft, cols, rows);
-      he3Veins.push(
-        { id: seed.id, topLeft: seed.topLeft, tiles: makeFootprint2x2(seed.topLeft) },
-        { id: `${seed.id}_mirror`, topLeft: mirrored, tiles: makeFootprint2x2(mirrored) }
-      );
-    }
-    he3Veins.push({ id: 'he3_center', topLeft: centerTopLeft, tiles: makeFootprint2x2(centerTopLeft) });
-  }
-
-  const mountainFreeZones: GridAABB[] = [
-    { minX: 10, maxX: 52, minY: 97, maxY: 141 },
-    { minX: 147, maxX: 189, minY: 8, maxY: 52 },
-    { minX: 86, maxX: 113, minY: 62, maxY: 87 }
-  ];
-  if (layoutMode === '2v2') {
-    mountainFreeZones.push(
-      { minX: 10, maxX: 52, minY: 8, maxY: 52 },
-      { minX: 147, maxX: 189, minY: 97, maxY: 141 },
-      { minX: 18, maxX: 42, minY: 50, maxY: 99 },
-      { minX: 157, maxX: 181, minY: 50, maxY: 99 }
+  const centerTopLeft = getCenterDepositTopLeft(cols, rows);
+  for (const seed of layout.he3LeftSeeds) {
+    const mirrored = mirrorPointTopLeft2x2(seed.topLeft, cols, rows);
+    he3Veins.push(
+      { id: seed.id, topLeft: seed.topLeft, tiles: makeFootprint2x2(seed.topLeft) },
+      { id: `${seed.id}_mirror`, topLeft: mirrored, tiles: makeFootprint2x2(mirrored) }
     );
   }
+  he3Veins.push({
+    id: 'he3_center',
+    topLeft: centerTopLeft,
+    tiles: makeFootprint2x2(centerTopLeft)
+  });
+
+  // Geschützte Landezonen (alle möglichen Spawn-Sektoren der Größe + Zentrum + Flankenkorridore)
+  const mountainFreeZones: GridAABB[] = [
+    {
+      minX: centerTopLeft.tx - 13,
+      maxX: centerTopLeft.tx + 14,
+      minY: centerTopLeft.ty - 12,
+      maxY: centerTopLeft.ty + 13
+    }
+  ];
+
+  const allowedSlots = getAllowedSlotsForSize(sizePreset);
+  for (const slot of allowedSlots) {
+    const c = getSlotHqCenter(slot, cols, rows);
+    mountainFreeZones.push({
+      minX: c.tx - 21,
+      maxX: c.tx + 21,
+      minY: c.ty - 21,
+      maxY: c.ty + 21
+    });
+  }
+
+  if (sizePreset !== 'small') {
+    const edge = mapCfg.hqEdgeMargin;
+    mountainFreeZones.push(
+      { minX: edge - 12, maxX: edge + 12, minY: edge + 18, maxY: rows - 1 - edge - 18 },
+      {
+        minX: cols - 1 - edge - 12,
+        maxX: cols - 1 - edge + 12,
+        minY: edge + 18,
+        maxY: rows - 1 - edge - 18
+      }
+    );
+  }
+
   for (const vein of he3Veins) {
     mountainFreeZones.push({
       minX: vein.topLeft.tx - 6,
@@ -139,47 +222,16 @@ export function generateMoonMap(
     return false;
   };
 
-  if (layoutMode === '2v2') {
-    const quadSeeds: CraterRidgeSeed[] = [
-      { cx: 11, cy: 65, rx: 5.5, ry: 7.5, angle: 0.25 },
-      { cx: 59, cy: 62, rx: 8.5, ry: 6.2, angle: -0.22 },
-      { cx: 92, cy: 36, rx: 10.0, ry: 5.8, angle: 0.14 }
-    ];
-    stampMoonRidgesQuad(blocked, mountainLevel, cols, rows, quadSeeds, isProtected);
-  } else {
-    const ridgeSeeds: CraterRidgeSeed[] = [
-      { cx: 56, cy: 132, rx: 8.5, ry: 5.5, angle: 0.25 },
-      { cx: 48, cy: 78, rx: 10.5, ry: 7.5, angle: -0.35 },
-      { cx: 26, cy: 52, rx: 9.0, ry: 7.5, angle: 0.45 },
-      { cx: 92, cy: 32, rx: 14.5, ry: 6.5, angle: 0.12 },
-      { cx: 88, cy: 118, rx: 13.0, ry: 6.0, angle: -0.16 },
-      { cx: 64, cy: 40, rx: 7.5, ry: 6.0, angle: 0.3 }
-    ];
-    stampMoonRidgesPoint(blocked, mountainLevel, cols, rows, ridgeSeeds, isProtected);
-  }
+  stampMoonRidgesPoint(blocked, mountainLevel, cols, rows, layout.ridgeSeeds, isProtected);
 
   const craters: MoonCrater[] = [];
   const worldW = cols * tileSize;
   const worldH = rows * tileSize;
-  if (layoutMode === '2v2') {
-    for (let i = 0; i < 32; i++) {
-      const x = rng() * (worldW * 0.5);
-      const y = rng() * (worldH * 0.5);
-      const radius = 40 + rng() * 125;
-      craters.push(
-        { x, y, radius },
-        { x: worldW - x, y, radius },
-        { x, y: worldH - y, radius },
-        { x: worldW - x, y: worldH - y, radius }
-      );
-    }
-  } else {
-    for (let i = 0; i < 64; i++) {
-      const x = rng() * worldW;
-      const y = rng() * (worldH * 0.5);
-      const radius = 40 + rng() * 125;
-      craters.push({ x, y, radius }, { x: worldW - x, y: worldH - y, radius });
-    }
+  for (let i = 0; i < layout.craterPairCount; i++) {
+    const x = rng() * worldW;
+    const y = rng() * (worldH * 0.5);
+    const radius = 40 + rng() * 125;
+    craters.push({ x, y, radius }, { x: worldW - x, y: worldH - y, radius });
   }
 
   return {
@@ -190,7 +242,7 @@ export function generateMoonMap(
     worldWidth: worldW,
     worldHeight: worldH,
     blocked,
-    buildingOwner: new Uint8Array(cols * rows),
+    buildingOwner: new Uint8Array(totalTiles),
     terrainVariant,
     mountainLevel,
     hqs: [],
@@ -199,6 +251,16 @@ export function generateMoonMap(
     he3Veins,
     craters
   };
+}
+
+/**
+ * Hilfsfunktion: Generiert die Mondkarte automatisch in exakt derselben Kartengröße
+ * wie der gewählte Erdkontinent.
+ */
+export function generateMoonMapForContinent(
+  continent: EarthContinentId = DEFAULT_EARTH_CONTINENT
+): GameMapData {
+  return generateMoonMap(getContinentInfo(continent).sizePreset);
 }
 
 function evalCraterStrength(tx: number, ty: number, seeds: CraterRidgeSeed[]): number {
@@ -240,40 +302,6 @@ function stampMoonRidgesPoint(
         blocked[mirrorIdx] = 1;
         if (level > mountainLevel[idx]) mountainLevel[idx] = level;
         if (level > mountainLevel[mirrorIdx]) mountainLevel[mirrorIdx] = level;
-      }
-    }
-  }
-}
-
-function stampMoonRidgesQuad(
-  blocked: Uint8Array,
-  mountainLevel: Uint8Array,
-  cols: number,
-  rows: number,
-  seeds: CraterRidgeSeed[],
-  isProtected: (tx: number, ty: number) => boolean
-): void {
-  const halfCols = Math.ceil(cols * 0.5);
-  const halfRows = Math.ceil(rows * 0.5);
-  for (let ty = 0; ty < halfRows; ty++) {
-    for (let tx = 0; tx < halfCols; tx++) {
-      const mx = cols - 1 - tx;
-      const my = rows - 1 - ty;
-      if (
-        isProtected(tx, ty) ||
-        isProtected(mx, ty) ||
-        isProtected(tx, my) ||
-        isProtected(mx, my)
-      ) {
-        continue;
-      }
-      const bestVal = evalCraterStrength(tx, ty, seeds);
-      if (bestVal > 0.1) {
-        const level = bestVal > 0.58 ? 3 : bestVal > 0.32 ? 2 : 1;
-        for (const idx of [ty * cols + tx, ty * cols + mx, my * cols + tx, my * cols + mx]) {
-          blocked[idx] = 1;
-          if (level > mountainLevel[idx]) mountainLevel[idx] = level;
-        }
       }
     }
   }

@@ -2,7 +2,9 @@ import type { TechUpgradeId } from '../config';
 import {
   describeBuildingExtensions,
   describeBuildingUpgrade,
-  isCommandBaseType
+  isCommandBaseType,
+  type BuildingExtensionSpec,
+  type BuildingUpgradeSpec
 } from '../simulation/buildingUpgrades';
 import {
   describeBuildingWeaponModeSwitch,
@@ -17,15 +19,9 @@ import {
   type ReactorOverclockSpec,
   type TurretModeSwitchSpec
 } from '../simulation/reactorAndTurretMechanics';
-import type {
-  BuildingEntity,
-  BuildingExtensionId,
-  PlayerEconomy
-} from '../types/game';
-import {
-  renderTechUpgradesSection,
-  renderTurretWeaponModeSection
-} from './techUpgradeSection';
+import type { BuildingEntity, BuildingExtensionId, PlayerEconomy } from '../types/game';
+import { applyAccordionExpanded, type BuildingMenuTabId } from './buildingContextActions';
+import { renderTechUpgradesSection, renderTurretWeaponModeSection } from './techUpgradeSection';
 
 export interface BuildingUpgradeCallbacks {
   onUpgradeBuilding: (buildingId: number) => void;
@@ -37,33 +33,51 @@ export interface BuildingUpgradeCallbacks {
 }
 
 /**
- * Steuert das kompakte Gebäude-Ausbau-, Erweiterungs-, Overclocking- & Turmmodus-Panel
- * direkt unter der Minimap.
+ * Steuert die zwei getrennten, aufklappbaren Gebäudemenü-Reiter direkt unter der Minimap:
+ * 1. `GEBÄUDE-UPGRADES` (Stufe 1→2→3, Turm-Modus, Reaktor-Overclocking)
+ * 2. `ERWEITERUNGEN` / `FORSCHUNG` (Gebäudeerweiterungen, Waffentyp-Umrüstung, Einheiten-Upgrades)
  */
 export class BuildingUpgradePanelController {
-  private readonly panel = document.getElementById('building-upgrade-panel') as HTMLElement;
-  private readonly titleEl = document.getElementById('building-upgrade-title') as HTMLSpanElement;
-  private readonly levelEl = document.getElementById('building-upgrade-level') as HTMLSpanElement;
-  private readonly bodyEl = document.getElementById('building-upgrade-body') as HTMLDivElement;
+  private readonly upgradePanel = document.getElementById('building-upgrade-panel') as HTMLElement;
+  private readonly upgradeToggle = document.getElementById('building-upgrade-toggle') as HTMLButtonElement;
+  private readonly upgradeTitle = document.getElementById('building-upgrade-title') as HTMLSpanElement;
+  private readonly upgradeLevel = document.getElementById('building-upgrade-level') as HTMLSpanElement;
+  private readonly upgradeBody = document.getElementById('building-upgrade-body') as HTMLDivElement;
+
+  private readonly extPanel = document.getElementById('building-extensions-panel') as HTMLElement;
+  private readonly extToggle = document.getElementById('building-extensions-toggle') as HTMLButtonElement;
+  private readonly extTitle = document.getElementById('building-extensions-title') as HTMLSpanElement;
+  private readonly extBadge = document.getElementById('building-extensions-badge') as HTMLSpanElement;
+  private readonly extBody = document.getElementById('building-extensions-body') as HTMLDivElement;
 
   private readonly callbacks: BuildingUpgradeCallbacks;
+  private readonly onToggleTab: (tab: BuildingMenuTabId) => void;
   private lastKey = '';
 
-  constructor(callbacks: BuildingUpgradeCallbacks) {
+  constructor(
+    callbacks: BuildingUpgradeCallbacks,
+    onToggleTab: (tab: BuildingMenuTabId) => void
+  ) {
     this.callbacks = callbacks;
+    this.onToggleTab = onToggleTab;
+    this.upgradeToggle.addEventListener('click', () => this.onToggleTab('upgrade'));
+    this.extToggle.addEventListener('click', () => this.onToggleTab('extensions'));
   }
 
   clear(): void {
     if (this.lastKey === '') return;
-    this.panel.classList.add('hidden');
-    this.bodyEl.innerHTML = '';
+    this.upgradePanel.classList.add('hidden');
+    this.upgradeBody.innerHTML = '';
+    this.extPanel.classList.add('hidden');
+    this.extBody.innerHTML = '';
     this.lastKey = '';
   }
 
   sync(
     building: BuildingEntity | null,
     economy: PlayerEconomy,
-    allBuildings: BuildingEntity[]
+    allBuildings: BuildingEntity[],
+    activeTab: BuildingMenuTabId | null
   ): void {
     if (!building || building.owner !== 'player') {
       this.clear();
@@ -76,6 +90,12 @@ export class BuildingUpgradePanelController {
     const turretSwitch = describeTurretModeSwitch(building);
     const weaponSwitch = describeBuildingWeaponModeSwitch(building, economy);
     const techUpgrades = describeTechUpgradesForBuilding(building, economy);
+
+    const hasExtSection =
+      extensions.length > 0 || techUpgrades.length > 0 || Boolean(weaponSwitch?.extensionUnlocked);
+
+    applyAccordionExpanded(this.upgradePanel, this.upgradeToggle, activeTab === 'upgrade');
+    applyAccordionExpanded(this.extPanel, this.extToggle, activeTab === 'extensions');
 
     const metalBucket = Math.floor(getPlanetMetal(economy, building.planet) / 5);
     const he3EarthBucket = Math.floor(economy.he3Earth / 5);
@@ -125,41 +145,61 @@ export class BuildingUpgradePanelController {
     if (key === this.lastKey) return;
     this.lastKey = key;
 
-    this.panel.classList.remove('hidden');
-    this.titleEl.textContent = isCommandBaseType(building.type)
-      ? 'HQ-AUSBAU'
-      : building.type === 'fusion_reactor'
-        ? 'LABOR-FORSCHUNG'
-        : building.type === 'reactor'
-          ? 'REAKTOR-STEUERUNG'
-          : turretSwitch
-            ? 'TURM-STEUERUNG'
-            : 'GEBÄUDE-AUSBAU';
-    this.levelEl.textContent = `Stufe ${spec.currentLevel}/${spec.maxLevel}`;
-    this.levelEl.classList.toggle('level-max', spec.currentLevel >= spec.maxLevel);
+    // Reiter 1: Gebäude-Upgrades (Stufe 1–3, Turm-Modus, Reaktor-Overclocking)
+    this.upgradePanel.classList.remove('hidden');
+    this.upgradeTitle.textContent = isCommandBaseType(building.type)
+      ? 'HQ-UPGRADES'
+      : building.type === 'reactor'
+        ? 'REAKTOR-UPGRADES'
+        : turretSwitch
+          ? 'TURM-UPGRADES'
+          : 'GEBÄUDE-UPGRADES';
+    this.upgradeLevel.textContent =
+      spec.upgradingToLevel !== null
+        ? `→ St.${spec.upgradingToLevel} (${Math.round(spec.upgradeProgressRatio * 100)}%)`
+        : `Stufe ${spec.currentLevel}/${spec.maxLevel}`;
+    this.upgradeLevel.classList.toggle('level-max', spec.currentLevel >= spec.maxLevel);
 
-    this.bodyEl.innerHTML = '';
+    this.upgradeBody.innerHTML = '';
+    if (turretSwitch) this.renderTurretModeSection(building.id, turretSwitch);
+    this.renderLevelUpgradeSection(building, spec);
+    if (overclock) this.renderOverclockSection(building.id, overclock);
 
-    // 1. Multi-Turm Modus-Umschaltung (Boden <-> Luft) & Kinetik/Energie-Waffenart
-    if (turretSwitch) {
-      this.renderTurretModeSection(building.id, turretSwitch);
+    // Reiter 2: Gebäudeerweiterungen & permanente Einheiten-/Labor-Forschung
+    this.extBody.innerHTML = '';
+    if (!hasExtSection) {
+      this.extPanel.classList.add('hidden');
+      return;
     }
+
+    this.extPanel.classList.remove('hidden');
+    const totalCount = extensions.length + techUpgrades.length;
+    const activeCount =
+      extensions.filter((e) => e.installed).length + techUpgrades.filter((t) => t.installed).length;
+    this.extTitle.textContent =
+      building.type === 'fusion_reactor' ? 'LABOR-FORSCHUNG' : 'ERWEITERUNGEN';
+    this.extBadge.textContent = totalCount > 0 ? `${activeCount}/${totalCount} aktiv` : 'Waffentyp';
+
     if (weaponSwitch) {
-      renderTurretWeaponModeSection(this.bodyEl, building.id, weaponSwitch, this.callbacks);
+      renderTurretWeaponModeSection(this.extBody, building.id, weaponSwitch, this.callbacks);
     }
-
-    // 1b. Labor-Forschung prominent oben beim Labor
-    if (building.type === 'fusion_reactor' && techUpgrades.length > 0) {
+    if (extensions.length > 0) {
+      this.renderExtensionsList(building.id, extensions);
+    }
+    if (techUpgrades.length > 0) {
       renderTechUpgradesSection(
-        this.bodyEl,
+        this.extBody,
         building.id,
         techUpgrades,
-        'FORSCHUNG & EINHEITEN-UPGRADES',
+        building.type === 'fusion_reactor'
+          ? 'FORSCHUNG & EINHEITEN-UPGRADES'
+          : 'PERMANENTE EINHEITEN-UPGRADES',
         this.callbacks
       );
     }
+  }
 
-    // 2. Gebäude-Stufe 1 -> 2 -> 3
+  private renderLevelUpgradeSection(building: BuildingEntity, spec: BuildingUpgradeSpec): void {
     if (spec.upgradingToLevel !== null) {
       const pct = Math.round(spec.upgradeProgressRatio * 100);
       const progBox = document.createElement('div');
@@ -172,115 +212,94 @@ export class BuildingUpgradePanelController {
         </div>
         <div class="upgrade-progress-track"><div class="upgrade-progress-fill"></div></div>
       `;
-      this.bodyEl.appendChild(progBox);
-    } else if (spec.nextLevel !== null) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      const costClass = spec.costHe3 > 0 ? 'upgrade-cost-he3' : 'upgrade-cost-fe';
-      const costText = spec.costHe3 > 0 ? `${spec.costHe3} ³He` : `${spec.costMetal} Fe`;
-      btn.className = [
-        'upgrade-action-btn',
-        !spec.unlocked ? 'locked' : '',
-        spec.unlocked && !spec.affordable ? 'unaffordable' : ''
-      ]
-        .filter(Boolean)
-        .join(' ');
-      btn.disabled = !spec.canStart;
-      btn.title = spec.effectText;
+      this.upgradeBody.appendChild(progBox);
+      return;
+    }
 
-      btn.innerHTML = `
-        <div class="upgrade-btn-top">
-          <span class="upgrade-btn-name">Stufe ${spec.nextLevel} ausbauen</span>
-          <span class="upgrade-btn-cost ${costClass}">${costText}</span>
-        </div>
-        <div class="upgrade-btn-sub">
-          <span class="upgrade-btn-effect">${spec.effectText}</span>
-          <span class="upgrade-btn-time">${spec.upgradeTimeSec}s</span>
-        </div>
-        ${spec.lockedReason ? `<div class="upgrade-btn-lock">${spec.lockedReason}</div>` : ''}
-      `;
-
-      btn.addEventListener('click', () => this.callbacks.onUpgradeBuilding(building.id));
-      this.bodyEl.appendChild(btn);
-    } else {
+    if (spec.nextLevel === null) {
       const maxBadge = document.createElement('div');
       maxBadge.className = 'upgrade-max-badge';
       maxBadge.textContent = `★ Maximale Stufe ${spec.maxLevel} erreicht (${building.maxHp} HP)`;
-      this.bodyEl.appendChild(maxBadge);
+      this.upgradeBody.appendChild(maxBadge);
+      return;
     }
 
-    // 3. Gebäudeerweiterungen (Mauer-Selbstreparatur, Reaktor-Effizienz & globaler Ex-Schutz)
-    if (extensions.length > 0) {
-      const extHeader = document.createElement('div');
-      extHeader.className = 'upgrade-section-label';
-      extHeader.textContent = 'ERWEITERUNGEN';
-      this.bodyEl.appendChild(extHeader);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    const costClass = spec.costHe3 > 0 ? 'upgrade-cost-he3' : 'upgrade-cost-fe';
+    const costText = spec.costHe3 > 0 ? `${spec.costHe3} ³He` : `${spec.costMetal} Fe`;
+    btn.className = [
+      'upgrade-action-btn',
+      !spec.unlocked ? 'locked' : '',
+      spec.unlocked && !spec.affordable ? 'unaffordable' : ''
+    ]
+      .filter(Boolean)
+      .join(' ');
+    btn.disabled = !spec.canStart;
+    btn.title = spec.effectText;
+    btn.innerHTML = `
+      <div class="upgrade-btn-top">
+        <span class="upgrade-btn-name">Stufe ${spec.nextLevel} ausbauen</span>
+        <span class="upgrade-btn-cost ${costClass}">${costText}</span>
+      </div>
+      <div class="upgrade-btn-sub">
+        <span class="upgrade-btn-effect">${spec.effectText}</span>
+        <span class="upgrade-btn-time">${spec.upgradeTimeSec}s</span>
+      </div>
+      ${spec.lockedReason ? `<div class="upgrade-btn-lock">${spec.lockedReason}</div>` : ''}
+    `;
+    btn.addEventListener('click', () => this.callbacks.onUpgradeBuilding(building.id));
+    this.upgradeBody.appendChild(btn);
+  }
 
-      for (const ext of extensions) {
-        if (ext.installed) {
-          const activeEl = document.createElement('div');
-          activeEl.className = 'extension-active-pill';
-          activeEl.innerHTML = `
-            <div class="extension-active-title">✓ ${ext.name} AKTIV</div>
-            <div class="extension-active-desc">${ext.description}</div>
-          `;
-          this.bodyEl.appendChild(activeEl);
-          continue;
-        }
-
-        const extBtn = document.createElement('button');
-        extBtn.type = 'button';
-        extBtn.className = [
-          'upgrade-action-btn extension-btn',
-          !ext.unlocked ? 'locked' : '',
-          ext.unlocked && !ext.affordable ? 'unaffordable' : ''
-        ]
-          .filter(Boolean)
-          .join(' ');
-        extBtn.disabled = !ext.canPurchase;
-        extBtn.title = ext.description;
-
-        const extCostClass =
-          ext.costHe3 > 0 && ext.costMetal <= 0 ? 'upgrade-cost-he3' : 'upgrade-cost-fe';
-        const extCostText =
-          ext.costHe3 > 0 && ext.costMetal > 0
-            ? `${ext.costMetal} Fe · ${ext.costHe3} ³He`
-            : ext.costHe3 > 0
-              ? `${ext.costHe3} ³He`
-              : `${ext.costMetal} Fe`;
-
-        extBtn.innerHTML = `
-          <div class="upgrade-btn-top">
-            <span class="upgrade-btn-name">${ext.name}</span>
-            <span class="upgrade-btn-cost ${extCostClass}">${extCostText}</span>
-          </div>
-          <div class="upgrade-btn-sub">
-            <span class="upgrade-btn-effect">${ext.description}</span>
-          </div>
-          ${ext.lockedReason ? `<div class="upgrade-btn-lock">${ext.lockedReason}</div>` : ''}
+  private renderExtensionsList(buildingId: number, extensions: BuildingExtensionSpec[]): void {
+    for (const ext of extensions) {
+      if (ext.installed) {
+        const activeEl = document.createElement('div');
+        activeEl.className = 'extension-active-pill';
+        activeEl.innerHTML = `
+          <div class="extension-active-title">✓ ${ext.name} AKTIV</div>
+          <div class="extension-active-desc">${ext.description}</div>
         `;
-
-        extBtn.addEventListener('click', () =>
-          this.callbacks.onBuyBuildingExtension(building.id, ext.id)
-        );
-        this.bodyEl.appendChild(extBtn);
+        this.extBody.appendChild(activeEl);
+        continue;
       }
-    }
 
-    // 4. Reaktor-Overclocking (ab Stufe 3)
-    if (overclock) {
-      this.renderOverclockSection(building.id, overclock);
-    }
+      const extBtn = document.createElement('button');
+      extBtn.type = 'button';
+      extBtn.className = [
+        'upgrade-action-btn extension-btn',
+        !ext.unlocked ? 'locked' : '',
+        ext.unlocked && !ext.affordable ? 'unaffordable' : ''
+      ]
+        .filter(Boolean)
+        .join(' ');
+      extBtn.disabled = !ext.canPurchase;
+      extBtn.title = ext.description;
 
-    // 5. Permanente Einheiten-Upgrades in Kaserne, Fabrik, Flugfeld & Raumhafen
-    if (building.type !== 'fusion_reactor' && techUpgrades.length > 0) {
-      renderTechUpgradesSection(
-        this.bodyEl,
-        building.id,
-        techUpgrades,
-        'PERMANENTE EINHEITEN-UPGRADES',
-        this.callbacks
+      const extCostClass =
+        ext.costHe3 > 0 && ext.costMetal <= 0 ? 'upgrade-cost-he3' : 'upgrade-cost-fe';
+      const extCostText =
+        ext.costHe3 > 0 && ext.costMetal > 0
+          ? `${ext.costMetal} Fe · ${ext.costHe3} ³He`
+          : ext.costHe3 > 0
+            ? `${ext.costHe3} ³He`
+            : `${ext.costMetal} Fe`;
+
+      extBtn.innerHTML = `
+        <div class="upgrade-btn-top">
+          <span class="upgrade-btn-name">${ext.name}</span>
+          <span class="upgrade-btn-cost ${extCostClass}">${extCostText}</span>
+        </div>
+        <div class="upgrade-btn-sub">
+          <span class="upgrade-btn-effect">${ext.description}</span>
+        </div>
+        ${ext.lockedReason ? `<div class="upgrade-btn-lock">${ext.lockedReason}</div>` : ''}
+      `;
+      extBtn.addEventListener('click', () =>
+        this.callbacks.onBuyBuildingExtension(buildingId, ext.id)
       );
+      this.extBody.appendChild(extBtn);
     }
   }
 
@@ -288,7 +307,7 @@ export class BuildingUpgradePanelController {
     const header = document.createElement('div');
     header.className = 'upgrade-section-label';
     header.textContent = 'OVERCLOCKING (ST. 3)';
-    this.bodyEl.appendChild(header);
+    this.upgradeBody.appendChild(header);
 
     if (oc.activeRemainingSec > 0) {
       const pct = Math.max(0, Math.min(100, Math.round((oc.activeRemainingSec / oc.durationSec) * 100)));
@@ -302,7 +321,7 @@ export class BuildingUpgradePanelController {
         </div>
         <div class="upgrade-progress-track"><div class="upgrade-progress-fill"></div></div>
       `;
-      this.bodyEl.appendChild(box);
+      this.upgradeBody.appendChild(box);
       return;
     }
 
@@ -318,7 +337,7 @@ export class BuildingUpgradePanelController {
         </div>
         <div class="upgrade-progress-track"><div class="upgrade-progress-fill cooldown-fill"></div></div>
       `;
-      this.bodyEl.appendChild(box);
+      this.upgradeBody.appendChild(box);
       return;
     }
 
@@ -343,7 +362,7 @@ export class BuildingUpgradePanelController {
       ${oc.lockedReason ? `<div class="upgrade-btn-lock">${oc.lockedReason}</div>` : ''}
     `;
     btn.addEventListener('click', () => this.callbacks.onActivateReactorOverclock(buildingId));
-    this.bodyEl.appendChild(btn);
+    this.upgradeBody.appendChild(btn);
   }
 
   private renderTurretModeSection(buildingId: number, ts: TurretModeSwitchSpec): void {
@@ -357,7 +376,7 @@ export class BuildingUpgradePanelController {
       <span class="turret-mode-badge">${isAir ? 'LUFT' : 'BODEN'}</span>
       <span class="turret-mode-meta">${isAir ? 'Flak' : 'Kanone'} · ${curSpec.dps} DPS · RW ${curSpec.range}F</span>
     `;
-    this.bodyEl.appendChild(pill);
+    this.upgradeBody.appendChild(pill);
 
     if (ts.reconfigureRemainingSec > 0 && ts.targetMode) {
       const pct = Math.max(
@@ -376,7 +395,7 @@ export class BuildingUpgradePanelController {
         <div class="upgrade-progress-track"><div class="upgrade-progress-fill"></div></div>
         <div class="upgrade-btn-sub"><span>Turm feuert während des Umbaus nicht</span></div>
       `;
-      this.bodyEl.appendChild(box);
+      this.upgradeBody.appendChild(box);
       return;
     }
 
@@ -395,7 +414,7 @@ export class BuildingUpgradePanelController {
         </div>
         <div class="upgrade-progress-track"><div class="upgrade-progress-fill cooldown-fill"></div></div>
       `;
-      this.bodyEl.appendChild(box);
+      this.upgradeBody.appendChild(box);
     }
 
     const nextLabel = ts.nextMode === 'air' ? 'Luft-Modus (Flak)' : 'Boden-Modus (Kanone)';
@@ -420,6 +439,6 @@ export class BuildingUpgradePanelController {
       ${ts.lockedReason ? `<div class="upgrade-btn-lock">${ts.lockedReason}</div>` : ''}
     `;
     btn.addEventListener('click', () => this.callbacks.onSwitchTurretMode(buildingId));
-    this.bodyEl.appendChild(btn);
+    this.upgradeBody.appendChild(btn);
   }
 }

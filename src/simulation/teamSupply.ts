@@ -19,7 +19,7 @@ import {
   syncMoonHe3Stock
 } from './economy';
 import type { PlanetWorldState } from './matchState';
-import { getTeammateInActiveSlots } from './teams';
+import { getTeammatesInActiveSlots } from './teams';
 import { hasEnergyShieldsUnlocked } from './combatSystems';
 import { createUnit } from './units';
 
@@ -79,12 +79,12 @@ export function dispatchTeamSupply(
   economies: Record<OwnerId, PlayerEconomy>,
   activeSlots?: readonly OwnerId[]
 ): TeamSupplyDispatchResult {
-  const recipient = activeSlots
-    ? getTeammateInActiveSlots(sender, activeSlots)
-    : mode === '2v2'
-      ? getTeammateInActiveSlots(sender)
-      : null;
-  if (!recipient) {
+  const teammates = activeSlots
+    ? getTeammatesInActiveSlots(sender, activeSlots)
+    : mode !== '1v1'
+      ? getTeammatesInActiveSlots(sender)
+      : [];
+  if (teammates.length === 0) {
     return { ok: false, reason: 'Kein Verbündeter im eigenen Team vorhanden' };
   }
 
@@ -99,8 +99,17 @@ export function dispatchTeamSupply(
           : 'Eigener Mond-Außenposten erforderlich'
     };
   }
-  const recipientHq = findCommandHqOnPlanet(recipient, planet, world.buildings);
-  if (!recipientHq) {
+  let recipient: OwnerId | null = null;
+  let recipientHq: BuildingEntity | null = null;
+  for (const mate of teammates) {
+    const hq = findCommandHqOnPlanet(mate, planet, world.buildings);
+    if (hq) {
+      recipient = mate;
+      recipientHq = hq;
+      break;
+    }
+  }
+  if (!recipient || !recipientHq) {
     return {
       ok: false,
       reason:

@@ -24,9 +24,12 @@ import type {
 import {
   buildBuildingContextKey,
   formatBuildingSelectionMeta,
+  getDefaultBuildingTab,
   renderBuildingContextActions,
-  type BuildingContextCallbacks
+  type BuildingContextCallbacks,
+  type BuildingMenuTabId
 } from './buildingContextActions';
+import { isBuildZoneProvider } from '../simulation/buildingUpgrades';
 import { BuildingUpgradePanelController } from './buildingUpgradePanel';
 import { CombatAlarmController } from './combatAlarm';
 import { FullscreenController } from './fullscreen';
@@ -122,12 +125,17 @@ export class HudController {
   private lastZoomText = '';
   private lastResourceKey = '';
   private lastContextKey = '';
+  private activeBuildingTab: BuildingMenuTabId | null = null;
+  private lastTabBuildingId: number | null = null;
+  private onBuildTabExpandedChange: ((expanded: boolean) => void) | null = null;
 
   constructor(callbacks: HudCallbacks) {
     this.callbacks = callbacks;
     this.overlays = new HudOverlayController(callbacks);
-    this.recruitment = new RecruitmentPanelController(callbacks);
-    this.buildingUpgradePanel = new BuildingUpgradePanelController(callbacks);
+    this.recruitment = new RecruitmentPanelController(callbacks, (tab) => this.toggleBuildingTab(tab));
+    this.buildingUpgradePanel = new BuildingUpgradePanelController(callbacks, (tab) =>
+      this.toggleBuildingTab(tab)
+    );
     this.selectedUnitsPanel = new SelectedUnitsPanelController((t) => callbacks.onFilterUnitType(t));
     this.combatAlarm = new CombatAlarmController((p, x, y) => callbacks.onJumpToCombat(p, x, y));
     this.teamMenu = new TeamMenuController(
@@ -333,6 +341,43 @@ export class HudController {
     this.otherHe3.textContent = `${otherHe3Int.toLocaleString('de-DE')} ³He`;
   }
 
+  bindBuildMenuAccordion(onExpandedChange: (expanded: boolean) => void): void {
+    this.onBuildTabExpandedChange = onExpandedChange;
+    onExpandedChange(this.activeBuildingTab === 'build');
+  }
+
+  toggleBuildingTab(tab: BuildingMenuTabId): void {
+    this.activeBuildingTab = this.activeBuildingTab === tab ? null : tab;
+    this.onBuildTabExpandedChange?.(this.activeBuildingTab === 'build');
+    this.recruitment.setExpanded(this.activeBuildingTab === 'recruit');
+    this.applyUpgradeAccordionVisibility();
+  }
+
+  private applyUpgradeAccordionVisibility(): void {
+    const upPanel = document.getElementById('building-upgrade-panel');
+    const upToggle = document.getElementById('building-upgrade-toggle') as HTMLButtonElement | null;
+    const extPanel = document.getElementById('building-extensions-panel');
+    const extToggle = document.getElementById('building-extensions-toggle') as HTMLButtonElement | null;
+    if (upPanel) {
+      const open = this.activeBuildingTab === 'upgrade';
+      upPanel.classList.toggle('collapsed', !open);
+      if (upToggle) {
+        upToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        const c = upToggle.querySelector('.accordion-chevron');
+        if (c) c.textContent = open ? '▾' : '▸';
+      }
+    }
+    if (extPanel) {
+      const open = this.activeBuildingTab === 'extensions';
+      extPanel.classList.toggle('collapsed', !open);
+      if (extToggle) {
+        extToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        const c = extToggle.querySelector('.accordion-chevron');
+        if (c) c.textContent = open ? '▾' : '▸';
+      }
+    }
+  }
+
   updateSelection(
     selectedUnits: UnitEntity[],
     selectedBuilding: BuildingEntity | null,
@@ -348,6 +393,7 @@ export class HudController {
       return;
     }
 
+    this.lastTabBuildingId = null;
     this.recruitment.clear();
     this.buildingUpgradePanel.clear();
     const count = selectedUnits.length;
@@ -423,8 +469,14 @@ export class HudController {
       renderBuildingContextActions(this.contextActions, building, economy, this.callbacks, nowMs);
     }
 
-    this.recruitment.sync(building, economy);
-    this.buildingUpgradePanel.sync(building, economy, allBuildings);
+    if (building.id !== this.lastTabBuildingId) {
+      this.lastTabBuildingId = building.id;
+      this.activeBuildingTab = getDefaultBuildingTab(building, isBuildZoneProvider(building));
+      this.onBuildTabExpandedChange?.(this.activeBuildingTab === 'build');
+    }
+
+    this.recruitment.sync(building, economy, this.activeBuildingTab === 'recruit');
+    this.buildingUpgradePanel.sync(building, economy, allBuildings, this.activeBuildingTab);
   }
 
   showToast(message: string, variant: 'info' | 'danger' = 'info'): void {

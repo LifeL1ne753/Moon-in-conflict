@@ -15,6 +15,7 @@ import {
 import {
   ALL_OWNERS,
   areAllies,
+  createOwnerRecord,
   getEnemyTeam,
   getTeamMembers,
   getTeamOfOwner,
@@ -276,36 +277,24 @@ function mapMatchResultForViewer(
   const sumFor = (rec: Record<OwnerId, number>, members: readonly OwnerId[]) =>
     members.reduce((acc, o) => acc + (rec[o] ?? 0), 0);
 
+  const makeTeamStat = (rec: Record<OwnerId, number> | undefined) => {
+    const out = createOwnerRecord(() => 0);
+    if (!rec) return out;
+    out.player = sumFor(rec, ownMembers);
+    out.opponent = sumFor(rec, enemyMembers);
+    return out;
+  };
+
   return {
     winner: won ? 'player' : 'opponent',
     winnerTeam: result.winnerTeam,
     reason: result.reason,
     stats: {
       durationSec: result.stats.durationSec,
-      unitsBuilt: {
-        player: sumFor(result.stats.unitsBuilt, ownMembers),
-        ally: 0,
-        opponent: sumFor(result.stats.unitsBuilt, enemyMembers),
-        opponent2: 0
-      },
-      unitsLost: {
-        player: sumFor(result.stats.unitsLost, ownMembers),
-        ally: 0,
-        opponent: sumFor(result.stats.unitsLost, enemyMembers),
-        opponent2: 0
-      },
-      buildingsDestroyed: {
-        player: sumFor(result.stats.buildingsDestroyed, ownMembers),
-        ally: 0,
-        opponent: sumFor(result.stats.buildingsDestroyed, enemyMembers),
-        opponent2: 0
-      },
-      feHarvested: {
-        player: result.stats.feHarvested ? sumFor(result.stats.feHarvested, ownMembers) : 0,
-        ally: 0,
-        opponent: result.stats.feHarvested ? sumFor(result.stats.feHarvested, enemyMembers) : 0,
-        opponent2: 0
-      }
+      unitsBuilt: makeTeamStat(result.stats.unitsBuilt),
+      unitsLost: makeTeamStat(result.stats.unitsLost),
+      buildingsDestroyed: makeTeamStat(result.stats.buildingsDestroyed),
+      feHarvested: makeTeamStat(result.stats.feHarvested)
     }
   };
 }
@@ -315,12 +304,7 @@ function buildOwnerLowPowerForViewer(
   viewer: OwnerId,
   planet: PlanetId
 ): Record<OwnerId, boolean> {
-  const result: Record<OwnerId, boolean> = {
-    player: false,
-    ally: false,
-    opponent: false,
-    opponent2: false
-  };
+  const result = createOwnerRecord(() => false);
   for (const rawOwner of ALL_OWNERS) {
     const mapped = mapOwnerToViewerPerspective(rawOwner, viewer);
     result[mapped] = sim.economies[rawOwner].planets[planet].isLowPower;
@@ -368,8 +352,8 @@ export function buildFilteredSnapshot(
     simTimeSec: sim.simTimeSec,
     playerEconomy: mapEconomyForViewer(sim.economies[viewer]),
     opponentLowPower: {
-      earth: earthLow.opponent || earthLow.opponent2,
-      moon: moonLow.opponent || moonLow.opponent2
+      earth: earthLow.opponent || earthLow.opponent2 || earthLow.opponent3,
+      moon: moonLow.opponent || moonLow.opponent2 || moonLow.opponent3
     },
     ownerLowPower: {
       earth: earthLow,

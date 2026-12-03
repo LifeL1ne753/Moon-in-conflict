@@ -1,4 +1,4 @@
-import { getTeamCode } from '../simulation/teams';
+import { createOwnerRecord, getTeamCode } from '../simulation/teams';
 import type { GameMapData, OwnerId, TileCoord, Vec2 } from '../types/game';
 import { TypedMinHeap } from './minHeap';
 
@@ -26,12 +26,7 @@ export class AStarPathfinder {
   private readonly tileSize: number;
   private readonly blocked: Uint8Array;
   private readonly buildingOwner: Uint8Array;
-  private readonly fogByOwner: Record<OwnerId, Uint8Array | null> = {
-    player: null,
-    ally: null,
-    opponent: null,
-    opponent2: null
-  };
+  private readonly fogByOwner: Record<OwnerId, Uint8Array | null> = createOwnerRecord(() => null);
 
   private readonly gScore: Float32Array;
   private readonly cameFrom: Int32Array;
@@ -64,8 +59,10 @@ export class AStarPathfinder {
   setFogSources(teamLeftFogTiles: Uint8Array, teamRightFogTiles: Uint8Array): void {
     this.fogByOwner.player = teamLeftFogTiles;
     this.fogByOwner.ally = teamLeftFogTiles;
+    this.fogByOwner.ally2 = teamLeftFogTiles;
     this.fogByOwner.opponent = teamRightFogTiles;
     this.fogByOwner.opponent2 = teamRightFogTiles;
+    this.fogByOwner.opponent3 = teamRightFogTiles;
   }
 
   /**

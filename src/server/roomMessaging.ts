@@ -92,7 +92,7 @@ export function sendPauseStateToSeat(
 
   const who = disconnectedName ?? 'Spieler';
   const reason = paused
-    ? mode === '2v2'
+    ? mode !== '1v1'
       ? `Verbindung zu ${who} unterbrochen – nach Ablauf übernimmt ggf. der Teamkollege`
       : `Verbindung zum Gegner (${who}) unterbrochen – Reconnect-Kulanzzeit läuft`
     : '';

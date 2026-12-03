@@ -6,6 +6,10 @@ import {
   type TechUpgradeId,
   type UnitTypeId
 } from '../config';
+import {
+  DEFAULT_EARTH_CONTINENT,
+  type EarthContinentId
+} from '../config/themes';
 import { findResponsibleZoneBuilding, isBuildZoneProvider } from '../simulation/buildingUpgrades';
 import { getBuildingCenterPx } from '../simulation/combat';
 import { createPlayerEconomy } from '../simulation/economy';
@@ -13,7 +17,7 @@ import type { ToastNotifier } from '../simulation/gameSession';
 import { createPlanetWorld, type PlanetWorldState } from '../simulation/matchState';
 import { PlacementPlanner } from '../simulation/placementPlanner';
 import type { ISimulationSession } from '../simulation/sessionInterface';
-import { createOwnerRecord, mapOwnerToViewerPerspective } from '../simulation/teams';
+import { ALL_OWNERS, createOwnerRecord, mapOwnerToViewerPerspective } from '../simulation/teams';
 import type {
   BuildingEntity,
   BuildingExtensionId,
@@ -80,7 +84,8 @@ export class RemoteGameSession implements ISimulationSession {
     matchMode: MatchMode,
     wsClient: GameWsClient,
     notify: ToastNotifier,
-    activeSlots?: OwnerId[]
+    activeSlots?: OwnerId[],
+    continent: EarthContinentId = DEFAULT_EARTH_CONTINENT
   ) {
     this.localSlot = localSlot;
     this.matchMode = matchMode;
@@ -88,8 +93,8 @@ export class RemoteGameSession implements ISimulationSession {
     this.notify = notify;
 
     this.planets = {
-      earth: createPlanetWorld('earth', matchMode, activeSlots),
-      moon: createPlanetWorld('moon', matchMode, activeSlots)
+      earth: createPlanetWorld('earth', continent, activeSlots),
+      moon: createPlanetWorld('moon', continent, activeSlots)
     };
     this.planets.earth.buildings = [];
     this.planets.moon.buildings = [];
@@ -458,9 +463,10 @@ export class RemoteGameSession implements ISimulationSession {
     this.economies.player = snapshot.playerEconomy;
     if (snapshot.ownerLowPower) {
       for (const p of ['earth', 'moon'] as const) {
-        this.economies.ally.planets[p].isLowPower = snapshot.ownerLowPower[p].ally;
-        this.economies.opponent.planets[p].isLowPower = snapshot.ownerLowPower[p].opponent;
-        this.economies.opponent2.planets[p].isLowPower = snapshot.ownerLowPower[p].opponent2;
+        for (const o of ALL_OWNERS) {
+          if (o === 'player') continue;
+          this.economies[o].planets[p].isLowPower = Boolean(snapshot.ownerLowPower[p][o]);
+        }
       }
     } else {
       this.economies.opponent.planets.earth.isLowPower = snapshot.opponentLowPower.earth;

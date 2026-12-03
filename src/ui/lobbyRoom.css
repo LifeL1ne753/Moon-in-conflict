@@ -113,14 +113,15 @@
 .slot-color-strip {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .slot-color-mini {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  border: 2px solid transparent;
+  border: 1.5px solid rgba(15, 23, 42, 0.7);
   background: var(--preset-primary);
   cursor: pointer;
   padding: 0;

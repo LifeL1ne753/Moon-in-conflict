@@ -209,14 +209,45 @@ export function countMoonMiners(owner: OwnerId, buildings: BuildingEntity[]): nu
 }
 
 /**
- * Erzeugt die 20×20 Zentrums-Sperrzone (nur Erde) exakt aus map_economy.json.
+ * Liefert die exakte 2×2-topLeft-Koordinate des Zentrums-Vorkommens für eine beliebige Kartengröße.
  */
-export function createCenterNoBuildZone(): MapZone {
+export function getCenterDepositTopLeft(
+  cols = MAP_ECONOMY_CONFIG.map.gridCols,
+  rows = MAP_ECONOMY_CONFIG.map.gridRows
+): TileCoord {
+  return {
+    tx: Math.floor(cols / 2) - 1,
+    ty: Math.floor(rows / 2) - 1
+  };
+}
+
+/**
+ * Spiegelt eine 2×2-topLeft-Koordinate exakt 180°-punktsymmetrisch am Kartenmittelpunkt.
+ */
+export function mirrorPointTopLeft2x2(topLeft: TileCoord, cols: number, rows: number): TileCoord {
+  return { tx: cols - 2 - topLeft.tx, ty: rows - 2 - topLeft.ty };
+}
+
+/**
+ * Erzeugt die 20×20 Zentrums-Sperrzone (nur Erde) punktsymmetrisch für jede Kartengröße
+ * (`200×150`, `250×200`, `300×300`) exakt gemäß `marginTiles` aus map_economy.json.
+ */
+export function createCenterNoBuildZone(
+  cols = MAP_ECONOMY_CONFIG.map.gridCols,
+  rows = MAP_ECONOMY_CONFIG.map.gridRows
+): MapZone {
   const cfg = MAP_ECONOMY_CONFIG.map.zones.centerNoBuildZone;
+  const margin = cfg.marginTiles;
+  const centerTopLeft = getCenterDepositTopLeft(cols, rows);
   return {
     id: 'center_no_build',
     kind: 'center_no_build',
-    bounds: { ...cfg.bounds },
+    bounds: {
+      minX: centerTopLeft.tx - margin,
+      maxX: centerTopLeft.tx + 1 + margin,
+      minY: centerTopLeft.ty - margin,
+      maxY: centerTopLeft.ty + 1 + margin
+    },
     planets: cfg.planets as PlanetId[]
   };
 }

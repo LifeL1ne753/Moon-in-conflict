@@ -179,6 +179,37 @@ export function formatBuildingSelectionMeta(
   return `${hpText} · ${energyLabel} · Sicht ${def.sight}F`;
 }
 
+export type BuildingMenuTabId = 'build' | 'recruit' | 'upgrade' | 'extensions';
+
+/**
+ * Bestimmt den sinnvollsten Standard-Reiter bei Auswahl eines neuen Gebäudes,
+ * sodass immer genau ein Reiter aufgeklappt ist und sich Menüs nie überdecken.
+ */
+export function getDefaultBuildingTab(
+  building: BuildingEntity,
+  isZoneProvider: boolean
+): BuildingMenuTabId {
+  if (isZoneProvider) return 'build';
+  if (building.status === 'completed' && getProducibleUnitsForBuilding(building.type).length > 0) {
+    return 'recruit';
+  }
+  if (building.type === 'fusion_reactor') return 'extensions';
+  return 'upgrade';
+}
+
+export function applyAccordionExpanded(
+  panel: HTMLElement,
+  toggleBtn: HTMLButtonElement | null,
+  expanded: boolean
+): void {
+  panel.classList.toggle('collapsed', !expanded);
+  if (toggleBtn) {
+    toggleBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    const chevron = toggleBtn.querySelector('.accordion-chevron');
+    if (chevron) chevron.textContent = expanded ? '▾' : '▸';
+  }
+}
+
 export interface BuildingContextCallbacks {
   onEnqueueUnit: (buildingId: number, unitType: UnitTypeId) => void;
   onCancelQueueItem: (buildingId: number, queueIndex: number) => void;

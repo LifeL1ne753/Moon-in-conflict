@@ -15,6 +15,7 @@ import {
 } from './camera/cameraViews';
 import {
   createOwnerColorMap,
+  DEFAULT_EARTH_CONTINENT,
   getOpponentColor,
   TEAM_COLOR_PRESETS,
   type EarthContinentId,
@@ -49,7 +50,7 @@ function bootstrap(): void {
   let input!: InputController;
   let session: ISimulationSession = new GameSession((msg, v) => hud.showToast(msg, v));
   let remoteSession: RemoteGameSession | null = null;
-  let activeContinent: EarthContinentId = 'europa';
+  let activeContinent: EarthContinentId = DEFAULT_EARTH_CONTINENT;
   let activeMode: MatchMode = '1v1';
   let hasAllyInMatch = false;
   let lastLocalSlots: MatchSlotSetup[] = [
@@ -100,7 +101,9 @@ function bootstrap(): void {
 
   const resetCameraToSession = (slot: OwnerId): void => {
     savedViews = getStartCameraViews(session, slot);
-    battlefield.minimapRenderer.setMap(session.planets.earth.map);
+    const earthMap = session.planets.earth.map;
+    camera.setWorldSize(earthMap.worldWidth, earthMap.worldHeight);
+    battlefield.minimapRenderer.setMap(earthMap);
     camera.zoom = savedViews.earth.zoom;
     camera.jumpToWorld(savedViews.earth.x, savedViews.earth.y, true);
   };
@@ -110,7 +113,9 @@ function bootstrap(): void {
     savedViews[session.activePlanet] = { x: camera.x, y: camera.y, zoom: camera.zoom };
     const alert = session.planetAlerts[targetPlanet];
     session.switchPlanet(targetPlanet);
-    battlefield.minimapRenderer.setMap(session.getActiveWorld().map);
+    const nextMap = session.getActiveWorld().map;
+    camera.setWorldSize(nextMap.worldWidth, nextMap.worldHeight);
+    battlefield.minimapRenderer.setMap(nextMap);
 
     const nextView = savedViews[targetPlanet];
     camera.zoom = nextView.zoom;
@@ -126,36 +131,44 @@ function bootstrap(): void {
     const activeSlots = slots.map((s) => s.slot);
     activeMode = deriveMatchModeFromSlots(activeSlots);
     const allySlot = slots.find((s) => s.slot === 'ally') ?? null;
-    hasAllyInMatch = allySlot !== null;
+    const ally2Slot = slots.find((s) => s.slot === 'ally2') ?? null;
+    hasAllyInMatch = allySlot !== null || ally2Slot !== null;
 
     const pSlot = slots.find((s) => s.slot === 'player');
-    const oppSlot = slots.find((s) => s.slot === 'opponent') ?? slots.find((s) => s.slot === 'opponent2');
+    const oppSlot =
+      slots.find((s) => s.slot === 'opponent') ??
+      slots.find((s) => s.slot === 'opponent2') ??
+      slots.find((s) => s.slot === 'opponent3');
     const opp2Slot = slots.find((s) => s.slot === 'opponent2');
+    const opp3Slot = slots.find((s) => s.slot === 'opponent3');
 
     playerColorId = pSlot?.color ?? 'cyan';
     opponentColorId = oppSlot?.color ?? getOpponentColor(playerColorId).id;
-    ownerColors = {
-      player: TEAM_COLOR_PRESETS[playerColorId],
-      ally: TEAM_COLOR_PRESETS[allySlot?.color ?? playerColorId],
-      opponent: TEAM_COLOR_PRESETS[opponentColorId],
-      opponent2: TEAM_COLOR_PRESETS[opp2Slot?.color ?? opponentColorId]
-    };
+    ownerColors = createOwnerColorMap(
+      TEAM_COLOR_PRESETS[playerColorId],
+      TEAM_COLOR_PRESETS[opponentColorId],
+      TEAM_COLOR_PRESETS[allySlot?.color ?? playerColorId],
+      TEAM_COLOR_PRESETS[opp2Slot?.color ?? opponentColorId],
+      TEAM_COLOR_PRESETS[ally2Slot?.color ?? allySlot?.color ?? playerColorId],
+      TEAM_COLOR_PRESETS[opp3Slot?.color ?? opp2Slot?.color ?? opponentColorId]
+    );
     activeContinent = continent;
     pauseState = null;
     inMatch = true;
 
-    session = new GameSession((msg, variant) => hud.showToast(msg, variant), slots);
+    session = new GameSession((msg, variant) => hud.showToast(msg, variant), slots, continent);
     resetCameraToSession('player');
     hud.setTeamColor(playerColorId);
     buildMenu.setTeamColor(TEAM_COLOR_PRESETS[playerColorId]);
     const matchup = formatMatchupLabel(activeSlots);
+    const allyNames = [allySlot?.name, ally2Slot?.name].filter(Boolean).join(' & ');
     hud.setMatchContext(
       false,
       null,
       activeContinent,
       activeMode,
-      allySlot?.name ?? null,
-      hasAllyInMatch ? ownerColors.ally : null,
+      allyNames || null,
+      hasAllyInMatch ? (allySlot ? ownerColors.ally : ownerColors.ally2) : null,
       hasAllyInMatch,
       matchup
     );
@@ -198,20 +211,24 @@ function bootstrap(): void {
       const activeSlots: OwnerId[] =
         payload.activeSlots && payload.activeSlots.length >= 2
           ? payload.activeSlots
-          : payload.mode === '2v2'
-            ? ['player', 'ally', 'opponent', 'opponent2']
-            : ['player', 'opponent'];
+          : payload.mode === '3v3'
+            ? ['player', 'ally', 'ally2', 'opponent', 'opponent2', 'opponent3']
+            : payload.mode === '2v2'
+              ? ['player', 'ally', 'opponent', 'opponent2']
+              : ['player', 'opponent'];
       activeMode = payload.mode ?? deriveMatchModeFromSlots(activeSlots);
       hasAllyInMatch = getTeammateInActiveSlots(payload.slot, activeSlots) !== null;
       activeContinent = payload.continent;
       playerColorId = payload.playerColor;
       opponentColorId = payload.opponentColor;
-      ownerColors = {
-        player: TEAM_COLOR_PRESETS[payload.ownerColors?.player ?? payload.playerColor],
-        ally: TEAM_COLOR_PRESETS[payload.ownerColors?.ally ?? payload.playerColor],
-        opponent: TEAM_COLOR_PRESETS[payload.ownerColors?.opponent ?? payload.opponentColor],
-        opponent2: TEAM_COLOR_PRESETS[payload.ownerColors?.opponent2 ?? payload.opponentColor]
-      };
+      ownerColors = createOwnerColorMap(
+        TEAM_COLOR_PRESETS[payload.ownerColors?.player ?? payload.playerColor],
+        TEAM_COLOR_PRESETS[payload.ownerColors?.opponent ?? payload.opponentColor],
+        TEAM_COLOR_PRESETS[payload.ownerColors?.ally ?? payload.playerColor],
+        TEAM_COLOR_PRESETS[payload.ownerColors?.opponent2 ?? payload.opponentColor],
+        TEAM_COLOR_PRESETS[payload.ownerColors?.ally2 ?? payload.playerColor],
+        TEAM_COLOR_PRESETS[payload.ownerColors?.opponent3 ?? payload.opponentColor]
+      );
       pauseState = null;
 
       remoteSession = new RemoteGameSession(
@@ -219,7 +236,8 @@ function bootstrap(): void {
         activeMode,
         wsClient,
         (msg, v) => hud.showToast(msg, v),
-        activeSlots
+        activeSlots,
+        activeContinent
       );
       remoteSession.applySnapshot(payload.snapshot, performance.now());
       session = remoteSession;
@@ -266,7 +284,7 @@ function bootstrap(): void {
     onStartLocalMatch: (slots, continent) => startLocalMatch(slots, continent),
     onCreateOnlineRoom: (wsUrl, name, color, continent) => {
       wsClient.setServerUrl(wsUrl);
-      wsClient.createRoom('2v2', name, color, continent);
+      wsClient.createRoom('3v3', name, color, continent);
     },
     onJoinOnlineRoom: (wsUrl, code, name) => {
       wsClient.setServerUrl(wsUrl);
@@ -307,7 +325,8 @@ function bootstrap(): void {
     onCancelPlacement: () => {
       session.cancelPlacement();
       syncSelectionHud();
-    }
+    },
+    onToggleTab: (tab) => hud.toggleBuildingTab(tab)
   });
 
   hud = new HudController({
@@ -410,8 +429,8 @@ function bootstrap(): void {
     onLeaveMatch: () => {
       if (session.isOnline && !session.matchResult) {
         const prompt =
-          activeMode === '2v2'
-            ? '2v2-Match wirklich verlassen? Dein Teamkollege übernimmt deine Einheiten, Gebäude und Ressourcen.'
+          activeMode !== '1v1'
+            ? 'Team-Match wirklich verlassen? Dein Teamkollege übernimmt deine Einheiten, Gebäude und Ressourcen.'
             : '1v1-Match wirklich verlassen? Der Gegner gewinnt dadurch automatisch.';
         if (!window.confirm(prompt)) return;
       }
@@ -420,6 +439,7 @@ function bootstrap(): void {
     onRetryReconnect: () => wsClient.retryReconnectNow()
   });
 
+  hud.bindBuildMenuAccordion((expanded) => buildMenu.setExpanded(expanded));
   hud.setTeamColor(playerColorId);
   buildMenu.setTeamColor(TEAM_COLOR_PRESETS[playerColorId]);
   hud.setGridVisible(showGrid);

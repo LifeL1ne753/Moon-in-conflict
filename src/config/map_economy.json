@@ -7,7 +7,12 @@
     "pointSymmetry180": true,
     "minGroundCorridors": 3,
     "mountainFreeBorderAroundCenterNoBuild": 12,
-    "defaultEarthContinent": "europa",
+    "defaultEarthContinent": "asia",
+    "sizePresets": {
+      "large": { "cols": 300, "rows": 300, "maxSlots": 6, "label": "Groß (300×300 · bis 6 Slots)" },
+      "medium": { "cols": 250, "rows": 200, "maxSlots": 4, "label": "Mittel (250×200 · bis 4 Slots)" },
+      "small": { "cols": 200, "rows": 150, "maxSlots": 2, "label": "Klein (200×150 · 2 Slots)" }
+    },
     "fogOfWar": {
       "mode": "two_stage",
       "terrainAlwaysVisibleDimmed": true,
@@ -46,12 +51,24 @@
       },
       "2v2": {
         "teamLeft": [
-          { "slot": 1, "corner": "bottom_left", "hqCenter": [30, 119] },
+          { "slot": 1, "corner": "bottom_left", "hqCenter": [30, 169] },
           { "slot": 2, "corner": "top_left", "hqCenter": [30, 30] }
         ],
         "teamRight": [
-          { "slot": 3, "corner": "top_right", "hqCenter": [169, 30] },
-          { "slot": 4, "corner": "bottom_right", "hqCenter": [169, 119] }
+          { "slot": 3, "corner": "top_right", "hqCenter": [219, 30] },
+          { "slot": 4, "corner": "bottom_right", "hqCenter": [219, 169] }
+        ]
+      },
+      "3v3": {
+        "teamLeft": [
+          { "slot": 1, "corner": "bottom_left", "hqCenter": [30, 269] },
+          { "slot": 2, "corner": "top_left", "hqCenter": [30, 30] },
+          { "slot": 3, "corner": "mid_left", "hqCenter": [30, 150] }
+        ],
+        "teamRight": [
+          { "slot": 4, "corner": "top_right", "hqCenter": [269, 30] },
+          { "slot": 5, "corner": "bottom_right", "hqCenter": [269, 269] },
+          { "slot": 6, "corner": "mid_right", "hqCenter": [269, 149] }
         ]
       }
     }

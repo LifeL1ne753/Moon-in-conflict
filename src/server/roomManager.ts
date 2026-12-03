@@ -1,4 +1,5 @@
 import { WebSocket } from 'ws';
+import { DEFAULT_EARTH_CONTINENT } from '../config/themes';
 import type { ClientMessage, ServerMessage } from '../network/protocol';
 import { MatchRoom } from './matchRoom';
 
@@ -156,7 +157,7 @@ export class RoomManager {
   ): void {
     this.detachExistingSocket(ws);
     const code = this.generateUniqueRoomCode();
-    const room = new MatchRoom(code, msg.continent ?? 'europa');
+    const room = new MatchRoom(code, msg.continent ?? DEFAULT_EARTH_CONTINENT);
     const seat = room.addSeat(ws, 'player', msg.playerName ?? 'Host', true, msg.preferredColor);
 
     this.rooms.set(code, room);

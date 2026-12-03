@@ -1,6 +1,7 @@
 import { PRODUCTION_BUILDINGS } from '../config';
+import { DEFAULT_EARTH_CONTINENT, type EarthContinentId } from '../config/themes';
 import { generateGameMap } from '../map/mapGenerator';
-import { generateMoonMap } from '../map/moonMapGenerator';
+import { generateMoonMapForContinent } from '../map/moonMapGenerator';
 import { AStarPathfinder } from '../pathfinding/astar';
 import type {
   BuildingEntity,
@@ -40,11 +41,13 @@ export interface PlanetWorldState {
 
 export function createPlanetWorld(
   planet: PlanetId,
-  mode: MatchMode = '1v1',
+  continent: EarthContinentId = DEFAULT_EARTH_CONTINENT,
   activeSlots?: readonly OwnerId[]
 ): PlanetWorldState {
   const map =
-    planet === 'earth' ? generateGameMap(mode, activeSlots) : generateMoonMap(mode, activeSlots);
+    planet === 'earth'
+      ? generateGameMap(continent, activeSlots)
+      : generateMoonMapForContinent(continent);
   const pathfinder = new AStarPathfinder(map);
   const buildings = planet === 'earth' ? createInitialHqBuildings(map) : [];
 
@@ -54,8 +57,10 @@ export function createPlanetWorld(
   const fog: Record<OwnerId, FogOfWarState> = {
     player: teamLeftFog,
     ally: teamLeftFog,
+    ally2: teamLeftFog,
     opponent: teamRightFog,
-    opponent2: teamRightFog
+    opponent2: teamRightFog,
+    opponent3: teamRightFog
   };
   pathfinder.setFogSources(teamLeftFog.tiles, teamRightFog.tiles);
 

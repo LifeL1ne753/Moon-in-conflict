@@ -21,6 +21,7 @@ import type {
   PlanetId,
   PlayerEconomy
 } from '../types/game';
+import { drawEarthBiomeDetails } from './biomeSurfaceRenderer';
 import { drawHe3Vein, drawOreDeposit } from './depositRenderer';
 import { StructureRenderer } from './structureRenderer';
 import { ZoneRenderer } from './zoneRenderer';
@@ -76,6 +77,8 @@ export class TerrainRenderer {
 
     if (options.planet === 'moon') {
       this.drawMoonCraters(ctx, map, theme, bounds);
+    } else {
+      drawEarthBiomeDetails(ctx, map, theme, camera.zoom, minCol, maxCol, minRow, maxRow);
     }
 
     if (options.showGrid || options.placementPreview !== null) {

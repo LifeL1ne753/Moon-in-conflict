@@ -106,7 +106,9 @@ export class TeamMenuController {
     if (!this.isOpen) return;
 
     const ownHq = findCommandHqOnPlanet('player', activePlanet, buildings);
-    const allyHq = findCommandHqOnPlanet('ally', activePlanet, buildings);
+    const allyHq =
+      findCommandHqOnPlanet('ally', activePlanet, buildings) ??
+      findCommandHqOnPlanet('ally2', activePlanet, buildings);
     const metal = Math.floor(getPlanetMetal(economy, activePlanet));
     const he3 = Math.floor(getPlanetHe3(economy, activePlanet));
 

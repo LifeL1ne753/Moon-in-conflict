@@ -10,7 +10,7 @@
     "lowPowerKeepsRadarBuildZone": true,
     "wallRequiresMinPassageTiles": 1,
     "manualRepair": {
-      "fullRepairStrongestBuildingSec": 40,
+      "fullRepairStrongestBuildingSec": 80,
       "repairCostBuildingPriceRatio": 0.75,
       "combatDelaySec": 4.0,
       "hqRepairBaseCostFe": 1000
@@ -55,7 +55,7 @@
         "id": "wall_self_repair",
         "requiredLevel": 3,
         "costMetal": 900,
-        "healPercentMaxHpPerSec": 0.015,
+        "healPercentMaxHpPerSec": 0.0075,
         "repairCostWallPriceRatio": 0.5,
         "combatDelaySec": 4.0,
         "requiresPositiveEnergy": true

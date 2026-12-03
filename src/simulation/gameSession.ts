@@ -7,6 +7,11 @@ import {
   type TechUpgradeId,
   type UnitTypeId
 } from '../config';
+import {
+  DEFAULT_EARTH_CONTINENT,
+  getContinentInfo,
+  type EarthContinentId
+} from '../config/themes';
 import type {
   BuildingEntity,
   BuildingExtensionId,
@@ -132,21 +137,26 @@ export class GameSession implements ISimulationSession {
   private fogAccumulatorSec = FOG_UPDATE_INTERVAL_SEC;
   private pendingCombatAlarms: CombatAlarmEvent[] = [];
 
-  constructor(notify: ToastNotifier, slotSetups: MatchSlotSetup[] = DEFAULT_LOCAL_SLOTS) {
+  constructor(
+    notify: ToastNotifier,
+    slotSetups: MatchSlotSetup[] = DEFAULT_LOCAL_SLOTS,
+    continent: EarthContinentId = DEFAULT_EARTH_CONTINENT
+  ) {
     this.notify = notify;
     resetBuildingIdCounters();
     resetUnitIdCounter();
 
+    const contInfo = getContinentInfo(continent);
     const effectiveSetups = slotSetups.length >= 2 ? slotSetups : DEFAULT_LOCAL_SLOTS;
     this.activeSlots = effectiveSetups.map((s) => s.slot);
     this.matchMode = deriveMatchModeFromSlots(this.activeSlots);
     this.bots = effectiveSetups
       .filter((s) => s.kind === 'bot')
-      .map((s) => new SkirmishBotAI(s.slot, s.botDifficulty ?? 'medium'));
+      .map((s) => new SkirmishBotAI(s.slot, s.botDifficulty ?? 'medium', contInfo.cols, contInfo.rows));
 
     this.planets = {
-      earth: createPlanetWorld('earth', this.matchMode, this.activeSlots),
-      moon: createPlanetWorld('moon', this.matchMode, this.activeSlots)
+      earth: createPlanetWorld('earth', continent, this.activeSlots),
+      moon: createPlanetWorld('moon', continent, this.activeSlots)
     };
     this.economies = createOwnerRecord((o) => createPlayerEconomy(o));
     this.stats = createInitialMatchStats();
@@ -493,12 +503,9 @@ export class GameSession implements ISimulationSession {
     );
 
     for (const world of [this.planets.earth, this.planets.moon]) {
-      const lowPowerMap: Record<OwnerId, boolean> = {
-        player: this.economies.player.planets[world.planet].isLowPower,
-        ally: this.economies.ally.planets[world.planet].isLowPower,
-        opponent: this.economies.opponent.planets[world.planet].isLowPower,
-        opponent2: this.economies.opponent2.planets[world.planet].isLowPower
-      };
+      const lowPowerMap = createOwnerRecord(
+        (o) => this.economies[o].planets[world.planet].isLowPower
+      );
       syncFogOfWarIfDirty(
         world.fog.player,
         'player',

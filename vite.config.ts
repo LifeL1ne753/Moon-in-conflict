@@ -6,14 +6,14 @@ function readVersionPatch(): string {
   try {
     const pkgPath = resolve(process.cwd(), 'package.json');
     const pkg = JSON.parse(readFileSync(pkgPath, 'utf-8')) as { version?: string };
-    const raw = (pkg.version ?? '3.0.0').trim();
+    const raw = (pkg.version ?? '3.2.0').trim();
     const parts = raw.split('.');
     if (parts.length >= 2) {
       return `${parts[0]}.${parts[1]}`;
     }
     return raw;
   } catch {
-    return '3.0';
+    return '3.2';
   }
 }
 

@@ -1,24 +1,69 @@
-import type { MatchMode, OwnerId, TeamId } from '../types/game';
+import { MAP_ECONOMY_CONFIG } from '../config';
+import { getContinentInfo, type EarthContinentId } from '../config/themes';
+import type { MapSizePresetId, MatchMode, OwnerId, TeamId } from '../types/game';
 
-export const ALL_OWNERS: readonly OwnerId[] = ['player', 'ally', 'opponent', 'opponent2'];
+export const ALL_OWNERS: readonly OwnerId[] = [
+  'player',
+  'ally',
+  'ally2',
+  'opponent',
+  'opponent2',
+  'opponent3'
+];
+
 export const OWNERS_1V1: readonly OwnerId[] = ['player', 'opponent'];
-
-export const TEAM_SLOTS_2V2: Record<TeamId, readonly OwnerId[]> = {
-  teamLeft: ['player', 'ally'],
-  teamRight: ['opponent', 'opponent2']
-};
+export const OWNERS_2V2: readonly OwnerId[] = ['player', 'ally', 'opponent', 'opponent2'];
+export const OWNERS_3V3: readonly OwnerId[] = ALL_OWNERS;
 
 export const TEAM_SLOTS_1V1: Record<TeamId, readonly OwnerId[]> = {
   teamLeft: ['player'],
   teamRight: ['opponent']
 };
 
+export const TEAM_SLOTS_2V2: Record<TeamId, readonly OwnerId[]> = {
+  teamLeft: ['player', 'ally'],
+  teamRight: ['opponent', 'opponent2']
+};
+
+export const TEAM_SLOTS_3V3: Record<TeamId, readonly OwnerId[]> = {
+  teamLeft: ['player', 'ally', 'ally2'],
+  teamRight: ['opponent', 'opponent2', 'opponent3']
+};
+
+export function getAllowedTeamSlotsForSize(
+  team: TeamId,
+  sizePreset: MapSizePresetId
+): readonly OwnerId[] {
+  if (sizePreset === 'small') return TEAM_SLOTS_1V1[team];
+  if (sizePreset === 'medium') return TEAM_SLOTS_2V2[team];
+  return TEAM_SLOTS_3V3[team];
+}
+
+export function getAllowedSlotsForSize(sizePreset: MapSizePresetId): readonly OwnerId[] {
+  if (sizePreset === 'small') return OWNERS_1V1;
+  if (sizePreset === 'medium') return OWNERS_2V2;
+  return OWNERS_3V3;
+}
+
+export function getAllowedSlotsForContinent(continent: EarthContinentId): readonly OwnerId[] {
+  return getAllowedSlotsForSize(getContinentInfo(continent).sizePreset);
+}
+
+export function getAllowedTeamSlotsForContinent(
+  team: TeamId,
+  continent: EarthContinentId
+): readonly OwnerId[] {
+  return getAllowedTeamSlotsForSize(team, getContinentInfo(continent).sizePreset);
+}
+
 export function getActiveOwners(
   mode: MatchMode,
   activeSlots?: readonly OwnerId[]
 ): readonly OwnerId[] {
   if (activeSlots && activeSlots.length > 0) return activeSlots;
-  return mode === '2v2' ? ALL_OWNERS : OWNERS_1V1;
+  if (mode === '3v3') return OWNERS_3V3;
+  if (mode === '2v2') return OWNERS_2V2;
+  return OWNERS_1V1;
 }
 
 export function isClassic1v1Slots(activeSlots: readonly OwnerId[]): boolean {
@@ -30,7 +75,15 @@ export function isClassic1v1Slots(activeSlots: readonly OwnerId[]): boolean {
 }
 
 export function deriveMatchModeFromSlots(activeSlots: readonly OwnerId[]): MatchMode {
-  return isClassic1v1Slots(activeSlots) ? '1v1' : '2v2';
+  if (isClassic1v1Slots(activeSlots)) return '1v1';
+  if (
+    activeSlots.length > 4 ||
+    activeSlots.includes('ally2') ||
+    activeSlots.includes('opponent3')
+  ) {
+    return '3v3';
+  }
+  return '2v2';
 }
 
 export function formatMatchupLabel(activeSlots: readonly OwnerId[]): string {
@@ -39,18 +92,24 @@ export function formatMatchupLabel(activeSlots: readonly OwnerId[]): string {
   return `${left}v${right}`;
 }
 
+export function getTeammatesInActiveSlots(
+  owner: OwnerId,
+  activeSlots?: readonly OwnerId[]
+): OwnerId[] {
+  const team = getTeamOfOwner(owner);
+  const pool = activeSlots ? activeSlots : ALL_OWNERS;
+  return pool.filter((s) => s !== owner && getTeamOfOwner(s) === team);
+}
+
 export function getTeammateInActiveSlots(
   owner: OwnerId,
   activeSlots?: readonly OwnerId[]
 ): OwnerId | null {
-  const mate = getTeammateOwner(owner, '2v2');
-  if (!mate) return null;
-  if (!activeSlots) return mate;
-  return activeSlots.includes(mate) ? mate : null;
+  return getTeammatesInActiveSlots(owner, activeSlots)[0] ?? null;
 }
 
 export function getTeamOfOwner(owner: OwnerId): TeamId {
-  return owner === 'player' || owner === 'ally' ? 'teamLeft' : 'teamRight';
+  return owner === 'player' || owner === 'ally' || owner === 'ally2' ? 'teamLeft' : 'teamRight';
 }
 
 export function getEnemyTeam(team: TeamId): TeamId {
@@ -58,21 +117,15 @@ export function getEnemyTeam(team: TeamId): TeamId {
 }
 
 export function getTeamMembers(team: TeamId, mode: MatchMode): readonly OwnerId[] {
-  return mode === '2v2' ? TEAM_SLOTS_2V2[team] : TEAM_SLOTS_1V1[team];
+  if (mode === '3v3') return TEAM_SLOTS_3V3[team];
+  if (mode === '2v2') return TEAM_SLOTS_2V2[team];
+  return TEAM_SLOTS_1V1[team];
 }
 
 export function getTeammateOwner(owner: OwnerId, mode: MatchMode): OwnerId | null {
-  if (mode !== '2v2') return null;
-  switch (owner) {
-    case 'player':
-      return 'ally';
-    case 'ally':
-      return 'player';
-    case 'opponent':
-      return 'opponent2';
-    case 'opponent2':
-      return 'opponent';
-  }
+  if (mode === '1v1') return null;
+  const members = getTeamMembers(getTeamOfOwner(owner), mode);
+  return members.find((m) => m !== owner) ?? null;
 }
 
 export function areAllies(a: OwnerId, b: OwnerId): boolean {
@@ -85,64 +138,103 @@ export function areEnemies(a: OwnerId, b: OwnerId): boolean {
 
 /**
  * Kompakter Team-Code für `map.buildingOwner` (Uint8Array):
- * 0 = kein Gebäude, 1 = Team Links (player/ally), 2 = Team Rechts (opponent/opponent2).
+ * 0 = kein Gebäude, 1 = Team Links (player/ally/ally2), 2 = Team Rechts (opponent/opponent2/opponent3).
  */
 export function getTeamCode(owner: OwnerId): 1 | 2 {
   return getTeamOfOwner(owner) === 'teamLeft' ? 1 : 2;
 }
 
 export function isLocalTeamOwner(owner: OwnerId): boolean {
-  return owner === 'player' || owner === 'ally';
+  return owner === 'player' || owner === 'ally' || owner === 'ally2';
 }
 
 export function isEnemyTeamOwner(owner: OwnerId): boolean {
-  return owner === 'opponent' || owner === 'opponent2';
+  return owner === 'opponent' || owner === 'opponent2' || owner === 'opponent3';
 }
 
-export function getSlotCornerLabel(slot: OwnerId, mode: MatchMode): string {
-  if (mode === '1v1') {
-    return slot === 'player' ? 'Links Unten (30, 119)' : 'Rechts Oben (169, 30)';
-  }
+/**
+ * Berechnet die punktsymmetrische HQ-Mittelpunkt-Koordinate für einen beliebigen Slot
+ * auf jeder Kartengröße (Randabstand = 30 Felder, 4 Ecken + Links/Rechts Mitte bei 300×300).
+ */
+export function getSlotHqCenter(
+  slot: OwnerId,
+  cols = MAP_ECONOMY_CONFIG.map.gridCols,
+  rows = MAP_ECONOMY_CONFIG.map.gridRows
+): { tx: number; ty: number } {
+  const edge = MAP_ECONOMY_CONFIG.map.hqEdgeMargin;
+  const leftX = edge;
+  const rightX = cols - 1 - edge;
+  const topY = edge;
+  const bottomY = rows - 1 - edge;
+  const midLeftY = Math.floor(rows / 2);
+  const midRightY = rows - 1 - midLeftY;
+
   switch (slot) {
     case 'player':
-      return 'Links Unten (30, 119)';
+      return { tx: leftX, ty: bottomY };
     case 'ally':
-      return 'Links Oben (30, 30)';
+      return { tx: leftX, ty: topY };
+    case 'ally2':
+      return { tx: leftX, ty: midLeftY };
     case 'opponent':
-      return 'Rechts Oben (169, 30)';
+      return { tx: rightX, ty: topY };
     case 'opponent2':
-      return 'Rechts Unten (169, 119)';
+      return { tx: rightX, ty: bottomY };
+    case 'opponent3':
+      return { tx: rightX, ty: midRightY };
   }
 }
 
-export function getSlotHqCenter(slot: OwnerId): { tx: number; ty: number } {
+export function getSlotCornerLabel(
+  slot: OwnerId,
+  cols = MAP_ECONOMY_CONFIG.map.gridCols,
+  rows = MAP_ECONOMY_CONFIG.map.gridRows
+): string {
+  const c = getSlotHqCenter(slot, cols, rows);
   switch (slot) {
     case 'player':
-      return { tx: 30, ty: 119 };
+      return `Links Unten (${c.tx}, ${c.ty})`;
     case 'ally':
-      return { tx: 30, ty: 30 };
+      return `Links Oben (${c.tx}, ${c.ty})`;
+    case 'ally2':
+      return `Links Mitte (${c.tx}, ${c.ty})`;
     case 'opponent':
-      return { tx: 169, ty: 30 };
+      return `Rechts Oben (${c.tx}, ${c.ty})`;
     case 'opponent2':
-      return { tx: 169, ty: 119 };
+      return `Rechts Unten (${c.tx}, ${c.ty})`;
+    case 'opponent3':
+      return `Rechts Mitte (${c.tx}, ${c.ty})`;
   }
 }
 
+/**
+ * Bijektive 6-Spieler-Perspektivabbildung:
+ * - `viewer` -> `'player'`
+ * - Teamkollegen in kanonischer Reihenfolge -> `'ally'`, `'ally2'`
+ * - Gegner in kanonischer Reihenfolge -> `'opponent'`, `'opponent2'`, `'opponent3'`
+ */
 export function mapOwnerToViewerPerspective(owner: OwnerId, viewer: OwnerId): OwnerId {
   if (owner === viewer) return 'player';
-  if (areAllies(owner, viewer)) return 'ally';
   const viewerTeam = getTeamOfOwner(viewer);
-  if (viewerTeam === 'teamLeft') {
-    return owner === 'opponent2' ? 'opponent2' : 'opponent';
+  if (areAllies(owner, viewer)) {
+    const mates = TEAM_SLOTS_3V3[viewerTeam].filter((s) => s !== viewer);
+    return mates.indexOf(owner) === 1 ? 'ally2' : 'ally';
   }
-  return owner === 'ally' ? 'opponent2' : 'opponent';
+  const enemyTeam = getEnemyTeam(viewerTeam);
+  const enemies = TEAM_SLOTS_3V3[enemyTeam];
+  const idx = enemies.indexOf(owner);
+  if (idx === 1) return 'opponent2';
+  if (idx === 2) return 'opponent3';
+  return 'opponent';
 }
 
 export function createOwnerRecord<T>(factory: (owner: OwnerId) => T): Record<OwnerId, T> {
   return {
     player: factory('player'),
     ally: factory('ally'),
+    ally2: factory('ally2'),
     opponent: factory('opponent'),
-    opponent2: factory('opponent2')
+    opponent2: factory('opponent2'),
+    opponent3: factory('opponent3')
   };
 }

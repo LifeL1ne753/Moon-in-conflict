@@ -17,15 +17,15 @@ export class Camera2D {
   public y: number;
   public zoom = 0.85;
 
-  public readonly minZoom = 0.16;
+  public readonly minZoom = 0.12;
   public readonly maxZoom = 2.2;
 
   public viewportWidth = 1280;
   public viewportHeight = 720;
   public dpr = 1;
 
-  private readonly worldWidth: number;
-  private readonly worldHeight: number;
+  private worldWidth: number;
+  private worldHeight: number;
 
   private targetJump: Vec2 | null = null;
 
@@ -34,6 +34,12 @@ export class Camera2D {
     this.worldHeight = worldHeight;
     this.x = initialX;
     this.y = initialY;
+  }
+
+  setWorldSize(worldWidth: number, worldHeight: number): void {
+    this.worldWidth = worldWidth;
+    this.worldHeight = worldHeight;
+    this.clampPosition();
   }
 
   resize(cssWidth: number, cssHeight: number): void {

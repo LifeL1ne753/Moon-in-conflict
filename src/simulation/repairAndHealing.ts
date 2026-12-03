@@ -82,7 +82,7 @@ export function getStrongestBuildingMaxHp(): number {
 
 /**
  * Manuelle Gebäude-Reparaturrate:
- * Max-HP_stärkstes_Gebäude / 40 HP/s (stärkstes Gebäude erhält in 40 s 100 % HP).
+ * Max-HP_stärkstes_Gebäude / 80 HP/s (stärkstes Gebäude erhält in 80 s 100 % HP – verdoppelte Reparaturzeit).
  */
 export function getManualBuildingRepairRateHpPerSec(): number {
   const sec = BUILDINGS_CONFIG.buildingRules.manualRepair.fullRepairStrongestBuildingSec;
@@ -313,7 +313,7 @@ export function updateRecruitmentBuildingHealing(
 
 /**
  * Manuelle Gebäudereparatur:
- * - Reparaturrate: Max-HP_stärkstes_Gebäude / 40 HP/s.
+ * - Reparaturrate: Max-HP_stärkstes_Gebäude / 80 HP/s (verdoppelte Reparaturzeit).
  * - Kosten: kontinuierlich 75 % des aktuellen Gebäudepreises für 100 % Reparatur.
  * - Stoppt automatisch bei Beschuss (4 s Sperre), Fe-Mangel, Abriss oder voller HP.
  */

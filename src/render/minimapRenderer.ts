@@ -1,5 +1,6 @@
 import type { Camera2D } from '../camera/camera';
 import {
+  DEFAULT_EARTH_CONTINENT,
   getPlanetTheme,
   resolveOwnerColor,
   TACTICAL_COLORS,
@@ -55,6 +56,14 @@ export class MinimapRenderer {
   setMap(map: GameMapData): void {
     if (this.map !== map) {
       this.map = map;
+      const targetW = 220;
+      const targetH = Math.max(120, Math.min(220, Math.round((targetW * map.rows) / Math.max(1, map.cols))));
+      if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
+        this.canvas.width = targetW;
+        this.canvas.height = targetH;
+        this.staticCache.width = targetW;
+        this.staticCache.height = targetH;
+      }
       this.cachedKey = '';
     }
   }
@@ -68,13 +77,13 @@ export class MinimapRenderer {
     playerFog: FogOfWarState,
     fogRenderer: FogRenderer,
     revealEnemyMoonHq: boolean,
-    continent: EarthContinentId = 'europa',
+    continent: EarthContinentId = DEFAULT_EARTH_CONTINENT,
     ownerColors?: OwnerColorMap
   ): void {
     const colorSig = ownerColors
-      ? `${ownerColors.player.id}:${ownerColors.ally.id}:${ownerColors.opponent.id}:${ownerColors.opponent2.id}`
+      ? `${ownerColors.player.id}:${ownerColors.ally.id}:${ownerColors.ally2.id}:${ownerColors.opponent.id}:${ownerColors.opponent2.id}:${ownerColors.opponent3.id}`
       : `${playerColor.id}:${opponentColor.id}`;
-    const key = `${planet}:${continent}:${this.map.zones.length}:${colorSig}`;
+    const key = `${planet}:${continent}:${this.map.cols}x${this.map.rows}:${this.map.zones.length}:${colorSig}`;
     if (key !== this.cachedKey) {
       this.rebuildStaticLayer(planet, playerColor, opponentColor, continent, ownerColors);
       this.cachedKey = key;

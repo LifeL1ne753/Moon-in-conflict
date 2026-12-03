@@ -44,6 +44,7 @@ export interface LobbyState {
   roomCode: string;
   mode: MatchMode;
   continent: EarthContinentId;
+  maxSlots: number;
   status: 'waiting' | 'countdown' | 'in_match' | 'finished';
   countdownSec: number | null;
   players: LobbyPlayerInfo[];

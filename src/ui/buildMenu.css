@@ -1,6 +1,7 @@
-/* Kontext-Baumenü & Gebäude-Ausbau-Panel direkt unter der Minimap (#top-right-dock) */
+/* Kontext-Baumenü & aufklappbare Gebäudemenü-Reiter direkt unter der Minimap (#top-right-dock) */
 #context-build-menu,
-#building-upgrade-panel {
+#building-upgrade-panel,
+#building-extensions-panel {
   position: static;
   pointer-events: auto;
   padding: 6px;
@@ -11,18 +12,87 @@
   gap: 5px;
   overflow: hidden;
   flex-shrink: 1;
+  min-height: 0;
 }
 
 #building-upgrade-panel {
   border-color: rgba(250, 204, 21, 0.55);
+}
+
+#building-extensions-panel {
+  border-color: rgba(74, 222, 128, 0.55);
+}
+
+.accordion-panel.collapsed,
+#context-build-menu.collapsed,
+#recruitment-panel.collapsed,
+#building-upgrade-panel.collapsed,
+#building-extensions-panel.collapsed {
   flex-shrink: 0;
+  gap: 0;
+  padding: 5px 6px;
+}
+
+.accordion-panel.collapsed .accordion-tab-body {
+  display: none;
+}
+
+.accordion-tab-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 2px 3px 4px;
+  border: 0;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: opacity 0.14s;
+}
+
+.accordion-panel.collapsed .accordion-tab-header {
+  padding: 1px 3px;
+  border-bottom-color: transparent;
+}
+
+.accordion-tab-header:hover {
+  opacity: 0.92;
+}
+
+.accordion-tab-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.accordion-chevron {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--team-highlight);
+  line-height: 1;
+}
+
+#building-upgrade-panel .accordion-chevron {
+  color: #facc15;
+}
+
+#building-extensions-panel .accordion-chevron {
+  color: #4ade80;
+}
+
+#building-extensions-title {
+  color: #86efac;
 }
 
 .build-menu-list {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  max-height: clamp(140px, 34dvh, 290px);
+  max-height: clamp(130px, 34dvh, 280px);
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -152,7 +222,7 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
-  max-height: clamp(140px, 42dvh, 340px);
+  max-height: clamp(130px, 36dvh, 300px);
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -644,8 +714,9 @@
 }
 
 @media (max-width: 820px) {
-  .build-menu-list {
-    max-height: clamp(110px, 26dvh, 185px);
+  .build-menu-list,
+  .upgrade-panel-body {
+    max-height: clamp(100px, 24dvh, 175px);
   }
 
   .build-card-icon,

@@ -1,28 +1,35 @@
 import { BUILDINGS_CONFIG, MAP_ECONOMY_CONFIG } from '../config';
-import { getActiveOwners, getTeamCode, isClassic1v1Slots } from '../simulation/teams';
+import {
+  DEFAULT_EARTH_CONTINENT,
+  getContinentInfo,
+  type EarthContinentId
+} from '../config/themes';
+import {
+  getAllowedSlotsForSize,
+  getSlotHqCenter,
+  getTeamCode
+} from '../simulation/teams';
 import type {
   GameMapData,
   GridAABB,
   He3Vein,
   HqPlacement,
+  MapSizePresetId,
   MapZone,
-  MatchMode,
   MoonCrater,
   OreDeposit,
   OreTier,
   OwnerId,
   TileCoord
 } from '../types/game';
-import {
-  stampPointSymmetricRidges,
-  stampQuadSymmetricRidges,
-  type RidgeSeed
-} from './mountainStamping';
+import { CONTINENT_MAP_LAYOUTS, type ContinentMapLayout } from './continentLayouts';
+import { stampPointSymmetricRidges } from './mountainStamping';
 import {
   assertNoZoneOverlaps,
   createCenterNoBuildZone,
   createHqBuildZone,
-  mirrorQuadTopLeft2x2
+  getCenterDepositTopLeft,
+  mirrorPointTopLeft2x2
 } from './zones';
 
 function mulberry32(seed: number): () => number {
@@ -42,10 +49,6 @@ function makeFootprint2x2(topLeft: TileCoord): TileCoord[] {
     { tx: topLeft.tx, ty: topLeft.ty + 1 },
     { tx: topLeft.tx + 1, ty: topLeft.ty + 1 }
   ];
-}
-
-function mirrorPointTopLeft2x2(topLeft: TileCoord, cols: number, rows: number): TileCoord {
-  return { tx: cols - 2 - topLeft.tx, ty: rows - 2 - topLeft.ty };
 }
 
 function createDeposit(
@@ -70,19 +73,19 @@ function createDeposit(
 
 function buildHqPlacement(
   owner: OwnerId,
-  center: readonly number[],
+  center: TileCoord,
   hqHalf: number
 ): { hq: HqPlacement; zone: MapZone } {
-  const zone = createHqBuildZone(`hq_zone_${owner}`, owner, center[0], center[1]);
+  const zone = createHqBuildZone(`hq_zone_${owner}`, owner, center.tx, center.ty);
   const hq: HqPlacement = {
     id: `hq_${owner}`,
     owner,
-    centerTile: { tx: center[0], ty: center[1] },
+    centerTile: { tx: center.tx, ty: center.ty },
     footprint: {
-      minX: center[0] - hqHalf,
-      maxX: center[0] + hqHalf,
-      minY: center[1] - hqHalf,
-      maxY: center[1] + hqHalf
+      minX: center.tx - hqHalf,
+      maxX: center.tx + hqHalf,
+      minY: center.ty - hqHalf,
+      maxY: center.ty + hqHalf
     },
     buildZone: zone
   };
@@ -90,24 +93,82 @@ function buildHqPlacement(
 }
 
 /**
- * Generiert die 200×150-Erdkarte gemäß docs/06:
- * - Klassisches `1v1` (`player` vs. `opponent`): 180°-Punktsymmetrie (2 HQs, 4 Außenquellen + 1 Zentrumsquelle)
- * - 4-Slot-Layout (`1v2`, `2v1`, `2v2` oder benutzerdefinierte Ecken): 4-Quadranten-Symmetrie;
- *   HQs (5×5) & Starter-Erzadern (Stufe 1) werden nur für tatsächlich besetzte Slots erzeugt,
- *   während alle 4 Mittelquellen (Stufe 2) und die Zentrumsquelle (Stufe 3) zur Kartenbalance erhalten bleiben.
+ * Punktsymmetrische Tier-1-Starter-Erzader (außerhalb der 41×41-HQ-Zone, Abstand ~29–31 F).
+ */
+function getTier1DepositForSlot(slot: OwnerId, cols: number, rows: number): TileCoord {
+  const edge = MAP_ECONOMY_CONFIG.map.hqEdgeMargin;
+  const bl: TileCoord = { tx: edge + 28, ty: rows - 1 - edge - 11 };
+  const tl: TileCoord = { tx: edge + 28, ty: edge + 10 };
+  const ml: TileCoord = { tx: edge + 29, ty: Math.floor(rows / 2) - 1 };
+
+  switch (slot) {
+    case 'player':
+      return bl;
+    case 'opponent':
+      return mirrorPointTopLeft2x2(bl, cols, rows);
+    case 'ally':
+      return tl;
+    case 'opponent2':
+      return mirrorPointTopLeft2x2(tl, cols, rows);
+    case 'ally2':
+      return ml;
+    case 'opponent3':
+      return mirrorPointTopLeft2x2(ml, cols, rows);
+  }
+}
+
+/**
+ * Punktsymmetrische Tier-2-Mittelquellen passend zur Kartengröße (2 / 4 / 6 Quellen).
+ */
+function getTier2DepositsForSize(
+  sizePreset: MapSizePresetId,
+  cols: number,
+  rows: number
+): Array<{ id: string; topLeft: TileCoord }> {
+  const out: Array<{ id: string; topLeft: TileCoord }> = [];
+  const addPair = (idA: string, idB: string, tl: TileCoord) => {
+    out.push(
+      { id: idA, topLeft: tl },
+      { id: idB, topLeft: mirrorPointTopLeft2x2(tl, cols, rows) }
+    );
+  };
+
+  if (sizePreset === 'small') {
+    addPair('ore_t2_player', 'ore_t2_opponent', { tx: 74, ty: 86 });
+  } else if (sizePreset === 'medium') {
+    addPair('ore_t2_player', 'ore_t2_opponent', { tx: 86, ty: 154 });
+    addPair('ore_t2_ally', 'ore_t2_opponent2', { tx: 86, ty: 44 });
+  } else {
+    addPair('ore_t2_player', 'ore_t2_opponent', { tx: 96, ty: 242 });
+    addPair('ore_t2_ally', 'ore_t2_opponent2', { tx: 96, ty: 56 });
+    addPair('ore_t2_ally2', 'ore_t2_opponent3', { tx: 98, ty: 150 });
+  }
+  return out;
+}
+
+/**
+ * Generiert eine punktsymmetrische Erdkarte für einen der 7 Kontinente und seine Kartengröße:
+ * - Groß (`300×300`, bis 6 Slots / 3v3): Asien, Afrika, Nordamerika
+ * - Mittel (`250×200`, bis 4 Slots / 2v2): Südamerika, Antarktika
+ * - Klein (`200×150`, 2 Slots / 1v1): Europa, Australien / Ozeanien
  */
 export function generateGameMap(
-  mode: MatchMode = '1v1',
+  continent: EarthContinentId = DEFAULT_EARTH_CONTINENT,
   activeSlots?: readonly OwnerId[]
 ): GameMapData {
-  const occupiedSlots = getActiveOwners(mode, activeSlots);
-  const useQuadLayout = !isClassic1v1Slots(occupiedSlots);
-  const layoutMode: MatchMode = useQuadLayout ? '2v2' : '1v1';
+  const info = getContinentInfo(continent);
+  const sizePreset = info.sizePreset;
+  const layout = CONTINENT_MAP_LAYOUTS[info.id];
+  const allowedSlots = getAllowedSlotsForSize(sizePreset);
+  const occupiedSlots =
+    activeSlots && activeSlots.length > 0
+      ? activeSlots.filter((s) => allowedSlots.includes(s))
+      : allowedSlots.slice(0, 2);
 
   const mapCfg = MAP_ECONOMY_CONFIG.map;
   const econCfg = MAP_ECONOMY_CONFIG.economy;
-  const cols = mapCfg.gridCols;
-  const rows = mapCfg.gridRows;
+  const cols = info.cols;
+  const rows = info.rows;
   const tileSize = mapCfg.tileSizePx;
   const totalTiles = cols * rows;
 
@@ -115,93 +176,73 @@ export function generateGameMap(
   const buildingOwner = new Uint8Array(totalTiles);
   const terrainVariant = new Uint8Array(totalTiles);
   const mountainLevel = new Uint8Array(totalTiles);
-  const rng = mulberry32(useQuadLayout ? 20260402 : 20260401);
+  const rng = mulberry32(layout.seed);
 
-  generateTerrainPatches(terrainVariant, cols, rows, layoutMode);
+  generatePointSymmetricTerrain(terrainVariant, cols, rows, layout);
 
   const hqHalf = Math.floor(BUILDINGS_CONFIG.buildings.hq.size[0] / 2);
-  const centerNoBuild = createCenterNoBuildZone();
+  const centerNoBuild = createCenterNoBuildZone(cols, rows);
   const hqs: HqPlacement[] = [];
   const zones: MapZone[] = [];
-  const allQuadZoneBounds: GridAABB[] = [];
+  const allPossibleHqZones: GridAABB[] = [];
 
-  if (useQuadLayout) {
-    const spawns = mapCfg.spawns['2v2'];
-    const entries: Array<[OwnerId, readonly number[]]> = [
-      ['player', spawns.teamLeft[0].hqCenter],
-      ['ally', spawns.teamLeft[1].hqCenter],
-      ['opponent', spawns.teamRight[0].hqCenter],
-      ['opponent2', spawns.teamRight[1].hqCenter]
-    ];
-    for (const [owner, center] of entries) {
-      const built = buildHqPlacement(owner, center, hqHalf);
-      allQuadZoneBounds.push(built.zone.bounds);
-      if (occupiedSlots.includes(owner)) {
-        hqs.push(built.hq);
-        zones.push(built.zone);
-      }
+  for (const slot of allowedSlots) {
+    const center = getSlotHqCenter(slot, cols, rows);
+    const built = buildHqPlacement(slot, center, hqHalf);
+    allPossibleHqZones.push(built.zone.bounds);
+    if (occupiedSlots.includes(slot)) {
+      hqs.push(built.hq);
+      zones.push(built.zone);
     }
-  } else {
-    const spawns = mapCfg.spawns['1v1'];
-    const pBuilt = buildHqPlacement('player', spawns.teamLeft[0].hqCenter, hqHalf);
-    const oBuilt = buildHqPlacement('opponent', spawns.teamRight[0].hqCenter, hqHalf);
-    hqs.push(pBuilt.hq, oBuilt.hq);
-    zones.push(pBuilt.zone, oBuilt.zone);
   }
   zones.push(centerNoBuild);
   assertNoZoneOverlaps(zones);
 
   const tiers = econCfg.oreDepositsEarth.tiers;
-  const centerTilesCfg = tiers.tier3_center.tiles;
-  const centerTopLeft: TileCoord = { tx: centerTilesCfg[0][0], ty: centerTilesCfg[0][1] };
+  const centerTopLeft = getCenterDepositTopLeft(cols, rows);
   const oreDeposits: OreDeposit[] = [];
   const he3Veins: He3Vein[] = [];
 
-  if (useQuadLayout) {
-    const nearQuad = mirrorQuadTopLeft2x2({ tx: 58, ty: 39 }, cols, rows);
-    const midQuad = mirrorQuadTopLeft2x2({ tx: 76, ty: 20 }, cols, rows);
-    const nearPayload = tiers.tier1_start.payloadMetal;
-    const nearHarvest = tiers.tier1_start.harvestTimeSec;
-
-    const starterByOwner: Array<[OwnerId, string, TileCoord]> = [
-      ['ally', 'ore_t1_ally', nearQuad.tl],
-      ['player', 'ore_t1_player', nearQuad.bl],
-      ['opponent', 'ore_t1_opponent', nearQuad.tr],
-      ['opponent2', 'ore_t1_opponent2', nearQuad.br]
-    ];
-    for (const [owner, depId, tl] of starterByOwner) {
-      if (occupiedSlots.includes(owner)) {
-        oreDeposits.push(createDeposit(depId, 'tier1_start', tl, nearPayload, nearHarvest));
-      }
-    }
-
+  // Tier 1: 1 Starter-Quelle je besetztem Slot (punktsymmetrisch, 28–32 F Abstand)
+  for (const slot of occupiedSlots) {
+    const tl = getTier1DepositForSlot(slot, cols, rows);
     oreDeposits.push(
-      createDeposit('ore_t2_ally', 'tier2_mid', midQuad.tl, nearPayload, nearHarvest),
-      createDeposit('ore_t2_player', 'tier2_mid', midQuad.bl, nearPayload, nearHarvest),
-      createDeposit('ore_t2_opponent', 'tier2_mid', midQuad.tr, nearPayload, nearHarvest),
-      createDeposit('ore_t2_opponent2', 'tier2_mid', midQuad.br, nearPayload, nearHarvest),
       createDeposit(
-        'ore_t3_center',
-        'tier3_center',
-        centerTopLeft,
-        tiers.tier3_center.payloadMetal,
-        tiers.tier3_center.harvestTimeSec
+        `ore_t1_${slot}`,
+        'tier1_start',
+        tl,
+        tiers.tier1_start.payloadMetal,
+        tiers.tier1_start.harvestTimeSec
       )
-    );
-  } else {
-    const t1P: TileCoord = { tx: 58, ty: 108 };
-    const t2P: TileCoord = { tx: 74, ty: 86 };
-    oreDeposits.push(
-      createDeposit('ore_t1_player', 'tier1_start', t1P, tiers.tier1_start.payloadMetal, tiers.tier1_start.harvestTimeSec),
-      createDeposit('ore_t1_opponent', 'tier1_start', mirrorPointTopLeft2x2(t1P, cols, rows), tiers.tier1_start.payloadMetal, tiers.tier1_start.harvestTimeSec),
-      createDeposit('ore_t2_player', 'tier2_mid', t2P, tiers.tier2_mid.payloadMetal, tiers.tier2_mid.harvestTimeSec),
-      createDeposit('ore_t2_opponent', 'tier2_mid', mirrorPointTopLeft2x2(t2P, cols, rows), tiers.tier2_mid.payloadMetal, tiers.tier2_mid.harvestTimeSec),
-      createDeposit('ore_t3_center', 'tier3_center', centerTopLeft, tiers.tier3_center.payloadMetal, tiers.tier3_center.harvestTimeSec)
     );
   }
 
+  // Tier 2: Alle Mittelquellen der Kartengröße (punktsymmetrische Paare)
+  for (const entry of getTier2DepositsForSize(sizePreset, cols, rows)) {
+    oreDeposits.push(
+      createDeposit(
+        entry.id,
+        'tier2_mid',
+        entry.topLeft,
+        tiers.tier2_mid.payloadMetal,
+        tiers.tier2_mid.harvestTimeSec
+      )
+    );
+  }
+
+  // Tier 3: 1 globale Zentrums-Quelle
+  oreDeposits.push(
+    createDeposit(
+      'ore_t3_center',
+      'tier3_center',
+      centerTopLeft,
+      tiers.tier3_center.payloadMetal,
+      tiers.tier3_center.harvestTimeSec
+    )
+  );
+
   const mountainFreeZones: GridAABB[] = [
-    ...(useQuadLayout ? allQuadZoneBounds : hqs.map((h) => h.buildZone.bounds)),
+    ...allPossibleHqZones,
     {
       minX: centerNoBuild.bounds.minX - mapCfg.mountainFreeBorderAroundCenterNoBuild,
       maxX: centerNoBuild.bounds.maxX + mapCfg.mountainFreeBorderAroundCenterNoBuild,
@@ -210,11 +251,24 @@ export function generateGameMap(
     }
   ];
 
-  if (useQuadLayout) {
+  // Offene Verbündeten-Flankenkorridore links & rechts auf mittleren/großen Karten
+  if (sizePreset !== 'small') {
+    const edge = mapCfg.hqEdgeMargin;
     mountainFreeZones.push(
-      { minX: 18, maxX: 42, minY: 50, maxY: 99 },
-      { minX: 157, maxX: 181, minY: 50, maxY: 99 }
+      { minX: edge - 12, maxX: edge + 12, minY: edge + 18, maxY: rows - 1 - edge - 18 },
+      {
+        minX: cols - 1 - edge - 12,
+        maxX: cols - 1 - edge + 12,
+        minY: edge + 18,
+        maxY: rows - 1 - edge - 18
+      }
     );
+  }
+
+  // Puffer um alle möglichen Starter- und Mittelquellen
+  for (const slot of allowedSlots) {
+    const tl = getTier1DepositForSlot(slot, cols, rows);
+    mountainFreeZones.push({ minX: tl.tx - 6, maxX: tl.tx + 7, minY: tl.ty - 6, maxY: tl.ty + 7 });
   }
   for (const dep of oreDeposits) {
     mountainFreeZones.push({
@@ -225,26 +279,15 @@ export function generateGameMap(
     });
   }
 
-  if (useQuadLayout) {
-    const quadSeeds: RidgeSeed[] = [
-      { cx: 11, cy: 64, rx: 5.5, ry: 7.5, angle: 0.2 },
-      { cx: 58, cy: 62, rx: 8.5, ry: 6.5, angle: -0.25 },
-      { cx: 92, cy: 36, rx: 10.0, ry: 6.0, angle: 0.15 }
-    ];
-    stampQuadSymmetricRidges(blocked, mountainLevel, cols, rows, quadSeeds, mountainFreeZones, 0.08);
-  } else {
-    const ridgeSeeds: RidgeSeed[] = [
-      { cx: 59, cy: 126, rx: 6.5, ry: 8.5, angle: 0.35 },
-      { cx: 65, cy: 121, rx: 5.5, ry: 5.0, angle: -0.2 },
-      { cx: 42, cy: 74, rx: 11.5, ry: 8.0, angle: -0.45 },
-      { cx: 30, cy: 64, rx: 8.0, ry: 7.0, angle: 0.25 },
-      { cx: 88, cy: 38, rx: 14.0, ry: 7.0, angle: 0.2 },
-      { cx: 103, cy: 42, rx: 8.5, ry: 5.5, angle: -0.15 },
-      { cx: 92, cy: 116, rx: 12.5, ry: 6.5, angle: -0.18 },
-      { cx: 18, cy: 36, rx: 7.5, ry: 9.0, angle: 0.4 }
-    ];
-    stampPointSymmetricRidges(blocked, mountainLevel, cols, rows, ridgeSeeds, mountainFreeZones, 0.08);
-  }
+  stampPointSymmetricRidges(
+    blocked,
+    mountainLevel,
+    cols,
+    rows,
+    layout.ridgeSeeds,
+    mountainFreeZones,
+    0.08
+  );
 
   for (const hq of hqs) {
     const teamCode = getTeamCode(hq.owner);
@@ -260,25 +303,11 @@ export function generateGameMap(
   const craters: MoonCrater[] = [];
   const worldW = cols * tileSize;
   const worldH = rows * tileSize;
-  if (useQuadLayout) {
-    for (let i = 0; i < 24; i++) {
-      const x = rng() * (worldW * 0.5);
-      const y = rng() * (worldH * 0.5);
-      const radius = 38 + rng() * 115;
-      craters.push(
-        { x, y, radius },
-        { x: worldW - x, y, radius },
-        { x, y: worldH - y, radius },
-        { x: worldW - x, y: worldH - y, radius }
-      );
-    }
-  } else {
-    for (let i = 0; i < 48; i++) {
-      const x = rng() * worldW;
-      const y = rng() * (worldH * 0.5);
-      const radius = 38 + rng() * 115;
-      craters.push({ x, y, radius }, { x: worldW - x, y: worldH - y, radius });
-    }
+  for (let i = 0; i < layout.craterPairCount; i++) {
+    const x = rng() * worldW;
+    const y = rng() * (worldH * 0.5);
+    const radius = 38 + rng() * 115;
+    craters.push({ x, y, radius }, { x: worldW - x, y: worldH - y, radius });
   }
 
   return {
@@ -300,22 +329,26 @@ export function generateGameMap(
   };
 }
 
-function generateTerrainPatches(
+function generatePointSymmetricTerrain(
   terrainVariant: Uint8Array,
   cols: number,
   rows: number,
-  mode: MatchMode
+  layout: ContinentMapLayout
 ): void {
   const halfX = (cols - 1) * 0.5;
   const halfY = (rows - 1) * 0.5;
+  const [faX, faY] = layout.waveFreqA;
+  const [fbX, fbY] = layout.waveFreqB;
   for (let ty = 0; ty < rows; ty++) {
     for (let tx = 0; tx < cols; tx++) {
-      const dx = mode === '2v2' ? Math.abs(tx - halfX) : tx - halfX;
-      const dy = mode === '2v2' ? Math.abs(ty - halfY) : ty - halfY;
-      const waveA = Math.sin(dx * 0.085 + dy * 0.045) * Math.cos(dy * 0.075 - dx * 0.03);
-      const waveB = Math.cos(dx * 0.16 - dy * 0.12) * 0.45;
+      const dx = tx - halfX;
+      const dy = ty - halfY;
+      // Gerade Funktion f(-dx, -dy) === f(dx, dy) -> exakte 180°-Punktsymmetrie!
+      const waveA = Math.cos(dx * faX + dy * faY) * Math.cos(dy * (faX * 0.9) - dx * (faY * 0.7));
+      const waveB = Math.cos(dx * fbX - dy * fbY) * 0.45;
       const v = waveA + waveB;
-      terrainVariant[ty * cols + tx] = v > 0.55 ? 2 : v < -0.25 ? 1 : 0;
+      terrainVariant[ty * cols + tx] =
+        v > layout.patchHighThreshold ? 2 : v < layout.patchLowThreshold ? 1 : 0;
     }
   }
 }

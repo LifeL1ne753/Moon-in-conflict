@@ -1,4 +1,6 @@
 import {
+  DEFAULT_EARTH_CONTINENT,
+  getMaxSlotsForContinent,
   TEAM_COLOR_LIST,
   type EarthContinentId
 } from '../config/themes';
@@ -10,7 +12,13 @@ import {
   type ConnectionState,
   type StoredReconnectInfo
 } from '../network/wsClient';
-import { deriveMatchModeFromSlots, getTeamOfOwner } from '../simulation/teams';
+import {
+  ALL_OWNERS,
+  createOwnerRecord,
+  deriveMatchModeFromSlots,
+  getAllowedSlotsForContinent,
+  getTeamOfOwner
+} from '../simulation/teams';
 import type {
   BotDifficulty,
   MatchSlotSetup,
@@ -54,9 +62,10 @@ const BOT_LABELS: Record<BotDifficulty, string> = {
 };
 
 /**
- * Steuert das Startmenü sowie die einheitliche 4-Slot-Lobby (lokal & online):
- * - Lokales Spiel erstellt direkt eine 4-Slot-Lobby (Standard: Spieler vs. Bot Mittel, frei konfigurierbar).
- * - Online-Spiel erstellt immer einen 4-Slot-Raum (Spieler + optionale Bots, Start ab 2 Slots).
+ * Steuert das Startmenü sowie die dynamische 2-/4-/6-Slot-Lobby (lokal & online):
+ * - Slot-Limit richtet sich automatisch nach dem gewählten Erdkontinent
+ *   (Groß 300×300: 6 Slots / 3v3 · Mittel 250×200: 4 Slots / 2v2 · Klein 200×150: 2 Slots / 1v1).
+ * - Exklusive 6-Farben-Wahl inkl. Smaragd-Grün & Polar-Weiß.
  */
 export class LobbyController {
   private readonly callbacks: LobbyCallbacks;
@@ -84,7 +93,7 @@ export class LobbyController {
 
   private isLocalLobby = false;
   private isBusy = false;
-  private localContinent: EarthContinentId = 'europa';
+  private localContinent: EarthContinentId = DEFAULT_EARTH_CONTINENT;
   private localSlots: Record<OwnerId, LobbyPlayerInfo | null> = this.createDefaultLocalSlots();
   private currentLobby: LobbyState | null = null;
   private selfSlot: OwnerId | null = null;
@@ -116,52 +125,61 @@ export class LobbyController {
     if (urlRoom) this.mpCodeInput.value = urlRoom.trim().toUpperCase().slice(0, 6);
 
     const versionEl = document.getElementById('lobby-app-version');
-    if (versionEl) versionEl.textContent = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '3.0';
+    if (versionEl) versionEl.textContent = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '3.2';
 
     this.bindEvents();
     this.refreshReconnectBanner();
   }
 
   private createDefaultLocalSlots(): Record<OwnerId, LobbyPlayerInfo | null> {
-    return {
-      player: {
-        slot: 'player',
-        team: 'teamLeft',
-        kind: 'human',
-        name: 'Du',
-        color: 'cyan',
-        ready: true,
-        connected: true,
-        isHost: true
-      },
-      ally: null,
-      opponent: {
-        slot: 'opponent',
-        team: 'teamRight',
-        kind: 'bot',
-        botDifficulty: 'medium',
-        name: 'Bot (Mittel)',
-        color: 'crimson',
-        ready: true,
-        connected: true,
-        isHost: false
-      },
-      opponent2: null
+    const slots = createOwnerRecord<LobbyPlayerInfo | null>(() => null);
+    slots.player = {
+      slot: 'player',
+      team: 'teamLeft',
+      kind: 'human',
+      name: 'Du',
+      color: 'cyan',
+      ready: true,
+      connected: true,
+      isHost: true
     };
+    slots.opponent = {
+      slot: 'opponent',
+      team: 'teamRight',
+      kind: 'bot',
+      botDifficulty: 'medium',
+      name: 'Bot (Mittel)',
+      color: 'crimson',
+      ready: true,
+      connected: true,
+      isHost: false
+    };
+    return slots;
   }
 
   private buildLocalLobbyState(): LobbyState {
-    const players = (['player', 'ally', 'opponent', 'opponent2'] as const)
+    const allowed = getAllowedSlotsForContinent(this.localContinent);
+    const players = allowed
       .map((s) => this.localSlots[s])
       .filter((p): p is LobbyPlayerInfo => p !== null);
     return {
       roomCode: 'LOCAL',
       mode: deriveMatchModeFromSlots(players.map((p) => p.slot)),
       continent: this.localContinent,
+      maxSlots: getMaxSlotsForContinent(this.localContinent),
       status: 'waiting',
       countdownSec: null,
       players
     };
+  }
+
+  private pruneLocalSlotsForContinent(continent: EarthContinentId): void {
+    const allowed = getAllowedSlotsForContinent(continent);
+    for (const slot of ALL_OWNERS) {
+      if (!allowed.includes(slot)) {
+        this.localSlots[slot] = null;
+      }
+    }
   }
 
   showMainMenu(): void {
@@ -178,6 +196,7 @@ export class LobbyController {
   showLocalLobby(): void {
     this.isLocalLobby = true;
     this.selfSlot = 'player';
+    this.pruneLocalSlotsForContinent(this.localContinent);
     this.currentLobby = this.buildLocalLobbyState();
     this.clearError();
     this.menuView.classList.add('hidden');
@@ -220,7 +239,7 @@ export class LobbyController {
     this.isBusy = state === 'connecting';
     this.btnCreateRoom.disabled = this.isBusy;
     this.btnJoinRoom.disabled = this.isBusy;
-    this.btnCreateRoom.textContent = this.isBusy ? 'Verbinde...' : '4-Slot-Raum erstellen';
+    this.btnCreateRoom.textContent = this.isBusy ? 'Verbinde...' : 'Online-Raum erstellen';
   }
 
   private renderRoom(): void {
@@ -228,9 +247,8 @@ export class LobbyController {
     renderRoomLobbyView(this.roomDom, this.currentLobby, this.selfSlot, this.isLocalLobby, {
       onSelectColor: (color) => {
         if (this.isLocalLobby) {
-          const taken = (['ally', 'opponent', 'opponent2'] as const).some(
-            (s) => this.localSlots[s]?.color === color
-          );
+          const allowed = getAllowedSlotsForContinent(this.localContinent);
+          const taken = allowed.some((s) => s !== 'player' && this.localSlots[s]?.color === color);
           if (taken) return;
           if (this.localSlots.player) this.localSlots.player.color = color;
           this.currentLobby = this.buildLocalLobbyState();
@@ -255,6 +273,7 @@ export class LobbyController {
       onSelectContinent: (continent) => {
         if (this.isLocalLobby) {
           this.localContinent = continent;
+          this.pruneLocalSlotsForContinent(continent);
           this.currentLobby = this.buildLocalLobbyState();
           this.renderRoom();
         } else {
@@ -271,11 +290,14 @@ export class LobbyController {
     preferredColor?: TeamColorId
   ): void {
     if (slot === 'player') return;
+    const allowed = getAllowedSlotsForContinent(this.localContinent);
+    if (!allowed.includes(slot)) return;
+
     if (kind === 'empty') {
       this.localSlots[slot] = null;
     } else if (kind === 'bot') {
       const taken = new Set<TeamColorId>();
-      for (const s of ['player', 'ally', 'opponent', 'opponent2'] as const) {
+      for (const s of allowed) {
         if (s !== slot && this.localSlots[s]) taken.add(this.localSlots[s]!.color);
       }
       const existing = this.localSlots[slot];

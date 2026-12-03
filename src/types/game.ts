@@ -1,10 +1,11 @@
 import type { BuildingTypeId, TechUpgradeId, UnitTypeId } from '../config';
 
 export type PlanetId = 'earth' | 'moon';
-export type TeamColorId = 'cyan' | 'crimson' | 'amber' | 'violet';
-export type MatchMode = '1v1' | '2v2';
+export type MapSizePresetId = 'small' | 'medium' | 'large';
+export type TeamColorId = 'cyan' | 'crimson' | 'amber' | 'violet' | 'green' | 'white';
+export type MatchMode = '1v1' | '2v2' | '3v3';
 export type TeamId = 'teamLeft' | 'teamRight';
-export type OwnerId = 'player' | 'ally' | 'opponent' | 'opponent2';
+export type OwnerId = 'player' | 'ally' | 'ally2' | 'opponent' | 'opponent2' | 'opponent3';
 export type BotDifficulty = 'easy' | 'medium' | 'hard';
 export type SlotKind = 'human' | 'bot' | 'empty';
 export type SupplyCargoKind = 'metal' | 'he3' | 'energy_capacitor';

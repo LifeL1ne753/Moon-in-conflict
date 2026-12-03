@@ -1,12 +1,21 @@
 import { WebSocket } from 'ws';
-import { EARTH_CONTINENT_THEMES, type EarthContinentId } from '../config/themes';
+import {
+  DEFAULT_EARTH_CONTINENT,
+  EARTH_CONTINENT_THEMES,
+  getContinentInfo,
+  type EarthContinentId
+} from '../config/themes';
 import {
   DISCONNECT_GRACE_SEC,
   type LobbyState,
   type PlayerIntent,
   type ServerMessage
 } from '../network/protocol';
-import { deriveMatchModeFromSlots, getTeamOfOwner } from '../simulation/teams';
+import {
+  deriveMatchModeFromSlots,
+  getAllowedSlotsForContinent,
+  getTeamOfOwner
+} from '../simulation/teams';
 import type {
   BotDifficulty,
   MatchMode,
@@ -37,6 +46,7 @@ import {
   createBotSeat,
   createEmptySeatsRecord,
   createRoomSeat,
+  enforceContinentSlotLimits,
   findFreeSlotForJoin,
   findFreeSlotInTeam,
   getActiveSlotIds,
@@ -71,13 +81,13 @@ export class MatchRoom {
   private graceRemainingSec = 0;
   private lastPauseBroadcastSec = -1;
 
-  constructor(roomCode: string, continent: EarthContinentId = 'europa') {
+  constructor(roomCode: string, continent: EarthContinentId = DEFAULT_EARTH_CONTINENT) {
     this.roomCode = roomCode;
-    this.continent = EARTH_CONTINENT_THEMES[continent] ? continent : 'europa';
+    this.continent = EARTH_CONTINENT_THEMES[continent] ? continent : DEFAULT_EARTH_CONTINENT;
   }
 
   findFreeJoinSlot(): OwnerId | null {
-    return findFreeSlotForJoin(this.seats);
+    return findFreeSlotForJoin(this.seats, this.continent);
   }
 
   addSeat(
@@ -139,14 +149,20 @@ export class MatchRoom {
     if (targetTeam !== 'teamLeft' && targetTeam !== 'teamRight') return 'Ungültiges Team';
     if (seat.team === targetTeam) return null;
 
-    const freeSlot = findFreeSlotInTeam(this.seats, targetTeam);
-    if (!freeSlot) return 'Dieses Team ist bereits voll (max. 2 Slots pro Team)';
+    const freeSlot = findFreeSlotInTeam(this.seats, targetTeam, this.continent);
+    if (!freeSlot) {
+      const perTeam = getContinentInfo(this.continent).maxSlots / 2;
+      return `Dieses Team ist bereits voll (max. ${perTeam} Slots pro Team auf diesem Kontinent)`;
+    }
     return this.moveHumanToSlot(seat, freeSlot);
   }
 
   selectSlot(seat: RoomSeat, targetSlot: OwnerId): string | null {
     if (this.status !== 'waiting' && this.status !== 'countdown') {
       return 'Slot kann nach Match-Start nicht mehr geändert werden';
+    }
+    if (!getAllowedSlotsForContinent(this.continent).includes(targetSlot)) {
+      return 'Dieser Slot ist für die gewählte Kartengröße nicht verfügbar';
     }
     if (seat.slot === targetSlot) return null;
     if (this.seats[targetSlot] !== null) return 'Dieser Slot ist bereits belegt';
@@ -163,6 +179,9 @@ export class MatchRoom {
     if (!hostSeat.isHost) return 'Nur der Sitzungshost kann Slots konfigurieren';
     if (this.status !== 'waiting' && this.status !== 'countdown') {
       return 'Slots können nach Match-Start nicht mehr geändert werden';
+    }
+    if (!getAllowedSlotsForContinent(this.continent).includes(targetSlot)) {
+      return 'Dieser Slot ist für die gewählte Kartengröße nicht verfügbar';
     }
     const existing = this.seats[targetSlot];
     if (existing && existing.kind === 'human') {
@@ -195,8 +214,17 @@ export class MatchRoom {
   selectContinent(seat: RoomSeat, continent: EarthContinentId): string | null {
     const err = validateContinentSelection(seat, this.status, continent);
     if (err) return err;
+    const adjusted = enforceContinentSlotLimits(this.seats, continent);
+    if (!adjusted.ok) return adjusted.reason ?? 'Kontinentwechsel wegen Slot-Limit nicht möglich';
+
     this.continent = continent;
+    this.syncModeFromSeats();
+    this.cancelCountdown();
     this.lastActivityAt = Date.now();
+    const lobby = this.getLobbyState();
+    for (const moved of adjusted.relocatedHumans) {
+      sendRoomJoinedToSeat(this.roomCode, moved, lobby);
+    }
     this.broadcastLobby();
     return null;
   }
@@ -212,7 +240,7 @@ export class MatchRoom {
   requestHostStart(seat: RoomSeat): string | null {
     if (!seat.isHost) return 'Nur der Sitzungshost kann das Match starten';
     if (this.status !== 'waiting' && this.status !== 'countdown') return 'Match läuft bereits';
-    const check = checkRoomStartEligibility(this.seats, false);
+    const check = checkRoomStartEligibility(this.seats, false, this.continent);
     if (!check.ok) return check.reason;
     this.startMatchNow();
     return null;
@@ -416,7 +444,7 @@ export class MatchRoom {
   }
 
   private evaluateLobbyCountdown(): void {
-    const check = checkRoomStartEligibility(this.seats, true);
+    const check = checkRoomStartEligibility(this.seats, true, this.continent);
     if (check.ok && check.autoCountdownEligible) {
       if (this.status !== 'countdown') {
         this.status = 'countdown';
@@ -470,7 +498,8 @@ export class MatchRoom {
       },
       this.mode,
       activeSlots,
-      botAssignments
+      botAssignments,
+      this.continent
     );
 
     const nowMs = Date.now();

@@ -1,3 +1,8 @@
+import {
+  DEFAULT_EARTH_CONTINENT,
+  getContinentInfo,
+  type EarthContinentId
+} from '../config/themes';
 import type { PlayerIntent } from '../network/protocol';
 import { SkirmishBotAI } from '../simulation/botAi';
 import { createPlayerEconomy, recalculateEconomyStats } from '../simulation/economy';
@@ -55,6 +60,7 @@ export interface BotSlotAssignment {
  */
 export class AuthoritativeSimulation {
   readonly mode: MatchMode;
+  readonly continent: EarthContinentId;
   readonly activeSlots: OwnerId[];
   readonly planets: Record<PlanetId, PlanetWorldState>;
   readonly economies: Record<OwnerId, PlayerEconomy>;
@@ -73,18 +79,21 @@ export class AuthoritativeSimulation {
     callbacks: SimCallbacks,
     mode: MatchMode = '1v1',
     activeSlots?: OwnerId[],
-    botAssignments: BotSlotAssignment[] = []
+    botAssignments: BotSlotAssignment[] = [],
+    continent: EarthContinentId = DEFAULT_EARTH_CONTINENT
   ) {
+    this.continent = continent;
+    const contInfo = getContinentInfo(continent);
     this.activeSlots =
       activeSlots && activeSlots.length >= 2 ? [...activeSlots] : [...getActiveOwners(mode)];
     this.mode = deriveMatchModeFromSlots(this.activeSlots);
     this.callbacks = callbacks;
     this.bots = botAssignments
       .filter((b) => this.activeSlots.includes(b.owner))
-      .map((b) => new SkirmishBotAI(b.owner, b.difficulty));
+      .map((b) => new SkirmishBotAI(b.owner, b.difficulty, contInfo.cols, contInfo.rows));
     this.planets = {
-      earth: createPlanetWorld('earth', this.mode, this.activeSlots),
-      moon: createPlanetWorld('moon', this.mode, this.activeSlots)
+      earth: createPlanetWorld('earth', continent, this.activeSlots),
+      moon: createPlanetWorld('moon', continent, this.activeSlots)
     };
     this.economies = createOwnerRecord((o) => createPlayerEconomy(o));
     this.stats = createInitialMatchStats();
@@ -152,7 +161,7 @@ export class AuthoritativeSimulation {
   }
 
   delegateDisconnectedOwner(fromOwner: OwnerId, toOwner: OwnerId): boolean {
-    if (this.mode !== '2v2' || fromOwner === toOwner) return false;
+    if (this.mode === '1v1' || fromOwner === toOwner) return false;
     if (this.delegatedTo.get(fromOwner) === toOwner) return false;
     delegateOwnerAssetsToTeammate(
       fromOwner,
@@ -238,12 +247,9 @@ export class AuthoritativeSimulation {
     );
 
     for (const world of [this.planets.earth, this.planets.moon]) {
-      const lowPowerMap: Record<OwnerId, boolean> = {
-        player: this.economies.player.planets[world.planet].isLowPower,
-        ally: this.economies.ally.planets[world.planet].isLowPower,
-        opponent: this.economies.opponent.planets[world.planet].isLowPower,
-        opponent2: this.economies.opponent2.planets[world.planet].isLowPower
-      };
+      const lowPowerMap = createOwnerRecord(
+        (o) => this.economies[o].planets[world.planet].isLowPower
+      );
 
       syncFogOfWarIfDirty(
         world.fog.player,

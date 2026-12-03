@@ -7,7 +7,7 @@ import type {
   UnitEntity
 } from '../types/game';
 import { getUnitEffectiveSight } from './stealth';
-import { areAllies, getTeamCode } from './teams';
+import { areAllies, getTeamCode, getTeamOfOwner, TEAM_SLOTS_3V3 } from './teams';
 
 const CIRCLE_OFFSET_CACHE = new Map<number, Int16Array>();
 const PRECOMPUTED_RADII = [4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18];
@@ -75,8 +75,7 @@ function isEnemyMoonRevealed(enemyOwner: OwnerId, input: RevealEnemyMoonInput): 
 
 function buildLowPowerSig(teamRep: OwnerId, input: LowPowerInput): string {
   if (typeof input === 'boolean') return input ? '1' : '0';
-  const owners: OwnerId[] =
-    teamRep === 'player' || teamRep === 'ally' ? ['player', 'ally'] : ['opponent', 'opponent2'];
+  const owners = TEAM_SLOTS_3V3[getTeamOfOwner(teamRep)];
   return owners.map((o) => (input[o] ? '1' : '0')).join('');
 }
 

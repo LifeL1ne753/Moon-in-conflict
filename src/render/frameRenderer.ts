@@ -5,6 +5,7 @@ import {
   type SelectionOverlayState
 } from '../input/lassoGeometry';
 import type { ISimulationSession } from '../simulation/sessionInterface';
+import { createOwnerRecord } from '../simulation/teams';
 import { CombatRenderer } from './combatRenderer';
 import { FogRenderer } from './fogRenderer';
 import { MinimapRenderer } from './minimapRenderer';
@@ -67,18 +68,12 @@ export class BattlefieldRenderer {
       floatingTexts: world.floatingTexts,
       playerLowPower: session.economies.player.planets[world.planet].isLowPower,
       opponentLowPower: session.economies.opponent.planets[world.planet].isLowPower,
-      ownerLowPower: {
-        player: session.economies.player.planets[world.planet].isLowPower,
-        ally: session.economies.ally.planets[world.planet].isLowPower,
-        opponent: session.economies.opponent.planets[world.planet].isLowPower,
-        opponent2: session.economies.opponent2.planets[world.planet].isLowPower
-      },
-      ownerReactorProtected: {
-        player: Boolean(session.economies.player.reactorExplosionProtected),
-        ally: Boolean(session.economies.ally.reactorExplosionProtected),
-        opponent: Boolean(session.economies.opponent.reactorExplosionProtected),
-        opponent2: Boolean(session.economies.opponent2.reactorExplosionProtected)
-      },
+      ownerLowPower: createOwnerRecord(
+        (o) => session.economies[o].planets[world.planet].isLowPower
+      ),
+      ownerReactorProtected: createOwnerRecord((o) =>
+        Boolean(session.economies[o].reactorExplosionProtected)
+      ),
       ownerEconomies: session.economies,
       playerFog: world.fog.player,
       revealEnemyMoonHq

@@ -63,6 +63,8 @@ export class SkirmishBotAI {
   private readonly profile: BotDifficultyProfile;
   private readonly coreBuildOrder: BuildStep[];
   private readonly hqCenter: TileCoord;
+  private readonly mapCols: number;
+  private readonly mapRows: number;
   private readonly dxSign: number;
   private readonly dySign: number;
 
@@ -70,22 +72,36 @@ export class SkirmishBotAI {
   private waveCounter = 0;
   private unitCycleIndex = 0;
 
-  constructor(owner: OwnerId = 'opponent', difficulty: BotDifficulty = 'medium') {
+  constructor(
+    owner: OwnerId = 'opponent',
+    difficulty: BotDifficulty = 'medium',
+    mapCols = 200,
+    mapRows = 150
+  ) {
     this.owner = owner;
     this.difficulty = difficulty;
     this.profile = BOT_PROFILES[difficulty];
-    this.hqCenter = getSlotHqCenter(owner);
-    this.dxSign = this.hqCenter.tx < 100 ? 1 : -1;
-    this.dySign = this.hqCenter.ty < 75 ? 1 : -1;
-    const slotOffset = owner === 'player' ? 0.1 : owner === 'ally' ? 0.35 : owner === 'opponent' ? 0.6 : 0.85;
-    this.tickAccumulator = slotOffset;
+    this.mapCols = mapCols;
+    this.mapRows = mapRows;
+    this.hqCenter = getSlotHqCenter(owner, mapCols, mapRows);
+    this.dxSign = this.hqCenter.tx < mapCols * 0.5 ? 1 : -1;
+    this.dySign = this.hqCenter.ty < mapRows * 0.5 ? 1 : -1;
+    const slotOffsets: Record<OwnerId, number> = {
+      player: 0.1,
+      ally: 0.25,
+      ally2: 0.4,
+      opponent: 0.55,
+      opponent2: 0.7,
+      opponent3: 0.85
+    };
+    this.tickAccumulator = slotOffsets[owner];
     this.coreBuildOrder = this.buildCoreOrder();
   }
 
   private relTile(dx: number, dy: number): TileCoord {
     return {
-      tx: Math.max(4, Math.min(194, this.hqCenter.tx + dx * this.dxSign)),
-      ty: Math.max(4, Math.min(144, this.hqCenter.ty + dy * this.dySign))
+      tx: Math.max(4, Math.min(this.mapCols - 6, this.hqCenter.tx + dx * this.dxSign)),
+      ty: Math.max(4, Math.min(this.mapRows - 6, this.hqCenter.ty + dy * this.dySign))
     };
   }
 

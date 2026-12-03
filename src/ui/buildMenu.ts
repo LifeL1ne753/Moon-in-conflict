@@ -27,6 +27,10 @@ import type {
   PlanetId,
   PlayerEconomy
 } from '../types/game';
+import {
+  applyAccordionExpanded,
+  type BuildingMenuTabId
+} from './buildingContextActions';
 import { observeTopHudHeight } from './draggablePanel';
 
 export interface BuildMenuCallbacks {
@@ -35,6 +39,7 @@ export interface BuildMenuCallbacks {
   onResetWallStart: () => void;
   onConfirmPlacement: () => void;
   onCancelPlacement: () => void;
+  onToggleTab?: (tab: BuildingMenuTabId) => void;
 }
 
 interface BuildButtonRefs {
@@ -57,6 +62,7 @@ export class BuildMenuController {
   private readonly callbacks: BuildMenuCallbacks;
   private readonly topBar = document.getElementById('top-bar') as HTMLElement;
   private readonly menuRoot = document.getElementById('context-build-menu') as HTMLElement;
+  private readonly toggleBtn = document.getElementById('build-menu-toggle') as HTMLButtonElement;
   private readonly titleEl = document.getElementById('build-menu-title') as HTMLSpanElement;
   private readonly zoneTagEl = document.getElementById('build-menu-zone-tag') as HTMLSpanElement;
   private readonly listEl = document.getElementById('build-menu-list') as HTMLDivElement;
@@ -73,15 +79,28 @@ export class BuildMenuController {
   private currentContextKey = '';
   private playerColor: TeamColorPreset = TEAM_COLOR_PRESETS.cyan;
   private lastSyncKey = '';
+  private expanded = true;
 
   constructor(callbacks: BuildMenuCallbacks) {
     this.callbacks = callbacks;
     observeTopHudHeight(this.topBar);
 
+    this.toggleBtn.addEventListener('click', () => {
+      if (this.callbacks.onToggleTab) {
+        this.callbacks.onToggleTab('build');
+      } else {
+        this.setExpanded(!this.expanded);
+      }
+    });
     this.btnWallBend.addEventListener('click', () => callbacks.onToggleWallBend());
     this.btnWallReset.addEventListener('click', () => callbacks.onResetWallStart());
     this.btnConfirm.addEventListener('click', () => callbacks.onConfirmPlacement());
     this.btnCancel.addEventListener('click', () => callbacks.onCancelPlacement());
+  }
+
+  setExpanded(expanded: boolean): void {
+    this.expanded = expanded;
+    applyAccordionExpanded(this.menuRoot, this.toggleBtn, expanded);
   }
 
   setTeamColor(color: TeamColorPreset): void {
@@ -211,6 +230,9 @@ export class BuildMenuController {
       this.lastSyncKey = '';
     } else {
       this.menuRoot.classList.remove('hidden');
+      if (preview !== null && !this.expanded) {
+        this.setExpanded(true);
+      }
       const ctxKey = `${planet}|${provider.type}|${provider.id}`;
       if (ctxKey !== this.currentContextKey) {
         this.rebuildList(provider, planet);

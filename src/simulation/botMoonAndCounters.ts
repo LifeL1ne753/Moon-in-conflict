@@ -168,9 +168,9 @@ export function runBotMoonAndFusionStep(
 ): void {
   if (!profile.useMoon || simTimeSec < profile.moonStartSec) return;
 
-  const hqCenter = getSlotHqCenter(owner);
-  const dxSign = hqCenter.tx < 100 ? 1 : -1;
-  const dySign = hqCenter.ty < 75 ? 1 : -1;
+  const hqCenter = getSlotHqCenter(owner, earthMap.cols, earthMap.rows);
+  const dxSign = hqCenter.tx < earthMap.cols * 0.5 ? 1 : -1;
+  const dySign = hqCenter.ty < earthMap.rows * 0.5 ? 1 : -1;
 
   const ownEarthBuildings = earthBuildings.filter((b) => b.owner === owner && b.hp > 0);
   const earthConstructing = ownEarthBuildings.some((b) => b.status === 'constructing');

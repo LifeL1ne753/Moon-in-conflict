@@ -1,11 +1,17 @@
 import {
   EARTH_CONTINENT_LIST,
+  getContinentInfo,
   TEAM_COLOR_LIST,
   TEAM_COLOR_PRESETS,
   type EarthContinentId
 } from '../config/themes';
 import type { LobbyPlayerInfo, LobbyState } from '../network/protocol';
-import { formatMatchupLabel, getSlotCornerLabel, TEAM_SLOTS_2V2 } from '../simulation/teams';
+import {
+  formatMatchupLabel,
+  getAllowedTeamSlotsForContinent,
+  getSlotCornerLabel,
+  getSlotHqCenter
+} from '../simulation/teams';
 import type { BotDifficulty, OwnerId, SlotKind, TeamColorId, TeamId } from '../types/game';
 
 export interface RoomLobbyDomRefs {
@@ -38,9 +44,11 @@ export interface RoomLobbyRenderCallbacks {
 }
 
 /**
- * Rendert die einheitliche 4-Slot-Lobby (lokal wie online):
- * 2 Slots Team Links, 2 Slots Team Rechts, Bot/Spieler/Leer-Konfiguration,
- * exklusive 4-Farben-Wahl, Erdkontinent und Start ab 2 besetzten Slots (mind. 1 pro Team).
+ * Rendert die dynamische 2-/4-/6-Slot-Lobby (lokal wie online):
+ * - 6 Slots (3v3) auf großen Karten (300×300: Asien, Afrika, Nordamerika)
+ * - 4 Slots (2v2) auf mittleren Karten (250×200: Südamerika, Antarktika)
+ * - 2 Slots (1v1) auf kleinen Karten (200×150: Europa, Australien / Ozeanien)
+ * - 6 exklusive Teamfarben inkl. Smaragd-Grün & Polar-Weiß
  */
 export function renderRoomLobbyView(
   dom: RoomLobbyDomRefs,
@@ -49,6 +57,8 @@ export function renderRoomLobbyView(
   isLocal: boolean,
   callbacks: RoomLobbyRenderCallbacks
 ): void {
+  const contInfo = getContinentInfo(lobby.continent);
+  const maxSlots = contInfo.maxSlots;
   const occupied = lobby.players;
   const activeSlots = occupied.map((p) => p.slot);
   const matchup = formatMatchupLabel(activeSlots);
@@ -57,8 +67,10 @@ export function renderRoomLobbyView(
   const humans = occupied.filter((p) => p.kind === 'human');
 
   dom.modeBadge.textContent = `${isLocal ? 'LOKAL' : 'ONLINE'} · ${matchup}`;
-  dom.roomCodeLabel.textContent = isLocal ? 'Modus' : 'Raum-Code';
-  dom.roomCodeValue.textContent = isLocal ? '4-SLOT-LOBBY' : lobby.roomCode;
+  dom.roomCodeLabel.textContent = isLocal ? 'Kartengröße' : 'Raum-Code';
+  dom.roomCodeValue.textContent = isLocal
+    ? `${contInfo.cols}×${contInfo.rows} (${maxSlots} Slots)`
+    : lobby.roomCode;
   dom.copyActions.classList.toggle('hidden', isLocal);
   dom.btnLeave.textContent = isLocal ? 'Zurück ins Menü' : 'Raum verlassen';
 
@@ -79,10 +91,18 @@ export function renderRoomLobbyView(
     dom.statusBanner.textContent =
       'Beide Teams (Links & Rechts) benötigen mindestens 1 besetzten Slot.';
   } else if (!isLocal && humans.length >= 2 && !allHumansReady) {
-    dom.statusBanner.textContent = `${matchup} (${occupied.length}/4 Slots) – alle Spieler klicken auf "Bereit", um zu starten.`;
+    dom.statusBanner.textContent = `${matchup} (${occupied.length}/${maxSlots} Slots · ${contInfo.name}) – alle Spieler klicken auf "Bereit", um zu starten.`;
   } else {
-    dom.statusBanner.textContent = `${matchup} startklar (${occupied.length}/4 Slots · Team Links ${leftCount} vs. Team Rechts ${rightCount})`;
+    dom.statusBanner.textContent = `${matchup} startklar (${occupied.length}/${maxSlots} Slots · ${contInfo.name} ${contInfo.cols}×${contInfo.rows} · Mond ${contInfo.cols}×${contInfo.rows})`;
   }
+
+  const leftSlots = getAllowedTeamSlotsForContinent('teamLeft', lobby.continent);
+  const rightSlots = getAllowedTeamSlotsForContinent('teamRight', lobby.continent);
+  const formatTeamHqs = (slots: readonly OwnerId[]) =>
+    `HQs: ${slots.map((s) => {
+      const c = getSlotHqCenter(s, contInfo.cols, contInfo.rows);
+      return `(${c.tx}, ${c.ty})`;
+    }).join(' · ')}`;
 
   dom.playersGrid.innerHTML = '';
   dom.playersGrid.className = 'team-columns-grid';
@@ -91,7 +111,10 @@ export function renderRoomLobbyView(
       lobby,
       'teamLeft',
       'Team Links',
-      'HQs: (30, 119) & (30, 30)',
+      formatTeamHqs(leftSlots),
+      leftSlots,
+      contInfo.cols,
+      contInfo.rows,
       selfSlot,
       self?.team,
       isHost,
@@ -104,7 +127,10 @@ export function renderRoomLobbyView(
       lobby,
       'teamRight',
       'Team Rechts',
-      'HQs: (169, 30) & (169, 119)',
+      formatTeamHqs(rightSlots),
+      rightSlots,
+      contInfo.cols,
+      contInfo.rows,
       selfSlot,
       self?.team,
       isHost,
@@ -126,7 +152,7 @@ export function renderRoomLobbyView(
     btn.innerHTML = `
       <span class="preset-dot"></span>
       <span>${preset.name}</span>
-      ${takenBy ? `<span class="preset-lock-tag">${escapeHtml(takenBy.name.slice(0, 11))}</span>` : ''}
+      ${takenBy ? `<span class="preset-lock-tag">${escapeHtml(takenBy.name.slice(0, 10))}</span>` : ''}
     `;
     if (!takenBy && !isMine) {
       btn.addEventListener('click', () => callbacks.onSelectColor(preset.id));
@@ -135,8 +161,8 @@ export function renderRoomLobbyView(
   }
 
   dom.continentHint.textContent = isHost
-    ? 'Auswahl (identische Spielbalance)'
-    : 'Wird vom Sitzungshost gewählt';
+    ? `Sortiert nach Größe · bestimmt Kartengröße & Slots (${contInfo.cols}×${contInfo.rows})`
+    : `Vom Host gewählt · ${contInfo.cols}×${contInfo.rows} (${maxSlots} Slots)`;
   dom.onlineContinentGrid.innerHTML = '';
   for (const cont of EARTH_CONTINENT_LIST) {
     const btn = document.createElement('button');
@@ -145,7 +171,16 @@ export function renderRoomLobbyView(
     btn.disabled = !isHost;
     btn.style.setProperty('--c-ground', cont.swatchGround);
     btn.style.setProperty('--c-mountain', cont.swatchMountain);
-    btn.innerHTML = `<span class="continent-swatch"></span><span><div class="continent-name">${cont.name}</div><div class="continent-sub">${cont.subtitle}</div></span>`;
+    btn.innerHTML = `
+      <span class="continent-swatch"></span>
+      <span class="continent-meta">
+        <span class="continent-top-row">
+          <span class="continent-name">${cont.name}</span>
+          <span class="continent-size-badge size-${cont.sizePreset}">${cont.sizeTag}</span>
+        </span>
+        <span class="continent-sub">${cont.subtitle}</span>
+      </span>
+    `;
     if (isHost) {
       btn.addEventListener('click', () => callbacks.onSelectContinent(cont.id));
     }
@@ -169,13 +204,15 @@ function buildTeamColumn(
   team: TeamId,
   title: string,
   sub: string,
+  slots: readonly OwnerId[],
+  cols: number,
+  rows: number,
   selfSlot: OwnerId | null,
   selfTeam: TeamId | undefined,
   isHost: boolean,
   isLocal: boolean,
   callbacks: RoomLobbyRenderCallbacks
 ): HTMLDivElement {
-  const slots = TEAM_SLOTS_2V2[team];
   const teamPlayers = lobby.players.filter((p) => p.team === team);
   const isOwnTeam = selfTeam === team;
   const hasFreeSlot = slots.some((s) => !lobby.players.some((p) => p.slot === s));
@@ -185,7 +222,7 @@ function buildTeamColumn(
 
   const header = document.createElement('div');
   header.className = 'team-column-header';
-  header.innerHTML = `<div><div class="team-column-title">${title} (${teamPlayers.length}/2)</div><div class="team-column-sub">${sub}</div></div>`;
+  header.innerHTML = `<div><div class="team-column-title">${title} (${teamPlayers.length}/${slots.length})</div><div class="team-column-sub">${sub}</div></div>`;
 
   if (!isLocal) {
     const btnJoin = document.createElement('button');
@@ -201,7 +238,7 @@ function buildTeamColumn(
   col.appendChild(header);
 
   for (const slot of slots) {
-    col.appendChild(buildSlotCard(lobby, slot, selfSlot, isHost, isLocal, callbacks));
+    col.appendChild(buildSlotCard(lobby, slot, cols, rows, selfSlot, isHost, isLocal, callbacks));
   }
   return col;
 }
@@ -209,6 +246,8 @@ function buildTeamColumn(
 function buildSlotCard(
   lobby: LobbyState,
   slot: OwnerId,
+  cols: number,
+  rows: number,
   selfSlot: OwnerId | null,
   isHost: boolean,
   isLocal: boolean,
@@ -217,7 +256,7 @@ function buildSlotCard(
   const p = lobby.players.find((item) => item.slot === slot);
   const card = document.createElement('div');
   card.className = `player-slot-card${slot === selfSlot ? ' is-self' : ''}${p?.kind === 'bot' ? ' is-bot' : ''}`;
-  const cornerText = getSlotCornerLabel(slot, '2v2');
+  const cornerText = getSlotCornerLabel(slot, cols, rows);
 
   const topRow = document.createElement('div');
   topRow.className = 'player-slot-top';
@@ -266,7 +305,6 @@ function buildSlotCard(
   }
   card.appendChild(topRow);
 
-  // Host / Lokal: Slot-Steuerung (Leer / Bot Leicht / Bot Mittel / Bot Schwer + Bot-Farbe)
   const canHostConfigure = isHost && (!p || p.kind === 'bot');
   if (canHostConfigure) {
     card.appendChild(buildSlotControlsRow(lobby, slot, p, callbacks));
@@ -287,8 +325,7 @@ function buildSlotControlsRow(
   const select = document.createElement('select');
   select.className = 'slot-kind-select';
   select.setAttribute('aria-label', `Slot-Belegung ${slot}`);
-  const currentValue =
-    !existing ? 'empty' : `bot:${existing.botDifficulty ?? 'medium'}`;
+  const currentValue = !existing ? 'empty' : `bot:${existing.botDifficulty ?? 'medium'}`;
 
   for (const [val, label] of [
     ['empty', 'Leer'],

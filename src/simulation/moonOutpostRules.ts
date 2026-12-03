@@ -122,6 +122,6 @@ export function pickOrbitalLandingPoint(
     return { x: cx * ts, y: cy * ts };
   }
 
-  const fallback = getSlotHqCenter(owner);
+  const fallback = getSlotHqCenter(owner, map.cols, map.rows);
   return { x: (fallback.tx + 0.5) * ts, y: (fallback.ty + 0.5) * ts };
 }

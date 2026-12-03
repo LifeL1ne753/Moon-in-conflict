@@ -13,7 +13,7 @@
     <meta name="apple-mobile-web-app-title" content="Moon in Conflict" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <title>Moon in Conflict – Taktisches RTS (1vComputer, 1v1 &amp; 2v2)</title>
+    <title>Moon in Conflict – Taktisches RTS (1v1, 2v2 &amp; 3v3)</title>
   </head>
   <body>
     <div id="app">
@@ -30,7 +30,7 @@
           <span id="online-room-badge" class="online-badge hidden">1v1</span>
 
           <div class="planet-switcher" role="group" aria-label="Schauplatz wechseln (TAB)">
-            <button id="btn-planet-earth" class="planet-btn active" type="button" title="Erde (Europa) · TAB">
+            <button id="btn-planet-earth" class="planet-btn active" type="button" title="Erde (Asien) · TAB">
               ERDE<span id="alert-dot-earth" class="alert-dot hidden"></span>
             </button>
             <button id="btn-planet-moon" class="planet-btn" type="button" title="Mond (Kraterbecken) · TAB">
@@ -92,11 +92,11 @@
         </div>
       </header>
 
-      <!-- 2v2 Team-Logistik-Menü (HQ-zu-HQ-Versorgungstransporter) -->
-      <aside id="team-menu-panel" class="hud-panel team-menu-panel hidden" aria-label="2v2 Team-Logistik">
+      <!-- Team-Logistik-Menü (HQ-zu-HQ-Versorgungstransporter) -->
+      <aside id="team-menu-panel" class="hud-panel team-menu-panel hidden" aria-label="Team-Logistik">
         <div class="team-menu-header">
           <div>
-            <div class="team-menu-title">TEAM-LOGISTIK (2v2)</div>
+            <div class="team-menu-title">TEAM-LOGISTIK</div>
             <div id="team-menu-mate" class="team-menu-mate">Teamkollege: —</div>
           </div>
           <button id="btn-team-menu-close" class="hud-btn icon-btn" type="button" aria-label="Schließen">✕</button>
@@ -136,30 +136,50 @@
           </div>
         </aside>
 
-        <aside id="context-build-menu" class="hud-panel hidden" aria-label="Kontext-Baumenü">
-          <div class="recruit-header">
+        <aside id="context-build-menu" class="hud-panel accordion-panel hidden" aria-label="Kontext-Baumenü">
+          <button id="build-menu-toggle" class="accordion-tab-header" type="button" aria-expanded="true">
             <span id="build-menu-title" class="recruit-title">BAUMENÜ · HQ</span>
-            <span id="build-menu-zone-tag" class="recruit-hint">41×41 Zone</span>
-          </div>
-          <div id="build-menu-list" class="build-menu-list"></div>
+            <span class="accordion-tab-right">
+              <span id="build-menu-zone-tag" class="recruit-hint">41×41 Zone</span>
+              <span class="accordion-chevron" aria-hidden="true">▾</span>
+            </span>
+          </button>
+          <div id="build-menu-list" class="build-menu-list accordion-tab-body"></div>
         </aside>
 
-        <aside id="recruitment-panel" class="hud-panel hidden" aria-label="Einheiten-Rekrutierung">
-          <div class="recruit-header">
-            <span id="recruitment-title" class="recruit-title">REKRUTIERUNG</span>
-            <span class="recruit-hint">Tippen = Bauen</span>
-          </div>
-          <div id="recruitment-list" class="recruit-list"></div>
+        <aside id="recruitment-panel" class="hud-panel accordion-panel hidden" aria-label="Einheiten-Rekrutierung">
+          <button id="recruitment-toggle" class="accordion-tab-header" type="button" aria-expanded="true">
+            <span id="recruitment-title" class="recruit-title">TRUPPEN</span>
+            <span class="accordion-tab-right">
+              <span id="recruitment-badge" class="recruit-hint">Rekrutieren</span>
+              <span class="accordion-chevron" aria-hidden="true">▾</span>
+            </span>
+          </button>
+          <div id="recruitment-list" class="recruit-list accordion-tab-body"></div>
         </aside>
 
         <div id="production-queue-bar" class="hud-panel hidden" aria-label="Produktions-Warteschlange"></div>
 
-        <aside id="building-upgrade-panel" class="hud-panel hidden" aria-label="Gebäude-Ausbau und Erweiterungen">
-          <div class="recruit-header">
-            <span id="building-upgrade-title" class="recruit-title">AUSBAU</span>
-            <span id="building-upgrade-level" class="recruit-hint">Stufe 1/3</span>
-          </div>
-          <div id="building-upgrade-body" class="upgrade-panel-body"></div>
+        <aside id="building-upgrade-panel" class="hud-panel accordion-panel hidden" aria-label="Gebäude-Upgrades">
+          <button id="building-upgrade-toggle" class="accordion-tab-header" type="button" aria-expanded="false">
+            <span id="building-upgrade-title" class="recruit-title">GEBÄUDE-UPGRADES</span>
+            <span class="accordion-tab-right">
+              <span id="building-upgrade-level" class="recruit-hint">Stufe 1/3</span>
+              <span class="accordion-chevron" aria-hidden="true">▸</span>
+            </span>
+          </button>
+          <div id="building-upgrade-body" class="upgrade-panel-body accordion-tab-body"></div>
+        </aside>
+
+        <aside id="building-extensions-panel" class="hud-panel accordion-panel hidden" aria-label="Gebäudeerweiterungen und Forschung">
+          <button id="building-extensions-toggle" class="accordion-tab-header" type="button" aria-expanded="false">
+            <span id="building-extensions-title" class="recruit-title">ERWEITERUNGEN</span>
+            <span class="accordion-tab-right">
+              <span id="building-extensions-badge" class="recruit-hint">0/0</span>
+              <span class="accordion-chevron" aria-hidden="true">▸</span>
+            </span>
+          </button>
+          <div id="building-extensions-body" class="upgrade-panel-body accordion-tab-body"></div>
         </aside>
 
         <aside id="selected-units-panel" class="hud-panel hidden" aria-label="Ausgewählte Einheiten">
@@ -272,14 +292,14 @@
         </div>
       </section>
 
-      <!-- Start Menu & 1v1 Multiplayer Lobby Overlay -->
-      <section id="lobby-overlay" aria-label="Startmenü und 1v1-Lobby">
+      <!-- Start Menu & Multiplayer Lobby Overlay -->
+      <section id="lobby-overlay" aria-label="Startmenü und Multiplayer-Lobby">
         <div class="lobby-shell">
           <div class="lobby-hero">
             <div class="lobby-eyebrow">CLEAN TACTICAL SCI-FI · 90° TOP-DOWN RTS</div>
             <h1 class="lobby-title">MOON IN CONFLICT</h1>
             <p class="lobby-subtitle">
-              200×150 Erde &amp; Mond · Autonome Erzsammler · 2-Stufen-Fog-of-War · 1vComputer, 1v1 &amp; 2v2 Online
+              7 Erdkontinente &amp; 3 Mondgrößen (200×150 bis 300×300) · 1v1, 2v2 &amp; 3v3 · 6 exklusive Teamfarben
             </p>
           </div>
 
@@ -297,15 +317,15 @@
           <div id="menu-view" class="mode-grid">
             <div class="lobby-card">
               <div class="lobby-card-header">
-                <h2 class="lobby-card-title">Lokales Spiel (4-Slot-Lobby)</h2>
+                <h2 class="lobby-card-title">Lokales Spiel (bis 6 Slots)</h2>
                 <span class="mode-tag">Sofortspiel</span>
               </div>
               <p class="lobby-card-desc">
-                Konfiguriere frei 2–4 Slots (1vBot, 1v2-Bots, 2v1, 2v2) mit Bots in 3 Schwierigkeitsgraden (Leicht, Mittel, Schwer), exklusiven Farben und Erdkontinent.
+                Wähle einen der 7 Erdkontinente (Groß 300×300 bis 3v3, Mittel 250×200 bis 2v2, Klein 200×150 1v1), konfiguriere Bots (Leicht/Mittel/Schwer) und 6 exklusive Teamfarben.
               </p>
 
               <button id="btn-start-local" class="lobby-primary-btn" type="button">
-                Lokale 4-Slot-Lobby öffnen
+                Lokale Lobby öffnen
               </button>
             </div>
 
@@ -315,7 +335,7 @@
                 <span class="mode-tag mode-tag-online">Autoritativer Server</span>
               </div>
               <p class="lobby-card-desc">
-                Erstelle eine einheitliche 4-Slot-Lobby (Start ab 2 Slots: 1v1, 1v2, 2v2, inkl. Bots Leicht/Mittel/Schwer) oder tritt per Raum-Code/Link bei.
+                Erstelle eine dynamische 2-/4-/6-Slot-Lobby (1v1, 2v2 &amp; 3v3, inkl. Bots Leicht/Mittel/Schwer &amp; 6 Farben) oder tritt per Raum-Code/Link bei.
               </p>
 
               <div>
@@ -330,7 +350,7 @@
               </div>
 
               <button id="btn-create-room" class="lobby-primary-btn" type="button">
-                4-Slot-Raum erstellen
+                Online-Raum erstellen
               </button>
 
               <div class="lobby-divider">oder Raum beitreten</div>
@@ -362,7 +382,7 @@
             </div>
           </div>
 
-          <!-- View B: Unified 4-Slot Room Lobby (Local & Online) -->
+          <!-- View B: Dynamic 2/4/6-Slot Room Lobby (Local & Online) -->
           <div id="room-lobby-view" class="lobby-card hidden">
             <div class="room-header-bar">
               <div id="lobby-room-code-box" class="room-code-box">
@@ -380,22 +400,22 @@
               Mindestens 2 Slots besetzen (Spieler oder Bot)...
             </div>
 
+            <div>
+              <div class="field-label">
+                <span>Erdkontinent &amp; Kartengröße (7 Kontinente)</span>
+                <span id="lobby-continent-hint">Host-Auswahl</span>
+              </div>
+              <div id="lobby-continent-grid" class="continent-grid"></div>
+            </div>
+
             <div id="lobby-players-grid" class="team-columns-grid"></div>
 
             <div>
               <div class="field-label">
-                <span>Deine exklusive Spielerfarbe (4 Presets)</span>
+                <span>Deine exklusive Spielerfarbe (6 Presets)</span>
                 <span>Jede Farbe nur 1× pro Match</span>
               </div>
               <div id="lobby-color-grid" class="preset-color-grid"></div>
-            </div>
-
-            <div>
-              <div class="field-label">
-                <span>Erdkontinent / Terrain-Theme</span>
-                <span id="lobby-continent-hint">Host-Auswahl</span>
-              </div>
-              <div id="lobby-continent-grid" class="continent-grid"></div>
             </div>
 
             <div class="room-footer-actions">
@@ -414,7 +434,7 @@
           </div>
 
           <footer class="lobby-version-footer" aria-label="Spielversion">
-            Version <span id="lobby-app-version">3.0</span>
+            Version <span id="lobby-app-version">3.2</span>
           </footer>
         </div>
       </section>

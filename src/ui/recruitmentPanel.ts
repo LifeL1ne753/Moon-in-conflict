@@ -11,35 +11,49 @@ import { getEffectiveUnitCost, getUnitFirepowerMultiplier } from '../simulation/
 import { getPlanetMetal } from '../simulation/economy';
 import type { BuildingEntity, PlayerEconomy } from '../types/game';
 import {
+  applyAccordionExpanded,
   buildProductionQueueKey,
   renderProductionQueueBand,
-  type BuildingContextCallbacks
+  type BuildingContextCallbacks,
+  type BuildingMenuTabId
 } from './buildingContextActions';
 
 /**
- * Steuert das kompakte Einheiten-Rekrutierungsmenü direkt unter der Minimap (oben rechts)
+ * Steuert den aufklappbaren Truppen-/Rekrutierungs-Reiter direkt unter der Minimap
  * inklusive gecachter Top-Down-Einheitengrafik, Name, Metallkosten und separatem
- * Warteschlangen-Band direkt darunter, damit Buttons beim Hinzufügen/Abbrechen nicht verrutschen.
+ * Warteschlangen-Band direkt darunter.
  */
 export class RecruitmentPanelController {
   private readonly panel = document.getElementById('recruitment-panel') as HTMLElement;
+  private readonly toggleBtn = document.getElementById('recruitment-toggle') as HTMLButtonElement;
   private readonly titleEl = document.getElementById('recruitment-title') as HTMLSpanElement;
+  private readonly badgeEl = document.getElementById('recruitment-badge') as HTMLSpanElement;
   private readonly listEl = document.getElementById('recruitment-list') as HTMLDivElement;
   private readonly queueBar = document.getElementById('production-queue-bar') as HTMLDivElement;
 
   private readonly callbacks: BuildingContextCallbacks;
+  private readonly onToggleTab: (tab: BuildingMenuTabId) => void;
   private playerColor: TeamColorPreset = TEAM_COLOR_PRESETS.cyan;
   private lastMenuKey = '';
   private lastQueueKey = '';
 
-  constructor(callbacks: BuildingContextCallbacks) {
+  constructor(
+    callbacks: BuildingContextCallbacks,
+    onToggleTab: (tab: BuildingMenuTabId) => void
+  ) {
     this.callbacks = callbacks;
+    this.onToggleTab = onToggleTab;
+    this.toggleBtn.addEventListener('click', () => this.onToggleTab('recruit'));
   }
 
   setTeamColor(color: TeamColorPreset): void {
     if (this.playerColor.id === color.id) return;
     this.playerColor = color;
     this.lastMenuKey = '';
+  }
+
+  setExpanded(expanded: boolean): void {
+    applyAccordionExpanded(this.panel, this.toggleBtn, expanded);
   }
 
   clear(): void {
@@ -55,7 +69,7 @@ export class RecruitmentPanelController {
     }
   }
 
-  sync(building: BuildingEntity | null, economy: PlayerEconomy): void {
+  sync(building: BuildingEntity | null, economy: PlayerEconomy, expanded: boolean): void {
     if (!building || building.status !== 'completed') {
       this.clear();
       return;
@@ -66,6 +80,12 @@ export class RecruitmentPanelController {
       this.clear();
       return;
     }
+
+    this.setExpanded(expanded);
+    this.badgeEl.textContent =
+      building.productionQueue.length > 0
+        ? `Warteschl. ${building.productionQueue.length}/6`
+        : `${producibleUnits.length} Typen`;
 
     const planetMetal = getPlanetMetal(economy, building.planet);
     const metalBucket = Math.floor(planetMetal / 10);
@@ -89,7 +109,7 @@ export class RecruitmentPanelController {
     units: UnitTypeId[],
     economy: PlayerEconomy
   ): void {
-    this.titleEl.textContent = BUILDING_DISPLAY_NAMES[building.type].toUpperCase();
+    this.titleEl.textContent = `TRUPPEN · ${BUILDING_DISPLAY_NAMES[building.type].toUpperCase()}`;
     this.listEl.innerHTML = '';
     this.panel.classList.remove('hidden');
 

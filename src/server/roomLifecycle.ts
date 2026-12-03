@@ -1,5 +1,5 @@
 import { DISCONNECT_GRACE_SEC } from '../network/protocol';
-import { getEnemyTeam, getTeamMembers, getTeammateInActiveSlots } from '../simulation/teams';
+import { getEnemyTeam, getTeammatesInActiveSlots, TEAM_SLOTS_3V3 } from '../simulation/teams';
 import type { MatchMode, OwnerId } from '../types/game';
 import type { AuthoritativeSimulation } from './authoritativeSim';
 import { broadcastToastToRoom, sendRoomJoinedToSeat } from './roomMessaging';
@@ -34,7 +34,11 @@ export function processSeatLeave(ctx: RoomDisconnectContext, seat: RoomSeat): vo
     seat.ws = null;
     const nowMs = Date.now();
 
-    const mateSlot = getTeammateInActiveSlots(seat.slot, ctx.sim.activeSlots);
+    const mateSlot =
+      getTeammatesInActiveSlots(seat.slot, ctx.sim.activeSlots).find((m) => {
+        const ms = ctx.seats[m];
+        return Boolean(ms && ms.kind === 'human' && ms.connected);
+      }) ?? null;
     const mateSeat = mateSlot ? ctx.seats[mateSlot] : null;
     if (mateSeat && mateSeat.kind === 'human' && mateSeat.connected) {
       ctx.sim.delegateDisconnectedOwner(seat.slot, mateSeat.slot);
@@ -97,7 +101,7 @@ export function resolveRoomGraceTimeout(ctx: RoomDisconnectContext, nowMs: numbe
   ctx.clearPause();
 
   const teamHasActiveMember = (team: 'teamLeft' | 'teamRight') =>
-    getTeamMembers(team, '2v2').some((s) => {
+    TEAM_SLOTS_3V3[team].some((s) => {
       const seat = ctx.seats[s];
       return Boolean(seat && (seat.kind === 'bot' || seat.connected));
     });
@@ -134,7 +138,11 @@ export function resolveRoomGraceTimeout(ctx: RoomDisconnectContext, nowMs: numbe
 
   for (const seat of getHumanSeats(ctx.seats)) {
     if (seat.connected) continue;
-    const mateSlot = getTeammateInActiveSlots(seat.slot, ctx.sim.activeSlots);
+    const mateSlot =
+      getTeammatesInActiveSlots(seat.slot, ctx.sim.activeSlots).find((m) => {
+        const ms = ctx.seats[m];
+        return Boolean(ms && ms.kind === 'human' && ms.connected);
+      }) ?? null;
     const mateSeat = mateSlot ? ctx.seats[mateSlot] : null;
     if (
       mateSeat &&

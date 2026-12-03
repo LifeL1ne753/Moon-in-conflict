@@ -138,6 +138,7 @@ export function runBotStagingAndWaves(
     profile.waveMin + (waveCounter % (profile.waveMax - profile.waveMin + 1));
   if (idleStaged.length < targetWaveSize) return waveCounter;
 
+  const mapCenter = { x: map.worldWidth * 0.5, y: map.worldHeight * 0.5 };
   const wave = idleStaged.slice(0, targetWaveSize);
   if (waveCounter === 0 && profile.useOutpost) {
     const ownMid = map.oreDeposits
@@ -149,10 +150,10 @@ export function runBotStagingAndWaves(
       )[0];
     const dest = ownMid
       ? { x: (ownMid.topLeft.tx + 1) * ts, y: (ownMid.topLeft.ty + 1) * ts }
-      : { x: 100 * ts, y: 75 * ts };
+      : mapCenter;
     issueMoveOrder(wave, dest, map, pathfinder);
   } else if (waveCounter === 1) {
-    issueMoveOrder(wave, { x: 100 * ts, y: 75 * ts }, map, pathfinder);
+    issueMoveOrder(wave, mapCenter, map, pathfinder);
   } else {
     const enemyBuildings = allBuildings.filter((b) => areEnemies(owner, b.owner) && b.hp > 0);
     const enemyTarget =
@@ -161,7 +162,7 @@ export function runBotStagingAndWaves(
       enemyBuildings[0];
     issueMoveOrder(
       wave,
-      enemyTarget ? getBuildingCenterPx(enemyTarget, ts) : { x: 100 * ts, y: 75 * ts },
+      enemyTarget ? getBuildingCenterPx(enemyTarget, ts) : mapCenter,
       map,
       pathfinder
     );
