@@ -1,24 +1,23 @@
-import {
-  BUILDING_DISPLAY_NAMES,
-  getUnitDefinition,
-  UNIT_COUNTER_HINTS,
-  UNIT_DISPLAY_NAMES
-} from '../config';
+import type { Camera2D } from '../camera/camera';
+import { BUILDING_DISPLAY_NAMES, type UnitTypeId } from '../config';
 import {
   EARTH_CONTINENT_THEMES,
   TEAM_COLOR_PRESETS,
-  type EarthContinentId
+  type EarthContinentId,
+  type TeamColorPreset
 } from '../config/themes';
 import type { PauseStatePayload } from '../network/protocol';
-import { HARVESTER_STATE_LABELS } from '../simulation/harvester';
-import { getTransportCapacityInfo } from '../simulation/transport';
+import { getPlanetHe3, getPlanetMetal, getPlanetMetalIncomeRate } from '../simulation/economy';
 import type {
   BuildingEntity,
+  CombatAlarmEvent,
+  MatchMode,
   MatchResult,
   OrbitalTransitMission,
   PlanetAlert,
   PlanetId,
   PlayerEconomy,
+  SupplyCargoKind,
   TeamColorId,
   UnitEntity
 } from '../types/game';
@@ -28,11 +27,15 @@ import {
   renderBuildingContextActions,
   type BuildingContextCallbacks
 } from './buildingContextActions';
+import { CombatAlarmController } from './combatAlarm';
 import { FullscreenController } from './fullscreen';
 import { HudOverlayController } from './hudOverlays';
 import { RecruitmentPanelController } from './recruitmentPanel';
+import { SelectedUnitsPanelController } from './selectedUnitsPanel';
+import { TeamMenuController } from './teamMenu';
 import {
   buildUnitContextKey,
+  formatUnitSelectionSummary,
   renderUnitContextActions,
   type UnitContextCallbacks
 } from './unitContextActions';
@@ -40,6 +43,9 @@ import {
 export interface HudCallbacks extends UnitContextCallbacks, BuildingContextCallbacks {
   onColorChange: (color: TeamColorId) => void;
   onSwitchPlanet: (planet: PlanetId) => void;
+  onSendTeamSupply: (cargoKind: SupplyCargoKind, amount: number) => void;
+  onJumpToCombat: (planet: PlanetId, x: number, y: number) => void;
+  onFilterUnitType: (type: UnitTypeId) => void;
   onOpenOrbitView: () => void;
   onToggleGrid: () => void;
   onZoomIn: () => void;
@@ -59,12 +65,16 @@ export class HudController {
   private readonly callbacks: HudCallbacks;
   private readonly overlays: HudOverlayController;
   private readonly recruitment: RecruitmentPanelController;
+  private readonly selectedUnitsPanel: SelectedUnitsPanelController;
+  private readonly combatAlarm: CombatAlarmController;
+  private readonly teamMenu: TeamMenuController;
 
   private readonly btnPlanetEarth = document.getElementById('btn-planet-earth') as HTMLButtonElement;
   private readonly btnPlanetMoon = document.getElementById('btn-planet-moon') as HTMLButtonElement;
   private readonly alertDotEarth = document.getElementById('alert-dot-earth') as HTMLSpanElement;
   private readonly alertDotMoon = document.getElementById('alert-dot-moon') as HTMLSpanElement;
 
+  private readonly metalLabel = document.getElementById('res-metal-label') as HTMLSpanElement;
   private readonly metalValue = document.getElementById('res-metal-value') as HTMLSpanElement;
   private readonly metalRate = document.getElementById('res-metal-rate') as HTMLSpanElement;
   private readonly energyPill = document.getElementById('res-energy-pill') as HTMLDivElement;
@@ -72,8 +82,13 @@ export class HudController {
   private readonly energyBalance = document.getElementById('res-energy-balance') as HTMLSpanElement;
   private readonly energyDetail = document.getElementById('res-energy-detail') as HTMLSpanElement;
   private readonly lowPowerBadge = document.getElementById('res-low-power-badge') as HTMLSpanElement;
+  private readonly he3Label = document.getElementById('res-he3-label') as HTMLSpanElement;
   private readonly he3Value = document.getElementById('res-he3-value') as HTMLSpanElement;
   private readonly he3Boost = document.getElementById('res-he3-boost') as HTMLSpanElement;
+  private readonly otherPlanetPill = document.getElementById('res-other-planet-pill') as HTMLButtonElement;
+  private readonly otherLabel = document.getElementById('res-other-label') as HTMLSpanElement;
+  private readonly otherMetal = document.getElementById('res-other-metal') as HTMLSpanElement;
+  private readonly otherHe3 = document.getElementById('res-other-he3') as HTMLSpanElement;
   private readonly orbitalPill = document.getElementById('orbital-transit-pill') as HTMLDivElement;
 
   private readonly btnOrbitView = document.getElementById('btn-orbit-view') as HTMLButtonElement;
@@ -101,6 +116,7 @@ export class HudController {
   private readonly btnLeaveMatch = document.getElementById('btn-leave-match') as HTMLButtonElement;
 
   private readonly colorButtons: HTMLButtonElement[];
+  private activePlanetCache: PlanetId = 'earth';
   private lassoPointerId: number | null = null;
   private lastZoomText = '';
   private lastResourceKey = '';
@@ -110,11 +126,17 @@ export class HudController {
     this.callbacks = callbacks;
     this.overlays = new HudOverlayController(callbacks);
     this.recruitment = new RecruitmentPanelController(callbacks);
+    this.selectedUnitsPanel = new SelectedUnitsPanelController((t) => callbacks.onFilterUnitType(t));
+    this.combatAlarm = new CombatAlarmController((p, x, y) => callbacks.onJumpToCombat(p, x, y));
+    this.teamMenu = new TeamMenuController((kind, amount) => callbacks.onSendTeamSupply(kind, amount));
     new FullscreenController(this.btnFullscreen, (msg, variant) => this.showToast(msg, variant));
     this.colorButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.color-swatch'));
 
     this.btnPlanetEarth.addEventListener('click', () => callbacks.onSwitchPlanet('earth'));
     this.btnPlanetMoon.addEventListener('click', () => callbacks.onSwitchPlanet('moon'));
+    this.otherPlanetPill.addEventListener('click', () =>
+      callbacks.onSwitchPlanet(this.activePlanetCache === 'earth' ? 'moon' : 'earth')
+    );
     this.btnOrbitView.addEventListener('click', () => callbacks.onOpenOrbitView());
     this.btnGrid.addEventListener('click', () => callbacks.onToggleGrid());
     this.btnZoomIn.addEventListener('click', () => callbacks.onZoomIn());
@@ -123,7 +145,6 @@ export class HudController {
     this.btnJumpHq.addEventListener('click', () => callbacks.onJumpHq());
     this.btnJumpCenter.addEventListener('click', () => callbacks.onJumpCenter());
     this.btnJumpEnemy.addEventListener('click', () => callbacks.onJumpEnemyHq());
-
     this.btnDeselect.addEventListener('click', () => callbacks.onDeselect());
     this.btnLeaveMatch.addEventListener('click', () => callbacks.onLeaveMatch());
 
@@ -165,23 +186,43 @@ export class HudController {
     root.style.setProperty('--team-glow', preset.glow);
     root.style.setProperty('--team-highlight', preset.highlight);
     this.recruitment.setTeamColor(preset);
-
+    this.selectedUnitsPanel.setTeamColor(preset);
     for (const btn of this.colorButtons) {
       btn.classList.toggle('active', btn.dataset.color === colorId);
     }
   }
 
-  setGridVisible(visible: boolean): void {
-    this.btnGrid.classList.toggle('active', visible);
-  }
+  setGridVisible(visible: boolean): void { this.btnGrid.classList.toggle('active', visible); }
 
-  setMatchContext(online: boolean, roomCode: string | null, continent: EarthContinentId): void {
+  setMatchContext(
+    online: boolean,
+    roomCode: string | null,
+    continent: EarthContinentId,
+    mode: MatchMode = '1v1',
+    teammateName: string | null = null,
+    teammateColor: TeamColorPreset | null = null
+  ): void {
     this.hudColorPicker.classList.toggle('hidden', online);
     this.onlineRoomBadge.classList.toggle('hidden', !online);
-    this.onlineRoomBadge.textContent = online && roomCode ? `1v1 · ${roomCode}` : '1v1';
+    this.onlineRoomBadge.textContent = online && roomCode ? `${mode} · ${roomCode}` : mode;
     this.btnLeaveMatch.textContent = online ? 'Aufgeben' : 'Menü';
     this.overlays.setOnlineMode(online);
     this.btnPlanetEarth.title = `${EARTH_CONTINENT_THEMES[continent].name} · TAB`;
+    this.teamMenu.setModeContext(online && mode === '2v2', teammateName, teammateColor);
+  }
+
+  syncTeamMenu(
+    activePlanet: PlanetId,
+    economy: PlayerEconomy,
+    buildings: BuildingEntity[],
+    units: UnitEntity[],
+    delegatedTeammateActive: boolean
+  ): void {
+    this.teamMenu.sync(activePlanet, economy, buildings, units, delegatedTeammateActive);
+  }
+
+  closeTeamMenu(): void {
+    this.teamMenu.close();
   }
 
   syncPauseState(pause: PauseStatePayload | null, isLocalReconnecting: boolean): void {
@@ -191,6 +232,17 @@ export class HudController {
   syncMatchResult(result: MatchResult | null, playerHe3Harvested: number): void {
     this.overlays.syncMatchResult(result, playerHe3Harvested);
   }
+
+  syncCombatAlarm(
+    events: CombatAlarmEvent[],
+    activePlanet: PlanetId,
+    camera: Camera2D,
+    nowMs: number
+  ): void {
+    this.combatAlarm.sync(events, activePlanet, camera, nowMs);
+  }
+
+  resetCombatAlarm(): void { this.combatAlarm.reset(); }
 
   setZoomPercent(zoom: number): void {
     const text = `${Math.round(zoom * 100)}%`;
@@ -204,6 +256,7 @@ export class HudController {
     alerts: Record<PlanetId, PlanetAlert | null>,
     missions: OrbitalTransitMission[]
   ): void {
+    this.activePlanetCache = activePlanet;
     this.btnPlanetEarth.classList.toggle('active', activePlanet === 'earth');
     this.btnPlanetMoon.classList.toggle('active', activePlanet === 'moon');
     this.alertDotEarth.classList.toggle('hidden', alerts.earth === null);
@@ -221,24 +274,37 @@ export class HudController {
   }
 
   updateEconomy(economy: PlayerEconomy, activePlanet: PlanetId): void {
+    const otherPlanet: PlanetId = activePlanet === 'earth' ? 'moon' : 'earth';
     const pEnergy = economy.planets[activePlanet];
-    const metalInt = Math.floor(economy.metal);
-    const he3Int = Math.floor(economy.he3);
-    const totalRate = Math.round(economy.passiveMetalPerSec + economy.recentOreMetalPerSec);
+    const activeMetalInt = Math.floor(getPlanetMetal(economy, activePlanet));
+    const activeHe3Int = Math.floor(getPlanetHe3(economy, activePlanet));
+    const otherMetalInt = Math.floor(getPlanetMetal(economy, otherPlanet));
+    const otherHe3Int = Math.floor(getPlanetHe3(economy, otherPlanet));
+    const totalRate = Math.round(getPlanetMetalIncomeRate(economy, activePlanet));
     const spike = pEnergy.turretSpikeEnergy ?? 0;
-    const key = `${activePlanet}|${metalInt}|${totalRate}|${pEnergy.energyProduced}|${pEnergy.energyConsumed}|${spike}|${he3Int}|${economy.he3BoostActive}`;
+    const capBoost = (pEnergy.capacitorBoostRemainingSec ?? 0) > 0 ? Math.round(pEnergy.capacitorBoostEnergy ?? 0) : 0;
+    const capSec = Math.ceil(pEnergy.capacitorBoostRemainingSec ?? 0);
+
+    const key = `${activePlanet}|${activeMetalInt}|${totalRate}|${pEnergy.energyProduced}|${pEnergy.energyConsumed}|${spike}|${capBoost}|${capSec}|${activeHe3Int}|${otherMetalInt}|${otherHe3Int}|${economy.he3BoostActive}`;
     if (key === this.lastResourceKey) return;
     this.lastResourceKey = key;
 
-    this.metalValue.textContent = metalInt.toLocaleString('de-DE');
+    const activeTag = activePlanet === 'earth' ? 'ERDE' : 'MOND';
+    const otherTag = otherPlanet === 'earth' ? 'ERDE' : 'MOND';
+
+    this.metalLabel.textContent = `M (${activeTag})`;
+    this.metalValue.textContent = activeMetalInt.toLocaleString('de-DE');
     this.metalRate.textContent = `+${totalRate}/s`;
 
-    this.energyLabel.textContent = activePlanet === 'earth' ? 'E (ERDE)' : 'E (MOND)';
+    this.energyLabel.textContent = `E (${activeTag})`;
     const bal = pEnergy.energyBalance;
     this.energyBalance.textContent = bal >= 0 ? `+${bal}` : `${bal}`;
+    const extras: string[] = [];
+    if (capBoost > 0) extras.push(`⚡+${capBoost}/${capSec}s`);
+    if (spike > 0) extras.push(`Turm+${spike}`);
     this.energyDetail.textContent =
-      spike > 0
-        ? `${pEnergy.energyProduced} / ${pEnergy.energyConsumed} (⚡+${spike})`
+      extras.length > 0
+        ? `${pEnergy.energyProduced}/${pEnergy.energyConsumed} (${extras.join(' · ')})`
         : `${pEnergy.energyProduced} / ${pEnergy.energyConsumed}`;
     this.energyPill.title =
       spike > 0
@@ -247,8 +313,13 @@ export class HudController {
     this.energyPill.classList.toggle('low-power', pEnergy.isLowPower);
     this.lowPowerBadge.classList.toggle('hidden', !pEnergy.isLowPower);
 
-    this.he3Value.textContent = he3Int.toLocaleString('de-DE');
-    this.he3Boost.classList.toggle('hidden', !economy.he3BoostActive);
+    this.he3Label.textContent = `³He (${activeTag})`;
+    this.he3Value.textContent = activeHe3Int.toLocaleString('de-DE');
+    this.he3Boost.classList.toggle('hidden', !(activePlanet === 'earth' && economy.he3BoostActive));
+
+    this.otherLabel.textContent = otherTag;
+    this.otherMetal.textContent = `${otherMetalInt.toLocaleString('de-DE')} M`;
+    this.otherHe3.textContent = `${otherHe3Int.toLocaleString('de-DE')} ³He`;
   }
 
   updateSelection(
@@ -259,6 +330,7 @@ export class HudController {
     hasMoonOutpost = false
   ): void {
     if (selectedBuilding) {
+      this.selectedUnitsPanel.clear();
       this.renderBuildingSelection(selectedBuilding, economy, activePlanet);
       return;
     }
@@ -270,58 +342,28 @@ export class HudController {
     this.selectionCountBadge.classList.toggle('hidden', count === 0);
 
     if (count === 0) {
+      this.selectedUnitsPanel.clear();
       this.clearContextActions();
       this.selectionChip.classList.add('hidden');
       return;
     }
 
+    this.selectedUnitsPanel.sync(selectedUnits);
     this.selectionChip.classList.remove('hidden');
-    const first = selectedUnits[0];
-    const firstDef = getUnitDefinition(first.type);
+    const summary = formatUnitSelectionSummary(selectedUnits);
+    this.selectionTitle.textContent = summary.title;
+    this.selectionMeta.textContent = summary.meta;
 
-    if (first.type === 'ore_harvester' && first.harvester) {
+    if (summary.isHarvester || count !== 1) {
       this.clearContextActions();
-      const stateLabel = first.harvester.waitingAtRefinery
-        ? 'Wartet an Raffinerie (Quellen voll)'
-        : (HARVESTER_STATE_LABELS[first.harvester.state] ?? first.harvester.state);
-      const cargoPct = Math.round(first.harvester.cargoRatio * 100);
-      this.selectionTitle.textContent = `${UNIT_DISPLAY_NAMES.ore_harvester} (Autonom)`;
-      this.selectionMeta.textContent = `HP ${Math.ceil(first.hp)}/${first.maxHp} · Status: ${stateLabel} · Ladung: ${cargoPct}%`;
       return;
     }
 
-    const allSameType = selectedUnits.every((u) => u.type === first.type);
-    if (allSameType) {
-      const name = UNIT_DISPLAY_NAMES[first.type];
-      const domainLabel = firstDef.domain === 'air' ? 'Luft (VTOL)' : 'Boden (A*)';
-      const cap = getTransportCapacityInfo(first);
-      const extraCargo = cap.isTransport ? ` · Fracht: ${cap.label}` : '';
-      const autoHe3Tag =
-        first.type === 'orbital_transporter' && first.orbital
-          ? first.orbital.autoHe3Transport
-            ? ` · Auto-³He: AN (${first.orbital.he3Cargo}/${firstDef.cargoHe3 ?? 150})`
-            : first.orbital.he3Cargo > 0
-              ? ` · ³He: ${first.orbital.he3Cargo}/${firstDef.cargoHe3 ?? 150}`
-              : ''
-          : '';
-      this.selectionTitle.textContent = count === 1 ? name : `${count}× ${name}`;
-      this.selectionMeta.textContent =
-        `HP ${Math.ceil(first.hp)}/${first.maxHp} · DPS ${firstDef.dps} · RW ${firstDef.range} · ${domainLabel}${extraCargo}${autoHe3Tag} · ${UNIT_COUNTER_HINTS[first.type]}`;
-    } else {
-      const typesCount = new Set(selectedUnits.map((u) => u.type)).size;
-      this.selectionTitle.textContent = `${count} Einheiten ausgewählt (${typesCount} Typen)`;
-      this.selectionMeta.textContent =
-        'Kurzer Klick bewegt · Klick auf Feind greift an · Shift+Ziehen / Lasso wählt Gruppen';
-    }
-
-    if (count === 1) {
-      const unitCtxKey = buildUnitContextKey(first, economy, hasMoonOutpost);
-      if (unitCtxKey !== this.lastContextKey) {
-        this.lastContextKey = unitCtxKey;
-        renderUnitContextActions(this.contextActions, first, economy, this.callbacks, hasMoonOutpost);
-      }
-    } else {
-      this.clearContextActions();
+    const first = selectedUnits[0];
+    const unitCtxKey = buildUnitContextKey(first, economy, hasMoonOutpost);
+    if (unitCtxKey !== this.lastContextKey) {
+      this.lastContextKey = unitCtxKey;
+      renderUnitContextActions(this.contextActions, first, economy, this.callbacks, hasMoonOutpost);
     }
   }
 
@@ -365,7 +407,6 @@ export class HudController {
     el.className = `toast-item toast-${variant}`;
     el.textContent = message;
     this.toastContainer.appendChild(el);
-
     window.setTimeout(() => {
       el.classList.add('toast-fade');
       window.setTimeout(() => el.remove(), 260);

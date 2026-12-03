@@ -1,11 +1,77 @@
-import { getUnitDefinition } from '../config';
+import { getUnitDefinition, UNIT_COUNTER_HINTS, UNIT_DISPLAY_NAMES } from '../config';
+import { HARVESTER_STATE_LABELS } from '../simulation/harvester';
+import { formatSupplyCargoLabel } from '../simulation/teamSupply';
 import { getTransportCapacityInfo } from '../simulation/transport';
 import type { PlayerEconomy, UnitEntity } from '../types/game';
+
+/**
+ * Formatiert Titel und Detailzeile für die ausgewählte(n) Einheit(en) im unteren Auswahl-Chip.
+ */
+export function formatUnitSelectionSummary(selectedUnits: UnitEntity[]): {
+  title: string;
+  meta: string;
+  isHarvester: boolean;
+} {
+  const count = selectedUnits.length;
+  const first = selectedUnits[0];
+  const firstDef = getUnitDefinition(first.type);
+
+  if (first.type === 'ore_harvester' && first.harvester) {
+    const stateLabel = first.harvester.waitingAtRefinery
+      ? 'Wartet an Raffinerie (Quellen voll)'
+      : (HARVESTER_STATE_LABELS[first.harvester.state] ?? first.harvester.state);
+    const cargoPct = Math.round(first.harvester.cargoRatio * 100);
+    return {
+      title: `${UNIT_DISPLAY_NAMES.ore_harvester} (Autonom)`,
+      meta: `HP ${Math.ceil(first.hp)}/${first.maxHp} · Status: ${stateLabel} · Ladung: ${cargoPct}%`,
+      isHarvester: true
+    };
+  }
+
+  if (first.type === 'team_supply_transporter' && first.supply) {
+    const cargoLabel = formatSupplyCargoLabel(first.supply.cargoKind, first.supply.amount);
+    return {
+      title: `${UNIT_DISPLAY_NAMES.team_supply_transporter} (Autonom)`,
+      meta: `HP ${Math.ceil(first.hp)}/${first.maxHp} · Fracht: ${cargoLabel} → Verbündetes HQ (nicht steuerbar)`,
+      isHarvester: true
+    };
+  }
+
+  if (selectedUnits.every((u) => u.type === first.type)) {
+    const name = UNIT_DISPLAY_NAMES[first.type];
+    const domainLabel = firstDef.domain === 'air' ? 'Luft (VTOL)' : 'Boden (A*)';
+    const cap = getTransportCapacityInfo(first);
+    const extraCargo = cap.isTransport ? ` · Fracht: ${cap.label}` : '';
+    const orbitalExtra =
+      first.type === 'orbital_transporter' && first.orbital
+        ? (first.orbital.metalCargo ?? 0) > 0
+          ? ` · Metall: ${first.orbital.metalCargo} M`
+          : first.orbital.autoHe3Transport
+            ? ` · Auto-³He: AN (${first.orbital.he3Cargo}/${firstDef.cargoHe3 ?? 150})`
+            : first.orbital.he3Cargo > 0
+              ? ` · ³He: ${first.orbital.he3Cargo}/${firstDef.cargoHe3 ?? 150}`
+              : ''
+        : '';
+    return {
+      title: count === 1 ? name : `${count}× ${name}`,
+      meta: `HP ${Math.ceil(first.hp)}/${first.maxHp} · DPS ${firstDef.dps} · RW ${firstDef.range} · ${domainLabel}${extraCargo}${orbitalExtra} · ${UNIT_COUNTER_HINTS[first.type]}`,
+      isHarvester: false
+    };
+  }
+
+  const typesCount = new Set(selectedUnits.map((u) => u.type)).size;
+  return {
+    title: `${count} Einheiten ausgewählt (${typesCount} Typen)`,
+    meta: 'Kurzer Klick bewegt · Klick auf Feind greift an · Shift+Ziehen / Lasso wählt Gruppen',
+    isHarvester: false
+  };
+}
 
 export interface UnitContextCallbacks {
   onLoadNearbyTransport: (unitId: number) => void;
   onUnloadTransport: (unitId: number) => void;
   onLoadMoonHqKit: (unitId: number) => void;
+  onLoadMetalOrbital: (unitId: number) => void;
   onLoadHe3Orbital: (unitId: number) => void;
   onLaunchOrbital: (unitId: number) => void;
   onToggleAutoHe3: (unitId: number) => void;
@@ -31,12 +97,13 @@ export function buildUnitContextKey(
     cap.usedSlots,
     orb?.hasMoonHqKit ? 'kit' : '-',
     orb?.he3Cargo ?? 0,
+    orb?.metalCargo ?? 0,
     orb?.autoHe3Transport ? 'auto1' : 'auto0',
     orb?.deployingHqSec !== null && orb?.deployingHqSec !== undefined
       ? Math.ceil(orb.deployingHqSec)
       : '-',
     hasMoonOutpost ? 'mo1' : 'mo0',
-    Math.floor(economy.metal / 50)
+    Math.floor(economy.metalEarth / 50)
   ].join('|');
 }
 
@@ -86,10 +153,13 @@ export function renderUnitContextActions(
   if (unit.type === 'orbital_transporter' && unit.orbital) {
     const def = getUnitDefinition('orbital_transporter');
     const kitCost = def.moonHqKitCost ?? 1000;
+    const metalCargoAmount = def.cargoMetal ?? 500;
+    const currentMetalCargo = unit.orbital.metalCargo ?? 0;
     const isDeploying = unit.orbital.deployingHqSec !== null;
     const autoHe3On = Boolean(unit.orbital.autoHe3Transport);
     const autoHe3Disabled =
-      !autoHe3On && (isDeploying || unit.orbital.hasMoonHqKit || unit.cargo.length > 0);
+      !autoHe3On &&
+      (isDeploying || unit.orbital.hasMoonHqKit || unit.cargo.length > 0 || currentMetalCargo > 0);
 
     addBtn(
       autoHe3On ? 'Auto-³He-Transport: AN' : 'Auto-³He-Transport: AUS',
@@ -107,13 +177,29 @@ export function renderUnitContextActions(
       addBtn(
         kitLabel,
         'btn-orbital-action',
-        unit.orbital.hasMoonHqKit || hasMoonOutpost || unit.cargo.length > 0 || economy.metal < kitCost,
+        unit.orbital.hasMoonHqKit ||
+          hasMoonOutpost ||
+          unit.cargo.length > 0 ||
+          currentMetalCargo > 0 ||
+          economy.metalEarth < kitCost,
         () => callbacks.onLoadMoonHqKit(unit.id)
+      );
+      addBtn(
+        currentMetalCargo > 0
+          ? `${currentMetalCargo} M geladen`
+          : `Metall laden (${metalCargoAmount} M)`,
+        'btn-orbital-action',
+        currentMetalCargo > 0 ||
+          unit.orbital.hasMoonHqKit ||
+          unit.cargo.length > 0 ||
+          unit.orbital.he3Cargo > 0 ||
+          economy.metalEarth < metalCargoAmount,
+        () => callbacks.onLoadMetalOrbital(unit.id)
       );
       addBtn(
         `Truppen laden (${cap.usedSlots}/${cap.maxSlots})`,
         'btn-transport',
-        unit.orbital.hasMoonHqKit || cap.usedSlots >= cap.maxSlots,
+        unit.orbital.hasMoonHqKit || currentMetalCargo > 0 || cap.usedSlots >= cap.maxSlots,
         () => callbacks.onLoadNearbyTransport(unit.id)
       );
       if (unit.cargo.length > 0) {

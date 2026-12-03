@@ -80,7 +80,7 @@ export class SkirmishBotAI {
     );
     if (earthEnergy.energyBalance < 20 && !reactorConstructing) {
       const reactorCost = getBuildingDefinition('reactor').cost ?? 180;
-      if (economy.metal >= reactorCost) {
+      if (economy.metalEarth >= reactorCost) {
         const spot = findNearestValidPlacement(
           'opponent',
           'reactor',
@@ -111,7 +111,7 @@ export class SkirmishBotAI {
         if (!tech.unlocked) break;
 
         const cost = getBuildingDefinition(step.type).cost ?? 0;
-        if (economy.metal < cost) break;
+        if (economy.metalEarth < cost) break;
 
         const spot = findNearestValidPlacement(
           'opponent',
@@ -237,7 +237,7 @@ export class SkirmishBotAI {
 
     if (!outpostZone) {
       const radarCost = getBuildingDefinition('radar').cost ?? 350;
-      if (economy.metal < radarCost) return;
+      if (economy.metalEarth < radarCost) return;
 
       const spot = findNearestValidPlacement(
         'opponent',
@@ -270,7 +270,7 @@ export class SkirmishBotAI {
 
     if (!hasOutpostRefinery) {
       const refCost = getBuildingDefinition('metal_refinery').cost ?? 300;
-      if (economy.metal < refCost) return;
+      if (economy.metalEarth < refCost) return;
 
       const spot = findNearestValidPlacement(
         'opponent',
@@ -301,7 +301,7 @@ export class SkirmishBotAI {
     if (combatUnits.length >= BOT_MAX_COMBAT_UNITS) return;
 
     const metalReserve = allCoreBuilt ? 100 : 260;
-    if (economy.metal < metalReserve) return;
+    if (economy.metalEarth < metalReserve) return;
 
     const barracks = ownBuildings.find((b) => b.type === 'barracks' && b.status === 'completed');
     const factory = ownBuildings.find((b) => b.type === 'factory' && b.status === 'completed');
@@ -323,7 +323,7 @@ export class SkirmishBotAI {
       if (!entry.building || entry.building.productionQueue.length > 0) continue;
 
       const cost = getUnitDefinition(entry.unit).cost ?? 0;
-      if (economy.metal - cost < (allCoreBuilt ? 0 : 120)) continue;
+      if (economy.metalEarth - cost < (allCoreBuilt ? 0 : 120)) continue;
 
       const res = enqueueUnitProduction(entry.building, entry.unit, economy);
       if (res.ok) {

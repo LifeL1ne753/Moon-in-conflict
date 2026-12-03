@@ -13,7 +13,7 @@
     <meta name="apple-mobile-web-app-title" content="Moon in Conflict" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <title>Moon in Conflict – Taktisches RTS (1v1 &amp; 1vComputer)</title>
+    <title>Moon in Conflict – Taktisches RTS (1vComputer, 1v1 &amp; 2v2)</title>
   </head>
   <body>
     <div id="app">
@@ -39,22 +39,32 @@
           </div>
 
           <div class="resource-strip" aria-label="Ressourcen">
-            <div class="res-pill res-metal" title="Globales Metall (Erde & Mond)">
-              <span class="res-label">METALL</span>
+            <div id="res-metal-pill" class="res-pill res-metal" title="Metall auf dem aktuell betrachteten Planeten">
+              <span id="res-metal-label" class="res-label">M (ERDE)</span>
               <span id="res-metal-value" class="res-value">1.000</span>
               <span id="res-metal-rate" class="res-sub">+5/s</span>
             </div>
             <div id="res-energy-pill" class="res-pill res-energy" title="Lokales Planeten-Stromnetz">
-              <span id="res-energy-label" class="res-label">ENERGIE</span>
+              <span id="res-energy-label" class="res-label">E (ERDE)</span>
               <span id="res-energy-balance" class="res-value">+30</span>
               <span id="res-energy-detail" class="res-sub">30 / 0</span>
               <span id="res-low-power-badge" class="low-power-badge hidden">-50%</span>
             </div>
-            <div id="res-he3-pill" class="res-pill res-he3" title="Helium-3 Vorrat auf der Erde">
-              <span class="res-label">³He</span>
+            <div id="res-he3-pill" class="res-pill res-he3" title="Helium-3 Bestand auf dem aktuell betrachteten Planeten">
+              <span id="res-he3-label" class="res-label">³He (ERDE)</span>
               <span id="res-he3-value" class="res-value">0</span>
               <span id="res-he3-boost" class="he3-boost-badge hidden">BOOST</span>
             </div>
+            <button
+              id="res-other-planet-pill"
+              class="res-pill res-other-planet"
+              type="button"
+              title="Bestände des anderen Planeten (Klick wechselt Ansicht)"
+            >
+              <span id="res-other-label" class="res-label">MOND</span>
+              <span id="res-other-metal" class="res-other-val res-other-metal">0 M</span>
+              <span id="res-other-he3" class="res-other-val res-other-he3">0 ³He</span>
+            </button>
             <div id="orbital-transit-pill" class="orbital-pill hidden"></div>
           </div>
         </div>
@@ -66,6 +76,10 @@
             <button class="color-swatch" data-color="amber" title="Solar-Amber" type="button"></button>
             <button class="color-swatch" data-color="violet" title="Plasma-Violett" type="button"></button>
           </div>
+
+          <button id="btn-team-menu" class="hud-btn btn-team-menu hidden" type="button" title="2v2 Team-Logistik: Ressourcen & Energie-Kondensator per Transporter senden">
+            Team
+          </button>
 
           <button id="btn-orbit-view" class="hud-btn btn-orbit" type="button" title="On-Demand 3D-Orbit-Ansicht">
             3D-Orbit
@@ -88,6 +102,39 @@
           <button id="btn-leave-match" class="hud-btn btn-deselect" type="button" title="Zurück ins Hauptmenü / Match verlassen">Menü</button>
         </div>
       </header>
+
+      <!-- 2v2 Team-Logistik-Menü (HQ-zu-HQ-Versorgungstransporter) -->
+      <aside id="team-menu-panel" class="hud-panel team-menu-panel hidden" aria-label="2v2 Team-Logistik">
+        <div class="team-menu-header">
+          <div>
+            <div class="team-menu-title">TEAM-LOGISTIK (2v2)</div>
+            <div id="team-menu-mate" class="team-menu-mate">Teamkollege: —</div>
+          </div>
+          <button id="btn-team-menu-close" class="hud-btn icon-btn" type="button" aria-label="Schließen">✕</button>
+        </div>
+        <div id="team-menu-status" class="team-menu-status"></div>
+        <div class="team-menu-section">
+          <div class="team-menu-label" id="team-menu-metal-label">Metall senden (Erde)</div>
+          <div class="team-menu-btn-row">
+            <button id="btn-supply-metal-200" class="hud-btn team-supply-btn" type="button">200 M senden</button>
+            <button id="btn-supply-metal-500" class="hud-btn team-supply-btn" type="button">500 M senden</button>
+          </div>
+        </div>
+        <div class="team-menu-section">
+          <div class="team-menu-label" id="team-menu-he3-label">³He senden (Erde)</div>
+          <div class="team-menu-btn-row">
+            <button id="btn-supply-he3-50" class="hud-btn team-supply-btn" type="button">50 ³He senden</button>
+            <button id="btn-supply-he3-100" class="hud-btn team-supply-btn" type="button">100 ³He senden</button>
+          </div>
+        </div>
+        <div class="team-menu-section">
+          <div class="team-menu-label">Energie-Kondensator-Schub (+40 E · 30s)</div>
+          <button id="btn-supply-capacitor" class="hud-btn team-supply-btn team-supply-cap" type="button">
+            ⚡+40 Energie senden (150 M)
+          </button>
+        </div>
+        <div id="team-menu-inflight" class="team-menu-inflight"></div>
+      </aside>
 
       <!-- Collapsible & Draggable Build Menu (Starts cleanly below Top HUD Bar) -->
       <aside id="build-menu" class="hud-panel">
@@ -123,7 +170,28 @@
         </aside>
 
         <div id="production-queue-bar" class="hud-panel hidden" aria-label="Produktions-Warteschlange"></div>
+
+        <aside id="selected-units-panel" class="hud-panel hidden" aria-label="Ausgewählte Einheiten">
+          <div class="recruit-header">
+            <span class="recruit-title">AUSWAHL</span>
+            <span id="selected-units-total" class="recruit-hint">0 Einh.</span>
+          </div>
+          <div id="selected-units-grid" class="selected-units-grid"></div>
+        </aside>
       </div>
+
+      <!-- Off-Screen Combat Alarm Wave Border (pointer-events: none) + Quick View Switch Button -->
+      <div id="combat-alarm-border" class="combat-alarm-border hidden" aria-hidden="true"></div>
+      <button
+        id="btn-combat-jump"
+        class="hud-panel combat-jump-btn hidden"
+        type="button"
+        title="Sofort zu den kämpfenden Einheiten springen (inkl. Planetenwechsel)"
+      >
+        <span class="combat-jump-dot" aria-hidden="true"></span>
+        <span id="combat-jump-label" class="combat-jump-label">GEFECHT · ERDE</span>
+        <span class="combat-jump-action">Sicht wechseln</span>
+      </button>
 
       <!-- Fixed Placement Confirmation Bar (Conflict-Free with Touch Panning) -->
       <div id="placement-bar" class="hud-panel hidden">
@@ -220,7 +288,7 @@
             <div class="lobby-eyebrow">CLEAN TACTICAL SCI-FI · 90° TOP-DOWN RTS</div>
             <h1 class="lobby-title">MOON IN CONFLICT</h1>
             <p class="lobby-subtitle">
-              200×150 Erde &amp; Mond · Autonome Erzsammler · 2-Stufen-Fog-of-War · 1vComputer &amp; 1v1 Online
+              200×150 Erde &amp; Mond · Autonome Erzsammler · 2-Stufen-Fog-of-War · 1vComputer, 1v1 &amp; 2v2 Online
             </p>
           </div>
 
@@ -262,12 +330,24 @@
 
             <div class="lobby-card">
               <div class="lobby-card-header">
-                <h2 class="lobby-card-title">1v1 Online-Multiplayer</h2>
+                <h2 class="lobby-card-title">Online-Multiplayer</h2>
                 <span class="mode-tag mode-tag-online">Autoritativer Server</span>
               </div>
               <p class="lobby-card-desc">
-                Erstelle einen 1v1-Raum mit kurzem Raum-Code oder tritt per Code/Einladungslink bei. Server-Fog-of-War &amp; 30s-Reconnect-Schutz inklusive.
+                Erstelle einen 1v1- oder 2v2-Raum mit Raum-Code oder tritt per Code/Einladungslink bei. Geteilte Team-Sicht, HQ-Versorger &amp; 30s-Reconnect-Schutz inklusive.
               </p>
+
+              <div>
+                <div class="field-label"><span>Spielmodus</span></div>
+                <div class="mode-toggle-row" role="group" aria-label="Online-Spielmodus">
+                  <button id="btn-mode-1v1" class="mode-toggle-btn selected" type="button">
+                    1v1 (2 Spieler)
+                  </button>
+                  <button id="btn-mode-2v2" class="mode-toggle-btn" type="button">
+                    2v2 (Team Links vs. Rechts)
+                  </button>
+                </div>
+              </div>
 
               <div>
                 <label class="field-label" for="mp-name-input"><span>Kommandanten-Name (optional)</span></label>
@@ -317,6 +397,7 @@
           <div id="room-lobby-view" class="lobby-card hidden">
             <div class="room-header-bar">
               <div class="room-code-box">
+                <span id="lobby-mode-badge" class="mode-tag mode-tag-online">1v1</span>
                 <span class="room-code-label">Raum-Code</span>
                 <span id="lobby-room-code" class="room-code-value">-----</span>
               </div>
@@ -362,6 +443,10 @@
               </div>
             </div>
           </div>
+
+          <footer class="lobby-version-footer" aria-label="Spielversion">
+            Version <span id="lobby-app-version">2.0</span>
+          </footer>
         </div>
       </section>
     </div>

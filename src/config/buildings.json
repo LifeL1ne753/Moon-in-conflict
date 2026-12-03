@@ -4,13 +4,15 @@
     "sellConfirmSec": 3.0,
     "allowSecondEarthHq": false,
     "maxMoonOutpostsPerPlayer": 1,
+    "maxMoonMinersPerPlayer": 2,
     "maxEarthRadarsPerPlayer": 3,
     "lowPowerKeepsRadarBuildZone": true,
     "wallRequiresMinPassageTiles": 1
   },
   "buildings": {
-    "hq": { "size": [3, 3], "planets": ["earth"], "buildableOnEarth": false, "hp": 3000, "energy": 30, "sight": 12, "passiveMetalPerSec": 5, "sellable": false, "definesBuildZone": true, "buildZoneSquareSize": 41, "buildZoneMargin": 19 },
-    "moon_outpost": { "size": [3, 3], "planets": ["moon"], "buildableOnEarth": false, "moonKitCost": 1000, "moonDeploySec": 10, "maxPerPlayerOnMoon": 1, "hp": 3000, "energy": 30, "sight": 12, "passiveMetalPerSec": 5, "sellable": false, "definesBuildZone": true, "buildZoneSquareSize": 41, "buildZoneMargin": 19, "moonExpansionFeature": true },
+    "hq": { "size": [3, 3], "planets": ["earth"], "buildableOnEarth": false, "hp": 3000, "energy": 30, "sight": 12, "passiveMetalPerSec": 5, "sellable": false, "definesBuildZone": true, "buildZoneSquareSize": 41, "buildZoneMargin": 19, "dps": 70, "weapon": "cannon", "range": 7.0, "aaDps": 72, "aaWeapon": "flak", "aaRange": 8.0 },
+    "moon_outpost": { "size": [3, 3], "planets": ["moon"], "buildableOnEarth": false, "moonKitCost": 1000, "moonDeploySec": 10, "deployStartMetalMoon": 250, "maxPerPlayerOnMoon": 1, "hp": 3000, "energy": 30, "sight": 12, "passiveMetalPerSec": 5, "sellable": false, "definesBuildZone": true, "buildZoneSquareSize": 41, "buildZoneMargin": 19, "dps": 70, "weapon": "cannon", "range": 7.0, "aaDps": 72, "aaWeapon": "flak", "aaRange": 8.0, "moonExpansionFeature": true },
+    "moon_miner": { "size": [2, 2], "planets": ["moon"], "cost": 400, "buildTime": 10, "hp": 900, "energy": -20, "sight": 8, "passiveMetalPerSec": 10, "sellable": true, "requires": ["moon_outpost"], "maxPerPlayerOnMoon": 2, "moonExpansionFeature": true },
     "reactor": { "size": [2, 2], "planets": ["earth", "moon"], "cost": 180, "buildTime": 12, "hp": 600, "energy": 50, "sight": 6, "sellable": true, "requires": ["hq"] },
     "barracks": { "size": [2, 2], "planets": ["earth", "moon"], "cost": 250, "buildTime": 16, "hp": 800, "energy": -15, "sight": 7, "sellable": true, "requires": ["hq"] },
     "factory": { "size": [3, 2], "planets": ["earth", "moon"], "cost": 450, "buildTime": 24, "hp": 1200, "energy": -30, "sight": 8, "sellable": true, "requires": ["barracks"] },

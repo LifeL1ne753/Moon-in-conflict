@@ -6,12 +6,15 @@ import type {
   ExplosionEffect,
   FloatingText,
   MapZone,
+  MatchMode,
   MatchResult,
   OrbitalTransitMission,
   OwnerId,
   PlanetId,
   PlayerEconomy,
+  SupplyCargoKind,
   TeamColorId,
+  TeamId,
   TileCoord,
   UnitEntity,
   Vec2,
@@ -23,6 +26,7 @@ export const DEFAULT_WS_PORT = 8080;
 
 export interface LobbyPlayerInfo {
   slot: OwnerId;
+  team: TeamId;
   name: string;
   color: TeamColorId;
   ready: boolean;
@@ -32,6 +36,7 @@ export interface LobbyPlayerInfo {
 
 export interface LobbyState {
   roomCode: string;
+  mode: MatchMode;
   continent: EarthContinentId;
   status: 'waiting' | 'countdown' | 'in_match' | 'finished';
   countdownSec: number | null;
@@ -52,14 +57,17 @@ export type PlayerIntent =
   | { type: 'LOAD_TRANSPORT'; transportId: number }
   | { type: 'UNLOAD_TRANSPORT'; transportId: number; destination?: Vec2 }
   | { type: 'LOAD_MOON_HQ_KIT'; transportId: number }
+  | { type: 'LOAD_METAL_ORBITAL'; transportId: number }
   | { type: 'DEPLOY_MOON_HQ'; transportId: number }
   | { type: 'LAUNCH_ORBITAL'; transportId: number }
   | { type: 'TOGGLE_AUTO_HE3'; transportId: number }
-  | { type: 'SEND_HE3'; transportId?: number; buildingId?: number };
+  | { type: 'SEND_HE3'; transportId?: number; buildingId?: number }
+  | { type: 'SEND_TEAM_SUPPLY'; cargoKind: SupplyCargoKind; amount: number };
 
 export type ClientMessage =
   | {
       type: 'CREATE_ROOM';
+      mode?: MatchMode;
       playerName?: string;
       preferredColor?: TeamColorId;
       continent?: EarthContinentId;
@@ -67,6 +75,7 @@ export type ClientMessage =
   | { type: 'JOIN_ROOM'; roomCode: string; playerName?: string }
   | { type: 'RECONNECT'; roomCode: string; sessionToken: string }
   | { type: 'SELECT_COLOR'; color: TeamColorId }
+  | { type: 'SELECT_TEAM'; team: TeamId }
   | { type: 'SELECT_CONTINENT'; continent: EarthContinentId }
   | { type: 'SET_READY'; ready: boolean }
   | { type: 'START_MATCH' }
@@ -95,8 +104,11 @@ export interface FilteredMatchSnapshot {
   simTimeSec: number;
   playerEconomy: PlayerEconomy;
   opponentLowPower: Record<PlanetId, boolean>;
+  ownerLowPower?: Record<PlanetId, Record<OwnerId, boolean>>;
   orbitalMissions: OrbitalTransitMission[];
   revealEnemyMoonHq: boolean;
+  revealedEnemyMoonOwners?: OwnerId[];
+  delegatedTeammateActive?: boolean;
   matchResult: MatchResult | null;
   planets: Record<PlanetId, FilteredPlanetSnapshot>;
 }
@@ -120,10 +132,15 @@ export type ServerMessage =
   | {
       type: 'MATCH_STARTED';
       roomCode: string;
+      mode: MatchMode;
       slot: OwnerId;
+      team: TeamId;
       continent: EarthContinentId;
       playerColor: TeamColorId;
       opponentColor: TeamColorId;
+      ownerColors: Record<OwnerId, TeamColorId>;
+      playerNames: Partial<Record<OwnerId, string>>;
+      teammateName: string | null;
       snapshot: FilteredMatchSnapshot;
     }
   | { type: 'STATE_SNAPSHOT'; snapshot: FilteredMatchSnapshot }
@@ -133,10 +150,6 @@ export type ServerMessage =
   | { type: 'ERROR'; message: string }
   | { type: 'PONG'; clientTimeMs: number; serverTimeMs: number };
 
-/**
- * Komprimiert ein Fog-of-War Uint8Array (30.000 Felder mit Werten 0/1/2) per RLE
- * als flaches Zahlenarray [wert, anzahl, wert, anzahl, ...].
- */
 export function encodeFogRle(tiles: Uint8Array): number[] {
   if (tiles.length === 0) return [];
   const out: number[] = [];
@@ -156,9 +169,6 @@ export function encodeFogRle(tiles: Uint8Array): number[] {
   return out;
 }
 
-/**
- * Dekodiert RLE-Fog-Daten direkt in das Ziel-Uint8Array (zero-allocation).
- */
 export function decodeFogRle(rle: number[], target: Uint8Array): void {
   let offset = 0;
   for (let i = 0; i + 1 < rle.length; i += 2) {

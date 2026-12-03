@@ -1,6 +1,6 @@
 # Moon in Conflict – 07: Technik-Architektur, Multiplayer & KI-Roadmap (V0_1)
 
-> **Dokumenten-Status:** Vollständig abgeglichene Fassung `V0_1` (inklusive AABB-Zonen-Validator, autonomer Erzsammler-Logik, 2-Stufen-Fog-of-War, getrennten Planeten-Stromnetzen, `1v1`- & `1vComputer`-Architektur sowie modularer Trennung von Erd-V1 und Mond-Ausbaustufe)
+> **Dokumenten-Status:** Abgeglichene Fassung `V0_1` + **Version 2 (V2A + V2B)** (autoritativer WebSocket-Server für `1v1` & **`2v2`**, 4-Quadranten-Karten, geteilte Team-Sicht, HQ-zu-HQ-Versorgungstransporter, `30 s`-Disconnect-Kulanzzeit mit Team-Übernahme, getrennte Planeten-Konten & Mond-Erzschürfer)
 
 ---
 
@@ -28,12 +28,12 @@ Da das Spiel auf **Android, iOS und PC** ohne App-Store-Hürden laufen und von e
   * **Autonome Erzsammler-State-Machine & FoW-bewusstes A* (V1.2A/B):** Jede `metal_refinery` steuert ihren Sammler über klare Zustände (`SEEK_ORE -> MOVE_TO_ORE -> WAIT_FOR_SLOT -> HARVEST -> RETURN_TO_REFINERY -> UNLOAD`) mit max. `$1$` aktivem und `$2$` wartenden Sammlern je Erzquelle (max. `$3$` zugewiesen), automatischer Umleitung ab dem `4.` Sammler bzw. Warten an der Raffinerie sowie `autoRespawnEnabled` (`metal >= 100`). Bodeneinheiten nutzen FoW-bewusstes A*-Pathfinding mit automatischem Rerouting bei neu aufgedeckten Hindernissen.
   * **Aktive Truppen-Verteidigung, Mauer-Schussumleitung & Turm-Energiespitzen (V1.2B):** Steuerbare Einheiten verfolgen Angreifer innerhalb von `$10$` Feldern um ihren Ankerpunkt; Bodenfeuer durch feindliche Mauern wird per Segment-AABB-Test auf das Mauersegment umgeleitet; feuernde Türme addieren `$+5$` Energieverbrauch auf das lokale Planetennetz (bei Bilanz `< 0` sofort **`25 %`** Feuerrate).
   * **Mond-Außenposten-Limit, Auto-$^3\text{He}$-Shuttle & Server-Fog-of-War (V1.2B):** Maximal `1` `moon_outpost` pro Spieler gleichzeitig; Orbital-Transporter unterstützen den autoritativen `TOGGLE_AUTO_HE3`-Pendelmodus (Mond `>= 50 %` ³He ↔ Erde). Der Server berechnet pro Spieler eine 3-Stufen-Sichtbarkeitsmaske (`Uint8Array(30000)` mit vorberechneten Sichtkreis-Offsets & Dirty-Flag-Caching), überträgt nur aufgeklärte gegnerische Objekte sowie RLE-komprimierten Fog-of-War und deckt nach Verlust des Erd-HQs den gegnerischen `moon_outpost` auf.
-  * **Befehlssatz:** `MOVE`, `ATTACK`, `BUILD`, `BUILD_WALL_CHAIN`, `SELL_BUILDING`, `PRODUCE`, `CANCEL_PRODUCTION`, `TOGGLE_RESPAWN`, `SET_RALLY_POINT`, `BOARD_TRANSPORT`, `LOAD_TRANSPORT`, `UNLOAD_TRANSPORT`, `LOAD_MOON_HQ_KIT`, `DEPLOY_MOON_HQ`, `LAUNCH_ORBITAL`, `TOGGLE_AUTO_HE3`, `SEND_HE3`.
+  * **Befehlssatz (V2A + V2B):** `MOVE`, `ATTACK`, `BUILD`, `BUILD_WALL_CHAIN`, `SELL_BUILDING`, `PRODUCE`, `CANCEL_PRODUCTION`, `TOGGLE_RESPAWN`, `SET_RALLY_POINT`, `BOARD_TRANSPORT`, `LOAD_TRANSPORT`, `UNLOAD_TRANSPORT`, `LOAD_MOON_HQ_KIT`, `LOAD_METAL_ORBITAL`, `DEPLOY_MOON_HQ`, `LAUNCH_ORBITAL`, `TOGGLE_AUTO_HE3`, `SEND_HE3`, **`SEND_TEAM_SUPPLY`** (sowie Lobby-Nachrichten `CREATE_ROOM` mit `mode: '1v1' | '2v2'`, `SELECT_TEAM`, `SELECT_COLOR`, `SELECT_CONTINENT`).
 
-### 2.2 Lobby & Raum-Beitritt (V1: `1v1` & `1vComputer`)
-* **Kein Account-Zwang:** Der Host erstellt einen `1v1`-Raum und erhält einen **4- bis 6-stelligen Raum-Code** (oder direkten Einladungslink) – oder startet direkt lokal ein **`1vComputer`**-Testmatch.
-* **Lobby-Synchronisation:** Host wählt Kontinent (*Europa*); beide Teilnehmer wählen exklusiv je 1 der 4 Farb-Presets.
-* **Vorbereitung auf `2v2` (`V2+`):** Datenstrukturen für `teamId` (`teamLeft` / `teamRight`) und die 4 Eck-Spawns aus Dokument `06` werden von Anfang an angelegt, in der V1-Lobby aber auf `1v1` begrenzt.
+### 2.2 Lobby & Raum-Beitritt (`1vComputer`, `1v1` & `2v2` – V2B)
+* **Kein Account-Zwang:** Der Host wählt `1v1` (2 Spieler) oder **`2v2` (4 Spieler · Team Links vs. Team Rechts)**, erhält einen 5-stelligen Raum-Code / Einladungslink – oder startet direkt lokal **`1vComputer`**.
+* **Lobby-Synchronisation:** Host wählt den Erdkontinent (*Europa*, *Nordamerika*, *Arktis*, *Wüste*); im `2v2` wählt jeder Spieler sein Team (`Team Links` / `Team Rechts`, max. 2 Spieler pro Team) und exklusiv 1 der 4 Farb-Presets.
+* **Geteilte Team-Sicht & Perspektiv-Snapshots (`2v2`):** Team Links (`player`, `ally`) und Team Rechts (`opponent`, `opponent2`) teilen jeweils eine `FogOfWarState`-Instanz (`Uint8Array(30000)`) pro Planet. Der Server bildet jeden Snapshot perspektivisch auf den Empfänger (`player` / `ally` / `opponent` / `opponent2`) ab und überträgt individuelle Farben (`ownerColors`).
 
 ### 2.3 Architektur des einfachen `1vComputer`-Bots (V1-Testmodus)
 * **Zustandsmaschine (Finite State Machine)** mit Entscheidungstaktung alle **`$1,0\text{–}2,0\text{ s}$`** (minimaler CPU-Aufwand):
@@ -44,11 +44,11 @@ Da das Spiel auf **Android, iOS und PC** ohne App-Store-Hürden laufen und von e
   4. Optional ab Spielminute `4`: Trupp zur Stufe-2-Mittelquelle senden und dort einen Radar-Außenposten + Raffinerie errichten.
 * **Einfaches Angriffsverhalten:** Produziert gemischte Wellen (Sturminfanterie, Raketentrupp, Buggy, Kampfpanzer, Gunship) und schickt sie ab fester Gruppengröße (`5` Einheiten) über A*-Wegfindung in Richtung Kartenmitte bzw. Spieler-HQ. Bei Angriff auf eigene Basis/Außenposten kehren freie Truppen zur Verteidigung zurück.
 
-### 2.4 Technische Umsetzung der Disconnect-Regel
-* Verliert ein WebSocket-Client im `1v1` die Verbindung, setzt der Server den Raumstatus für maximal **`$120\text{ s}$`** auf `PAUSED_RECONNECT` (mit sichtbarem Countdown).
-* **Reconnect innerhalb von `$120\text{ s}$`:** Client erhält kompletten Zustands-Snapshot und spielt nahtlos weiter.
-* **Nach `$120\text{ s}$` im `1v1` (V1):** Server beendet das Match sofort mit Sieg für den verbundenen Gegner.
-* **Vorgemerkt für `2v2` (`V2+`):** Temporäre Übergabe der `ownerId`-Steuerungsrechte (`delegatedControllerId`) an den Teamkollegen bis zum Reconnect.
+### 2.4 Technische Umsetzung der Disconnect-Regel (`30 s` Kulanzzeit – V2B)
+* Verliert ein WebSocket-Client die Verbindung, setzt der Server den Raumstatus für maximal **`$30\text{ s}$`** (`DISCONNECT_GRACE_SEC`) auf pausiert (mit sichtbarem Countdown).
+* **Reconnect innerhalb von `$30\text{ s}$`:** Client erhält kompletten Zustands-Snapshot und spielt nahtlos weiter.
+* **Nach `$30\text{ s}$` im `1v1`:** Server beendet das Match sofort mit Sieg für den verbundenen Gegner.
+* **Nach `$30\text{ s}$` im `2v2` (V2B):** Alle Einheiten, Gebäude, Bauzonen, Orbital-Missionen und Ressourcen des getrennten Spielers werden automatisch (`originalOwner`-Tracking in `teamDelegation.ts`) an seinen verbundenen Teamkollegen übergeben, sodass das Match weiterläuft; beim späteren Reconnect werden Einheiten, Gebäude und ein fairer Ressourcenanteil nahtlos zurückübertragen. Fällt ein ganzes Team aus, gewinnt das andere Team.
 
 ---
 

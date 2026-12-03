@@ -1,5 +1,5 @@
 import type { Camera2D } from '../camera/camera';
-import type { EarthContinentId, TeamColorPreset } from '../config/themes';
+import type { EarthContinentId, OwnerColorMap, TeamColorPreset } from '../config/themes';
 import {
   renderSelectionOverlay,
   type SelectionOverlayState
@@ -17,6 +17,7 @@ export interface SceneFrameParams {
   showGrid: boolean;
   playerColor: TeamColorPreset;
   opponentColor: TeamColorPreset;
+  ownerColors?: OwnerColorMap;
   timeSec: number;
   nowMs: number;
   selectionOverlay?: SelectionOverlayState | null;
@@ -37,7 +38,7 @@ export class BattlefieldRenderer {
   }
 
   renderFrame(ctx: CanvasRenderingContext2D, camera: Camera2D, params: SceneFrameParams): void {
-    const { session, continent, showGrid, playerColor, opponentColor, timeSec, nowMs } = params;
+    const { session, continent, showGrid, playerColor, opponentColor, ownerColors, timeSec, nowMs } = params;
     const world = session.getActiveWorld();
     const placementPreview = session.getPlacementPreview();
     const revealEnemyMoonHq = session.isEnemyMoonHqRevealedToPlayer();
@@ -57,6 +58,7 @@ export class BattlefieldRenderer {
       showGrid,
       playerColor,
       opponentColor,
+      ownerColors,
       timeSec,
       nowMs,
       buildings: world.buildings,
@@ -65,6 +67,12 @@ export class BattlefieldRenderer {
       floatingTexts: world.floatingTexts,
       playerLowPower: session.economies.player.planets[world.planet].isLowPower,
       opponentLowPower: session.economies.opponent.planets[world.planet].isLowPower,
+      ownerLowPower: {
+        player: session.economies.player.planets[world.planet].isLowPower,
+        ally: session.economies.ally.planets[world.planet].isLowPower,
+        opponent: session.economies.opponent.planets[world.planet].isLowPower,
+        opponent2: session.economies.opponent2.planets[world.planet].isLowPower
+      },
       playerFog: world.fog.player,
       revealEnemyMoonHq
     });
@@ -76,6 +84,7 @@ export class BattlefieldRenderer {
       playerFog: world.fog.player,
       playerColor,
       opponentColor,
+      ownerColors,
       timeSec,
       nowMs
     });
@@ -87,7 +96,8 @@ export class BattlefieldRenderer {
       camera,
       playerColor,
       opponentColor,
-      nowMs
+      nowMs,
+      ownerColors
     );
 
     this.fogRenderer.renderWorld(ctx, world.fog.player, world.map);
@@ -113,7 +123,8 @@ export class BattlefieldRenderer {
       world.fog.player,
       this.fogRenderer,
       revealEnemyMoonHq,
-      continent
+      continent,
+      ownerColors
     );
   }
 }

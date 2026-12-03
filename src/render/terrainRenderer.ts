@@ -1,18 +1,22 @@
 import type { Camera2D } from '../camera/camera';
 import {
   getPlanetTheme,
+  resolveOwnerColor,
   TACTICAL_COLORS,
   type EarthContinentId,
+  type OwnerColorMap,
   type PlanetTheme,
   type TeamColorPreset
 } from '../config/themes';
 import { isZoneActiveOnPlanet } from '../map/zones';
 import { isBuildingVisibleTo } from '../simulation/fogOfWar';
+import { isEnemyTeamOwner } from '../simulation/teams';
 import type {
   BuildingEntity,
   FloatingText,
   FogOfWarState,
   GameMapData,
+  OwnerId,
   PlacementPreviewState,
   PlanetId
 } from '../types/game';
@@ -26,6 +30,7 @@ export interface TerrainRenderOptions {
   showGrid: boolean;
   playerColor: TeamColorPreset;
   opponentColor: TeamColorPreset;
+  ownerColors?: OwnerColorMap;
   timeSec: number;
   nowMs: number;
   buildings: BuildingEntity[];
@@ -34,6 +39,7 @@ export interface TerrainRenderOptions {
   floatingTexts: FloatingText[];
   playerLowPower: boolean;
   opponentLowPower: boolean;
+  ownerLowPower?: Partial<Record<OwnerId, boolean>>;
   playerFog: FogOfWarState;
   revealEnemyMoonHq: boolean;
 }
@@ -82,7 +88,8 @@ export class TerrainRenderer {
         theme,
         options.playerColor,
         options.opponentColor,
-        camera.zoom
+        camera.zoom,
+        options.ownerColors
       );
     }
 
@@ -116,7 +123,7 @@ export class TerrainRenderer {
 
     for (const b of options.buildings) {
       if (
-        b.owner === 'opponent' &&
+        isEnemyTeamOwner(b.owner) &&
         !isBuildingVisibleTo(b, options.playerFog, map, options.revealEnemyMoonHq)
       ) {
         continue;
@@ -131,8 +138,15 @@ export class TerrainRenderer {
       ) {
         continue;
       }
-      const color = b.owner === 'player' ? options.playerColor : options.opponentColor;
-      const isLowPower = b.owner === 'player' ? options.playerLowPower : options.opponentLowPower;
+      const color = resolveOwnerColor(
+        b.owner,
+        options.ownerColors,
+        options.playerColor,
+        options.opponentColor
+      );
+      const isLowPower =
+        options.ownerLowPower?.[b.owner] ??
+        (b.owner === 'player' ? options.playerLowPower : options.opponentLowPower);
       this.structureRenderer.drawBuilding(
         ctx,
         b,

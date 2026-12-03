@@ -1,6 +1,8 @@
 import type { BuildingTypeId, UnitTypeId } from '../config';
 import type {
   BuildingEntity,
+  CombatAlarmEvent,
+  MatchMode,
   MatchResult,
   OrbitalTransitMission,
   OwnerId,
@@ -8,6 +10,7 @@ import type {
   PlanetAlert,
   PlanetId,
   PlayerEconomy,
+  SupplyCargoKind,
   TileCoord,
   UnitEntity,
   Vec2
@@ -16,7 +19,7 @@ import type { PlanetWorldState } from './matchState';
 
 /**
  * Gemeinsame Client-Schnittstelle für lokale 1vComputer-Simulation (`GameSession`)
- * und autoritativen 1v1-Online-Multiplayer (`RemoteGameSession`).
+ * und autoritativen 1v1-/2v2-Online-Multiplayer (`RemoteGameSession`).
  */
 export interface ISimulationSession {
   readonly planets: Record<PlanetId, PlanetWorldState>;
@@ -24,6 +27,7 @@ export interface ISimulationSession {
   readonly orbitalMissions: OrbitalTransitMission[];
   readonly planetAlerts: Record<PlanetId, PlanetAlert | null>;
   readonly isOnline: boolean;
+  readonly matchMode: MatchMode;
 
   activePlanet: PlanetId;
   selectedBuildingId: number | null;
@@ -58,6 +62,7 @@ export interface ISimulationSession {
   loadNearbyForTransport(id: number): void;
   unloadTransport(id: number): void;
   loadMoonHqKit(id: number): void;
+  loadMetalIntoOrbital(id: number): void;
   loadHe3IntoOrbital(id: number): void;
   launchOrbital(id: number): void;
   toggleAutoHe3Transport(id: number): void;
@@ -66,7 +71,9 @@ export interface ISimulationSession {
   cancelQueue(buildingId: number, queueIndex: number): void;
   toggleHarvesterRespawn(buildingId: number): void;
   toggleSellBuilding(buildingId: number): void;
+  sendTeamSupply?(cargoKind: SupplyCargoKind, amount: number): void;
 
+  consumeCombatAlarmEvents(): CombatAlarmEvent[];
   isEnemyMoonHqRevealedToPlayer(): boolean;
   step(dtSec: number, nowMs: number): void;
 }

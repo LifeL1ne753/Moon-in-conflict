@@ -15,7 +15,7 @@ import type {
 } from '../types/game';
 import { allocateBuildingId } from './buildingLifecycle';
 import { validateBuildingPlacement } from './buildingPlacement';
-import { spendMetal } from './economy';
+import { getPlanetMetal, spendMetal } from './economy';
 import { checkWallPassageRuleMulti } from './wallPassageCheck';
 
 export const MAX_WALL_CHAIN_TILES = 82;
@@ -153,9 +153,10 @@ export function validateWallChainPlacement(
       passageBlocked = true;
       valid = false;
       reason = passage.reason ?? 'Durchgangspflicht: Mindestens 1 Durchgangsfeld muss frei bleiben';
-    } else if (checkCost && economy.metal < totalCost) {
+    } else if (checkCost && getPlanetMetal(economy, map.planet) < totalCost) {
       valid = false;
-      reason = `Nicht genug Metall (${totalCost} M für ${validCount}× Mauer benötigt)`;
+      const metalLabel = map.planet === 'moon' ? 'Mond-Metall' : 'Metall';
+      reason = `Nicht genug ${metalLabel} (${totalCost} M für ${validCount}× Mauer benötigt)`;
     } else {
       const blockedCount = segments.length - validCount;
       const blockedNote = blockedCount > 0 ? ` · ${blockedCount} blockiert` : '';
@@ -225,11 +226,12 @@ export function placeWallChain(
     return { placed: [], totalCost: 0, reason: validation.reason };
   }
 
-  if (!spendMetal(economy, wallChain.totalCost)) {
+  if (!spendMetal(economy, wallChain.totalCost, map.planet)) {
+    const metalLabel = map.planet === 'moon' ? 'Mond-Metall' : 'Metall';
     return {
       placed: [],
       totalCost: 0,
-      reason: `Nicht genug Metall (${wallChain.totalCost} M benötigt)`
+      reason: `Nicht genug ${metalLabel} (${wallChain.totalCost} M benötigt)`
     };
   }
 

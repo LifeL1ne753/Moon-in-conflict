@@ -1,5 +1,9 @@
 import type { Camera2D } from '../camera/camera';
-import type { TeamColorPreset } from '../config/themes';
+import {
+  resolveOwnerColor,
+  type OwnerColorMap,
+  type TeamColorPreset
+} from '../config/themes';
 import type { CombatProjectile, ExplosionEffect } from '../types/game';
 
 /**
@@ -14,7 +18,8 @@ export class CombatRenderer {
     camera: Camera2D,
     playerColor: TeamColorPreset,
     opponentColor: TeamColorPreset,
-    nowMs: number
+    nowMs: number,
+    ownerColors?: OwnerColorMap
   ): void {
     const bounds = camera.getVisibleWorldBounds();
     const pad = 90;
@@ -32,7 +37,7 @@ export class CombatRenderer {
         continue;
       }
 
-      const color = p.owner === 'player' ? playerColor : opponentColor;
+      const color = resolveOwnerColor(p.owner, ownerColors, playerColor, opponentColor);
       const dx = p.targetX - p.startX;
       const dy = p.targetY - p.startY;
       const dist = Math.max(1, Math.hypot(dx, dy));

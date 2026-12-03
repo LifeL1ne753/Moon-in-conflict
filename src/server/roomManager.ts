@@ -53,6 +53,14 @@ export class RoomManager {
         return;
       }
 
+      case 'SELECT_TEAM': {
+        const ctx = this.requireSeated(ws);
+        if (!ctx) return;
+        const err = ctx.room.selectTeam(ctx.seat, msg.team);
+        if (err) this.sendError(ws, err);
+        return;
+      }
+
       case 'SELECT_CONTINENT': {
         const ctx = this.requireSeated(ws);
         if (!ctx) return;
@@ -126,8 +134,9 @@ export class RoomManager {
   ): void {
     this.detachExistingSocket(ws);
     const code = this.generateUniqueRoomCode();
-    const room = new MatchRoom(code, msg.continent ?? 'europa');
-    const seat = room.addSeat(ws, 'player', msg.playerName ?? 'Host', msg.preferredColor);
+    const mode = msg.mode === '2v2' ? '2v2' : '1v1';
+    const room = new MatchRoom(code, mode, msg.continent ?? 'europa');
+    const seat = room.addSeat(ws, 'player', msg.playerName ?? 'Host', true, msg.preferredColor);
 
     this.rooms.set(code, room);
     this.socketToRoom.set(ws, room);
@@ -155,14 +164,14 @@ export class RoomManager {
       this.sendError(ws, 'Dieses Match läuft bereits oder ist beendet');
       return;
     }
-    if (room.seats.player && room.seats.opponent) {
-      this.sendError(ws, 'Raum ist bereits voll (1v1)');
+    const freeSlot = room.findFreeJoinSlot();
+    if (!freeSlot) {
+      this.sendError(ws, `Raum ist bereits voll (${room.mode})`);
       return;
     }
 
     this.detachExistingSocket(ws);
-    const freeSlot = room.seats.player ? 'opponent' : 'player';
-    const seat = room.addSeat(ws, freeSlot, msg.playerName ?? 'Gast');
+    const seat = room.addSeat(ws, freeSlot, msg.playerName ?? 'Gast', false);
     this.socketToRoom.set(ws, room);
 
     this.send(ws, {

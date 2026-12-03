@@ -5,7 +5,8 @@ import {
   drawGunship,
   drawInterceptor,
   drawOrbitalTransporter,
-  drawOreHarvester
+  drawOreHarvester,
+  drawTeamSupplyTransporter
 } from './airAndHarvesterSprites';
 
 const SPRITE_WORLD_SIZE = 64;
@@ -117,10 +118,10 @@ export function drawUnitSprite(
       break;
     }
     case 'orbital_transporter': {
-      const hasKit = unit.orbital?.hasMoonHqKit ? 1 : 0;
+      const hasGoldCargo = unit.orbital?.hasMoonHqKit || (unit.orbital?.metalCargo ?? 0) > 0 ? 1 : 0;
       const frame = Math.floor(timeSec * 8) & 1;
-      const sprite = getOrBakeSprite(`orbital|${color.id}|${hasKit}|${frame}`, (c) =>
-        drawOrbitalTransporter(c, 0, color, frame === 0 ? 0.04 : 0.16, hasKit === 1)
+      const sprite = getOrBakeSprite(`orbital|${color.id}|${hasGoldCargo}|${frame}`, (c) =>
+        drawOrbitalTransporter(c, 0, color, frame === 0 ? 0.04 : 0.16, hasGoldCargo === 1)
       );
       drawCachedRotated(ctx, sprite, unit.angle);
       break;
@@ -141,6 +142,15 @@ export function drawUnitSprite(
         ctx.fillRect(-11.5, -4.5, fillW * 0.72, 4);
       }
       ctx.restore();
+      break;
+    }
+    case 'team_supply_transporter': {
+      const cargoKind = unit.supply?.cargoKind ?? 'metal';
+      const frame = Math.floor(timeSec * 8) & 1;
+      const sprite = getOrBakeSprite(`supply|${color.id}|${cargoKind}|${frame}`, (c) =>
+        drawTeamSupplyTransporter(c, 0, color, frame === 0 ? 0.04 : 0.16, cargoKind)
+      );
+      drawCachedRotated(ctx, sprite, unit.angle);
       break;
     }
     default: {

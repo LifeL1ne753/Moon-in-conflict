@@ -2,7 +2,10 @@ import type { BuildingTypeId, UnitTypeId } from '../config';
 
 export type PlanetId = 'earth' | 'moon';
 export type TeamColorId = 'cyan' | 'crimson' | 'amber' | 'violet';
-export type OwnerId = 'player' | 'opponent';
+export type MatchMode = '1v1' | '2v2';
+export type TeamId = 'teamLeft' | 'teamRight';
+export type OwnerId = 'player' | 'ally' | 'opponent' | 'opponent2';
+export type SupplyCargoKind = 'metal' | 'he3' | 'energy_capacitor';
 export type OreTier = 'tier1_start' | 'tier2_mid' | 'tier3_center';
 export type WeaponTypeId = 'rifle_mg' | 'rocket' | 'cannon' | 'flak' | 'air_ground' | 'air_air';
 export type ArmorClass = 'light' | 'light_armor' | 'heavy_armor' | 'air' | 'structure';
@@ -30,6 +33,8 @@ export interface MapZone {
   id: string;
   kind: ZoneKind;
   owner?: OwnerId;
+  /** Gesetzt, falls die Zone nach Disconnect temporär an den Teamkollegen delegiert wurde */
+  originalOwner?: OwnerId;
   sourceBuildingId?: number;
   bounds: GridAABB;
   planets: PlanetId[];
@@ -121,6 +126,7 @@ export interface HarvesterData {
 export interface OrbitalUnitData {
   hasMoonHqKit: boolean;
   he3Cargo: number;
+  metalCargo: number;
   deployingHqSec: number | null;
   deployTargetTopLeft: TileCoord | null;
   autoHe3Transport?: boolean;
@@ -136,10 +142,22 @@ export interface OrbitalTransitMission {
   totalSec: number;
 }
 
+export interface TeamSupplyData {
+  senderOwner: OwnerId;
+  recipientOwner: OwnerId;
+  targetBuildingId: number;
+  cargoKind: SupplyCargoKind;
+  amount: number;
+  /** Dauer des temporären Energie-Kondensator-Schubs in Sekunden (falls cargoKind === 'energy_capacitor') */
+  energyBoostDurationSec?: number;
+}
+
 export interface UnitEntity {
   id: number;
   type: UnitTypeId;
   owner: OwnerId;
+  /** Gesetzt, falls die Einheit nach Disconnect temporär an den Teamkollegen delegiert wurde */
+  originalOwner?: OwnerId;
   planet: PlanetId;
   /** World coordinates in pixels */
   x: number;
@@ -162,6 +180,7 @@ export interface UnitEntity {
   chaseRepathCooldown: number;
   lastDamagedAtMs: number;
   lastAttackerUnitId: number | null;
+  lastAttackerOwner?: OwnerId;
   /** Aktive Truppen-Verteidigung (Ankerpunkt & 10-Felder-Freiraum) */
   anchorPos: Vec2;
   aggroTargetUnitId: number | null;
@@ -174,6 +193,8 @@ export interface UnitEntity {
   harvester?: HarvesterData;
   /** Nur für Orbital-Transporter gesetzt */
   orbital?: OrbitalUnitData;
+  /** Nur für unsteuerbare 2v2 Team-Versorgungstransporter gesetzt */
+  supply?: TeamSupplyData;
 }
 
 export type BuildingStatus = 'constructing' | 'completed';
@@ -190,6 +211,8 @@ export interface BuildingEntity {
   id: number;
   type: BuildingTypeId;
   owner: OwnerId;
+  /** Gesetzt, falls das Gebäude nach Disconnect temporär an den Teamkollegen delegiert wurde */
+  originalOwner?: OwnerId;
   planet: PlanetId;
   topLeft: TileCoord;
   widthTiles: number;
@@ -215,7 +238,8 @@ export interface BuildingEntity {
   isFiring: boolean;
   lastDamagedAtMs: number;
   lastAttackerUnitId: number | null;
-  /** Mond ³He-Extraktor & Katapult */
+  lastAttackerOwner?: OwnerId;
+  /** Mond ³He-Extraktor & Katapult (oder geliefertes ³He im Mond-Außenposten) */
   catapultTimerSec: number;
   storedHe3: number;
 }
@@ -225,6 +249,9 @@ export interface PlanetEnergyState {
   energyConsumed: number;
   energyBalance: number;
   turretSpikeEnergy: number;
+  /** Temporärer Energie-Kondensator-Schub durch Team-Lieferung (2v2) */
+  capacitorBoostEnergy?: number;
+  capacitorBoostRemainingSec?: number;
   isLowPower: boolean;
   speedMultiplier: number;
   turretFireRateMultiplier: number;
@@ -232,11 +259,16 @@ export interface PlanetEnergyState {
 
 export interface PlayerEconomy {
   owner: OwnerId;
-  metal: number;
-  he3: number;
+  /** Getrennte Metall-Konten für Erde und Mond */
+  metalEarth: number;
+  metalMoon: number;
+  /** Getrennte Helium-3-Bestände (Erde: nutzbarer Fusionsvorrat · Mond: in Extraktoren gelagert) */
+  he3Earth: number;
+  he3Moon: number;
   he3TotalHarvested: number;
   he3BoostActive: boolean;
-  passiveMetalPerSec: number;
+  passiveMetalEarthPerSec: number;
+  passiveMetalMoonPerSec: number;
   recentOreMetalPerSec: number;
   planets: Record<PlanetId, PlanetEnergyState>;
 }
@@ -348,6 +380,13 @@ export interface PlanetAlert {
   createdAtMs: number;
 }
 
+export interface CombatAlarmEvent {
+  planet: PlanetId;
+  x: number;
+  y: number;
+  atMs: number;
+}
+
 export interface MatchStats {
   durationSec: number;
   unitsBuilt: Record<OwnerId, number>;
@@ -357,6 +396,7 @@ export interface MatchStats {
 
 export interface MatchResult {
   winner: OwnerId;
+  winnerTeam?: TeamId;
   reason: string;
   stats: MatchStats;
 }

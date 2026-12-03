@@ -11,6 +11,7 @@ import type {
   Vec2
 } from '../types/game';
 import { rerouteUnitsBlockedByFootprint } from './units';
+import { getTeamCode } from './teams';
 
 let nextBuildingId = 1;
 
@@ -153,7 +154,7 @@ export function setFootprintBlocked(
   value: 0 | 2,
   owner?: OwnerId
 ): void {
-  const ownerCode = value === 0 ? 0 : owner === 'opponent' ? 2 : 1;
+  const ownerCode = value === 0 || !owner ? 0 : getTeamCode(owner);
   for (let ty = footprint.minY; ty <= footprint.maxY; ty++) {
     for (let tx = footprint.minX; tx <= footprint.maxX; tx++) {
       if (tx >= 0 && tx < map.cols && ty >= 0 && ty < map.rows) {

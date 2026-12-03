@@ -1,4 +1,4 @@
-import { getBuildingDefinition, getUnitDefinition } from '../config';
+import { getBuildingDefinition, getUnitDefinition, MAP_ECONOMY_CONFIG } from '../config';
 import type { AStarPathfinder } from '../pathfinding/astar';
 import type {
   BuildingEntity,
@@ -11,116 +11,39 @@ import type {
   UnitEntity
 } from '../types/game';
 import { createDeployedMoonOutpost } from './buildings';
-import { deliverHe3ToEarth, spendMetal } from './economy';
+import { addMetal, deliverHe3ToEarth, syncMoonHe3Stock } from './economy';
 import {
   hasMoonOutpostOrDeploying,
   pickOrbitalLandingPoint,
   validateMoonHqDeployTile
 } from './moonOutpostRules';
-import {
-  getEarthTurnaroundSec,
-  updateAutoHe3Transporters
-} from './orbitalAutoHe3';
+import { getEarthTurnaroundSec, updateAutoHe3Transporters } from './orbitalAutoHe3';
+import { ALL_OWNERS } from './teams';
 
 export { hasMoonOutpostOrDeploying, validateMoonHqDeployTile } from './moonOutpostRules';
 export { toggleAutoHe3Transport } from './orbitalAutoHe3';
+export {
+  loadHe3FromMoonExtractors,
+  loadMetalOntoOrbitalTransporter,
+  loadMoonHqKitOntoTransporter
+} from './orbitalCargo';
 
 let nextMissionId = 1;
 
 export interface OrbitalUpdateCallbacks {
-  onTransitArrived: (unit: UnitEntity, toPlanet: PlanetId, he3Delivered: number) => void;
-  onMoonHqDeployed: (outpost: BuildingEntity, transporter: UnitEntity) => void;
+  onTransitArrived: (
+    unit: UnitEntity,
+    toPlanet: PlanetId,
+    he3Delivered: number,
+    metalDelivered: number
+  ) => void;
+  onMoonHqDeployed: (
+    outpost: BuildingEntity,
+    transporter: UnitEntity,
+    startMetalMoon: number
+  ) => void;
   onHe3CatapultLaunched: (extractor: BuildingEntity, amount: number) => void;
   onEconomyDirty: (owner: OwnerId) => void;
-}
-
-export function loadMoonHqKitOntoTransporter(
-  transporter: UnitEntity,
-  economy: PlayerEconomy,
-  earthBuildings: BuildingEntity[],
-  moonBuildings: BuildingEntity[],
-  moonUnits: UnitEntity[]
-): { ok: boolean; reason: string } {
-  if (transporter.type !== 'orbital_transporter' || !transporter.orbital) {
-    return { ok: false, reason: 'Kein Orbital-Transporter' };
-  }
-  if (transporter.planet !== 'earth') {
-    return { ok: false, reason: 'Mond-Außenposten-Kit kann nur auf der Erde geladen werden' };
-  }
-  if (transporter.orbital.hasMoonHqKit) {
-    return { ok: false, reason: 'Mond-Außenposten-Kit ist bereits geladen' };
-  }
-  if (hasMoonOutpostOrDeploying(transporter.owner, moonBuildings, moonUnits)) {
-    return {
-      ok: false,
-      reason: 'Maximal 1 Mond-Außenposten gleichzeitig erlaubt (bereits aktiv oder in Entfaltung)'
-    };
-  }
-  if (transporter.cargo.length > 0 || transporter.orbital.he3Cargo > 0) {
-    return { ok: false, reason: 'Frachtraum erst entladen, bevor Außenposten-Kit geladen wird' };
-  }
-  const hasSpaceport = earthBuildings.some(
-    (b) => b.owner === transporter.owner && b.type === 'spaceport' && b.status === 'completed'
-  );
-  if (!hasSpaceport) {
-    return { ok: false, reason: 'Fertiger Raumhafen auf der Erde erforderlich' };
-  }
-
-  const outpostDef = getBuildingDefinition('moon_outpost');
-  const unitDef = getUnitDefinition('orbital_transporter');
-  const kitCost = outpostDef.moonKitCost ?? unitDef.moonHqKitCost ?? 1000;
-  if (!spendMetal(economy, kitCost)) {
-    return { ok: false, reason: `Nicht genug Metall (${kitCost} M benötigt)` };
-  }
-
-  transporter.orbital.autoHe3Transport = false;
-  transporter.orbital.hasMoonHqKit = true;
-  return { ok: true, reason: `Mond-Außenposten-Kit geladen (-${kitCost} M)` };
-}
-
-export function loadHe3FromMoonExtractors(
-  transporter: UnitEntity,
-  moonBuildings: BuildingEntity[]
-): { ok: boolean; loaded: number; reason: string } {
-  if (transporter.type !== 'orbital_transporter' || !transporter.orbital) {
-    return { ok: false, loaded: 0, reason: 'Kein Orbital-Transporter' };
-  }
-  if (transporter.planet !== 'moon') {
-    return { ok: false, loaded: 0, reason: '³He-Aufnahme ist nur auf dem Mond möglich' };
-  }
-  if (transporter.orbital.hasMoonHqKit || transporter.cargo.length > 0) {
-    return { ok: false, loaded: 0, reason: 'Frachtraum ist bereits belegt' };
-  }
-
-  const maxCargo = getUnitDefinition('orbital_transporter').cargoHe3 ?? 150;
-  const freeSpace = maxCargo - transporter.orbital.he3Cargo;
-  if (freeSpace <= 0) {
-    return { ok: false, loaded: 0, reason: `³He-Tank voll (${maxCargo} ³He)` };
-  }
-
-  let gathered = 0;
-  for (const b of moonBuildings) {
-    if (b.owner !== transporter.owner || b.type !== 'he3_extractor' || b.status !== 'completed') {
-      continue;
-    }
-    if (b.storedHe3 <= 0) continue;
-    const take = Math.min(freeSpace - gathered, b.storedHe3);
-    b.storedHe3 -= take;
-    gathered += take;
-    if (gathered >= freeSpace) break;
-  }
-
-  const rounded = Math.floor(gathered);
-  if (rounded <= 0) {
-    return { ok: false, loaded: 0, reason: 'Noch kein gespeichertes ³He in Mond-Extraktoren' };
-  }
-
-  transporter.orbital.he3Cargo += rounded;
-  return {
-    ok: true,
-    loaded: rounded,
-    reason: `${rounded} ³He in Orbital-Transporter geladen`
-  };
 }
 
 export function launchOrbitalMission(
@@ -236,7 +159,7 @@ export function startMoonHqDeployment(
 
 /**
  * Aktualisiert ³He-Extraktoren & Frachtkatapulte auf dem Mond, aktive Orbital-Transits
- * sowie laufende Mond-Außenposten-Entfaltungen (max. 1 gleichzeitig pro Spieler).
+ * (inkl. ³He- & Metall-Fracht) sowie laufende Mond-Außenposten-Entfaltungen (+250 Mond-Metall).
  */
 export function updateOrbitalAndHe3(
   dtSec: number,
@@ -296,16 +219,22 @@ export function updateOrbitalAndHe3(
     destUnits.push(m.unit);
 
     let he3Delivered = 0;
+    let metalDelivered = 0;
     if (m.toPlanet === 'earth' && m.unit.orbital && m.unit.orbital.he3Cargo > 0) {
       he3Delivered = m.unit.orbital.he3Cargo;
       m.unit.orbital.he3Cargo = 0;
       deliverHe3ToEarth(economies[m.unit.owner], he3Delivered, earthBuildings, moonBuildings);
     }
+    if (m.toPlanet === 'moon' && m.unit.orbital && (m.unit.orbital.metalCargo ?? 0) > 0) {
+      metalDelivered = m.unit.orbital.metalCargo;
+      m.unit.orbital.metalCargo = 0;
+      addMetal(economies[m.unit.owner], metalDelivered, 'moon');
+    }
     if (m.toPlanet === 'earth' && m.unit.orbital?.autoHe3Transport) {
       m.unit.orbital.autoHe3WaitSec = getEarthTurnaroundSec();
     }
 
-    callbacks.onTransitArrived(m.unit, m.toPlanet, he3Delivered);
+    callbacks.onTransitArrived(m.unit, m.toPlanet, he3Delivered, metalDelivered);
   }
 
   for (const unit of moonUnits) {
@@ -333,10 +262,15 @@ export function updateOrbitalAndHe3(
         moonUnits,
         moonPathfinder
       );
+      const startMetalMoon =
+        getBuildingDefinition('moon_outpost').deployStartMetalMoon ??
+        MAP_ECONOMY_CONFIG.economy.moonOutpostStartMetal ??
+        250;
+      addMetal(economies[unit.owner], startMetalMoon, 'moon');
       unit.x = (target.tx + 4.5) * moonMap.tileSize;
       unit.y = (target.ty + 1.5) * moonMap.tileSize;
       callbacks.onEconomyDirty(unit.owner);
-      callbacks.onMoonHqDeployed(outpost, unit);
+      callbacks.onMoonHqDeployed(outpost, unit, startMetalMoon);
     }
   }
 
@@ -351,4 +285,8 @@ export function updateOrbitalAndHe3(
     missions,
     launchOrbitalMission
   );
+
+  for (const owner of ALL_OWNERS) {
+    syncMoonHe3Stock(economies[owner], moonBuildings);
+  }
 }

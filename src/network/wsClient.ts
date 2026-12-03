@@ -1,5 +1,5 @@
 import type { EarthContinentId } from '../config/themes';
-import type { OwnerId, PlanetId, TeamColorId } from '../types/game';
+import type { MatchMode, OwnerId, PlanetId, TeamColorId, TeamId } from '../types/game';
 import {
   DEFAULT_WS_PORT,
   type ClientMessage,
@@ -114,9 +114,15 @@ export class GameWsClient {
     return this.wsUrl;
   }
 
-  createRoom(playerName: string, preferredColor: TeamColorId, continent: EarthContinentId): void {
+  createRoom(
+    mode: MatchMode,
+    playerName: string,
+    preferredColor: TeamColorId,
+    continent: EarthContinentId
+  ): void {
     this.connectAndSend({
       type: 'CREATE_ROOM',
+      mode,
       playerName,
       preferredColor,
       continent
@@ -145,6 +151,10 @@ export class GameWsClient {
 
   selectColor(color: TeamColorId): void {
     this.send({ type: 'SELECT_COLOR', color });
+  }
+
+  selectTeam(team: TeamId): void {
+    this.send({ type: 'SELECT_TEAM', team });
   }
 
   selectContinent(continent: EarthContinentId): void {

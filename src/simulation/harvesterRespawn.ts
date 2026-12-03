@@ -91,7 +91,7 @@ export function updateRefineryAutoRespawn(
     }
 
     const econ = economies[b.owner];
-    if (econ.metal < respawnCost) {
+    if (econ.metalEarth < respawnCost) {
       b.harvesterRespawnActive = false;
       continue;
     }
@@ -99,10 +99,10 @@ export function updateRefineryAutoRespawn(
     b.harvesterRespawnActive = true;
     b.harvesterRespawnTimer += dtSec * econ.planets.earth.speedMultiplier;
 
-    if (b.harvesterRespawnTimer >= respawnTimeSec && spendMetal(econ, respawnCost)) {
+    if (b.harvesterRespawnTimer >= respawnTimeSec && spendMetal(econ, respawnCost, 'earth')) {
       const spawned = spawnHarvesterForRefinery(b, map, units);
       if (!spawned) {
-        econ.metal += respawnCost;
+        econ.metalEarth += respawnCost;
         b.harvesterRespawnTimer = respawnTimeSec - 0.5;
       }
     }

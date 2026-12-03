@@ -9,16 +9,19 @@ import type {
   FloatingText,
   FogOfWarState,
   GameMapData,
+  MatchMode,
   MatchResult,
   MatchStats,
   OwnerId,
   PlanetId,
   TargetFeedback,
+  TeamId,
   UnitEntity
 } from '../types/game';
 import { createInitialHqBuildings } from './buildings';
 import { createFogOfWarState } from './fogOfWar';
 import { SpatialUnitSeparator } from './spatialGrid';
+import { createOwnerRecord, getTeamMembers } from './teams';
 
 export interface PlanetWorldState {
   planet: PlanetId;
@@ -31,18 +34,25 @@ export interface PlanetWorldState {
   explosions: ExplosionEffect[];
   feedbacks: TargetFeedback[];
   floatingTexts: FloatingText[];
+  /** Team Links (`player` & `ally`) und Team Rechts (`opponent` & `opponent2`) teilen jeweils ihr FogOfWarState */
   fog: Record<OwnerId, FogOfWarState>;
 }
 
-export function createPlanetWorld(planet: PlanetId): PlanetWorldState {
-  const map = planet === 'earth' ? generateGameMap() : generateMoonMap();
+export function createPlanetWorld(planet: PlanetId, mode: MatchMode = '1v1'): PlanetWorldState {
+  const map = planet === 'earth' ? generateGameMap(mode) : generateMoonMap(mode);
   const pathfinder = new AStarPathfinder(map);
   const buildings = planet === 'earth' ? createInitialHqBuildings(map) : [];
-  const fog = {
-    player: createFogOfWarState(map.cols, map.rows),
-    opponent: createFogOfWarState(map.cols, map.rows)
+
+  // Geteilte Team-Sicht: Verbündete desselben Teams referenzieren exakt dieselbe FogOfWarState-Instanz
+  const teamLeftFog = createFogOfWarState(map.cols, map.rows);
+  const teamRightFog = createFogOfWarState(map.cols, map.rows);
+  const fog: Record<OwnerId, FogOfWarState> = {
+    player: teamLeftFog,
+    ally: teamLeftFog,
+    opponent: teamRightFog,
+    opponent2: teamRightFog
   };
-  pathfinder.setFogSources(fog.player.tiles, fog.opponent.tiles);
+  pathfinder.setFogSources(teamLeftFog.tiles, teamRightFog.tiles);
 
   return {
     planet,
@@ -62,47 +72,57 @@ export function createPlanetWorld(planet: PlanetId): PlanetWorldState {
 export function createInitialMatchStats(): MatchStats {
   return {
     durationSec: 0,
-    unitsBuilt: { player: 0, opponent: 0 },
-    unitsLost: { player: 0, opponent: 0 },
-    buildingsDestroyed: { player: 0, opponent: 0 }
+    unitsBuilt: createOwnerRecord(() => 0),
+    unitsLost: createOwnerRecord(() => 0),
+    buildingsDestroyed: createOwnerRecord(() => 0)
   };
 }
 
 /**
- * Prüft Sieg-/Niederlage-Bedingung über beide Planeten (Erde & Mond):
- * Zerstörung aller feindlichen Hauptquartiere, Mond-Außenposten UND Produktionsgebäude.
+ * Prüft Team-Sieg-/Niederlage-Bedingung über beide Planeten (Erde & Mond):
+ * Ein Match endet, sobald alle HQs (`hq`, `moon_outpost`) UND Produktionsgebäude eines gesamten Teams zerstört wurden.
  */
 export function evaluateMatchResult(
   earthBuildings: BuildingEntity[],
   moonBuildings: BuildingEntity[],
-  stats: MatchStats
+  stats: MatchStats,
+  mode: MatchMode = '1v1'
 ): MatchResult | null {
-  const hasVitalStructures = (owner: OwnerId): boolean => {
+  const teamHasVitalStructures = (team: TeamId): boolean => {
+    const members = getTeamMembers(team, mode);
     const check = (list: BuildingEntity[]) =>
       list.some(
         (b) =>
-          b.owner === owner &&
+          members.includes(b.owner) &&
           b.hp > 0 &&
           (b.type === 'hq' || b.type === 'moon_outpost' || PRODUCTION_BUILDINGS.includes(b.type))
       );
     return check(earthBuildings) || check(moonBuildings);
   };
 
-  const playerAlive = hasVitalStructures('player');
-  const opponentAlive = hasVitalStructures('opponent');
+  const leftAlive = teamHasVitalStructures('teamLeft');
+  const rightAlive = teamHasVitalStructures('teamRight');
 
-  if (!opponentAlive) {
+  if (!rightAlive) {
     return {
       winner: 'player',
-      reason: 'Alle feindlichen Hauptquartiere, Mond-Außenposten und Produktionsgebäude wurden zerstört.',
-      stats: { ...stats }
+      winnerTeam: 'teamLeft',
+      reason:
+        mode === '2v2'
+          ? 'Alle HQs, Mond-Außenposten und Produktionsgebäude von Team Rechts wurden zerstört.'
+          : 'Alle feindlichen Hauptquartiere, Mond-Außenposten und Produktionsgebäude wurden zerstört.',
+      stats: cloneStats(stats)
     };
   }
-  if (!playerAlive) {
+  if (!leftAlive) {
     return {
       winner: 'opponent',
-      reason: 'Alle eigenen Hauptquartiere, Mond-Außenposten und Produktionsgebäude wurden zerstört.',
-      stats: { ...stats }
+      winnerTeam: 'teamRight',
+      reason:
+        mode === '2v2'
+          ? 'Alle HQs, Mond-Außenposten und Produktionsgebäude von Team Links wurden zerstört.'
+          : 'Alle eigenen Hauptquartiere, Mond-Außenposten und Produktionsgebäude wurden zerstört.',
+      stats: cloneStats(stats)
     };
   }
   return null;
@@ -110,4 +130,31 @@ export function evaluateMatchResult(
 
 export function hasNoEarthHq(owner: OwnerId, earthBuildings: BuildingEntity[]): boolean {
   return !earthBuildings.some((b) => b.owner === owner && b.type === 'hq' && b.hp > 0);
+}
+
+/**
+ * Liefert alle Gegner-Owner, die ihr Erd-HQ verloren haben (deren Mond-Außenposten aufgedeckt wird).
+ */
+export function getRevealedEnemyMoonOwners(
+  viewerTeam: TeamId,
+  mode: MatchMode,
+  earthBuildings: BuildingEntity[]
+): Set<OwnerId> {
+  const enemyTeam: TeamId = viewerTeam === 'teamLeft' ? 'teamRight' : 'teamLeft';
+  const revealed = new Set<OwnerId>();
+  for (const enemy of getTeamMembers(enemyTeam, mode)) {
+    if (hasNoEarthHq(enemy, earthBuildings)) {
+      revealed.add(enemy);
+    }
+  }
+  return revealed;
+}
+
+function cloneStats(stats: MatchStats): MatchStats {
+  return {
+    durationSec: stats.durationSec,
+    unitsBuilt: { ...stats.unitsBuilt },
+    unitsLost: { ...stats.unitsLost },
+    buildingsDestroyed: { ...stats.buildingsDestroyed }
+  };
 }

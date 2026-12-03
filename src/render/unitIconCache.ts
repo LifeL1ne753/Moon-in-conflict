@@ -35,7 +35,7 @@ function makePreviewUnit(type: UnitTypeId): UnitEntity {
     cargo: [],
     orbital:
       type === 'orbital_transporter'
-        ? { hasMoonHqKit: false, he3Cargo: 0, deployingHqSec: null, deployTargetTopLeft: null }
+        ? { hasMoonHqKit: false, he3Cargo: 0, metalCargo: 0, deployingHqSec: null, deployTargetTopLeft: null }
         : undefined
   };
 }

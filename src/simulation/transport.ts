@@ -76,7 +76,11 @@ export function canUnitBoardTransport(passenger: UnitEntity, transport: UnitEnti
   }
 
   if (transport.type === 'orbital_transporter') {
-    if (transport.orbital?.hasMoonHqKit || (transport.orbital?.he3Cargo ?? 0) > 0) {
+    if (
+      transport.orbital?.hasMoonHqKit ||
+      (transport.orbital?.he3Cargo ?? 0) > 0 ||
+      (transport.orbital?.metalCargo ?? 0) > 0
+    ) {
       return false;
     }
     return info.usedSlots + 1 <= info.maxSlots;

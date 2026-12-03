@@ -14,6 +14,7 @@ import {
   type CombatTarget
 } from './combatTargeting';
 import { isUnitVisibleTo } from './fogOfWar';
+import { areAllies, areEnemies } from './teams';
 import { findNearestPassableWorldPoint } from './units';
 
 /** Maximaler Verfolgungs-Freiraum vom Ankerpunkt für aktive Truppen-Verteidigung */
@@ -40,13 +41,13 @@ export function collectDistressedAllies(
   const out: DistressedAlly[] = [];
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
-    if (u.owner === owner && u.hp > 0 && nowMs - u.lastDamagedAtMs <= RECENT_ATTACK_WINDOW_MS) {
+    if (areAllies(u.owner, owner) && u.hp > 0 && nowMs - u.lastDamagedAtMs <= RECENT_ATTACK_WINDOW_MS) {
       out.push({ x: u.x, y: u.y, attackerUnitId: u.lastAttackerUnitId });
     }
   }
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
-    if (b.owner === owner && b.hp > 0 && nowMs - b.lastDamagedAtMs <= RECENT_ATTACK_WINDOW_MS) {
+    if (areAllies(b.owner, owner) && b.hp > 0 && nowMs - b.lastDamagedAtMs <= RECENT_ATTACK_WINDOW_MS) {
       const c = getBuildingCenterPx(b, ts);
       out.push({ x: c.x, y: c.y, attackerUnitId: b.lastAttackerUnitId });
     }
@@ -66,7 +67,7 @@ export function evaluateActiveDefense(
   rangePx: number,
   sightPx: number,
   isAir: boolean,
-  enemyOwner: OwnerId,
+  attackerOwner: OwnerId,
   distressedAllies: DistressedAlly[],
   units: UnitEntity[],
   unitById: Map<number, UnitEntity>,
@@ -87,7 +88,7 @@ export function evaluateActiveDefense(
     const valid =
       existing !== undefined &&
       existing.hp > 0 &&
-      existing.owner === enemyOwner &&
+      areEnemies(attackerOwner, existing.owner) &&
       isUnitVisibleTo(existing, ownerFog, map) &&
       getDamageMultiplier(weapon, getUnitDefinition(existing.type).armor) > 0;
 
@@ -137,7 +138,7 @@ export function evaluateActiveDefense(
         if (
           recorded &&
           recorded.hp > 0 &&
-          recorded.owner === enemyOwner &&
+          areEnemies(attackerOwner, recorded.owner) &&
           isUnitVisibleTo(recorded, ownerFog, map) &&
           getDamageMultiplier(weapon, getUnitDefinition(recorded.type).armor) > 0
         ) {
@@ -149,7 +150,7 @@ export function evaluateActiveDefense(
         let nearDist = sightPx;
         for (let j = 0; j < units.length; j++) {
           const e = units[j];
-          if (e.owner !== enemyOwner || e.hp <= 0) continue;
+          if (!areEnemies(attackerOwner, e.owner) || e.hp <= 0) continue;
           const eDef = getUnitDefinition(e.type);
           if (eDef.dps <= 0 || getDamageMultiplier(weapon, eDef.armor) <= 0) continue;
           const dAlly = Math.hypot(e.x - ally.x, e.y - ally.y);

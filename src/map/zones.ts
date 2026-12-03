@@ -166,6 +166,19 @@ export function countEarthRadars(owner: OwnerId, buildings: BuildingEntity[]): n
 }
 
 /**
+ * Zählt alle aktiven und im Bau befindlichen Mond-Erzschürfer eines Spielers auf dem Mond (max. 2).
+ */
+export function countMoonMiners(owner: OwnerId, buildings: BuildingEntity[]): number {
+  let count = 0;
+  for (const b of buildings) {
+    if (b.owner === owner && b.planet === 'moon' && b.type === 'moon_miner' && b.hp > 0) {
+      count++;
+    }
+  }
+  return count;
+}
+
+/**
  * Erzeugt die 20×20 Zentrums-Sperrzone (nur Erde) exakt aus map_economy.json.
  */
 export function createCenterNoBuildZone(): MapZone {
@@ -183,4 +196,36 @@ export function createCenterNoBuildZone(): MapZone {
  */
 export function isZoneActiveOnPlanet(zone: MapZone, planet: PlanetId): boolean {
   return zone.planets.includes(planet);
+}
+
+/**
+ * Prüft paarweise für eine Liste von Zonen, dass sich keine zwei Zonen überschneiden
+ * (Kante-an-Kante ist erlaubt). Wirft bei Verstoß einen Fehler.
+ */
+export function assertNoZoneOverlaps(zones: MapZone[]): void {
+  for (let i = 0; i < zones.length; i++) {
+    for (let j = i + 1; j < zones.length; j++) {
+      if (doZonesOverlap(zones[i].bounds, zones[j].bounds)) {
+        throw new Error(
+          `Ungültige Kartenkonfiguration: Zonen "${zones[i].id}" und "${zones[j].id}" überlappen sich.`
+        );
+      }
+    }
+  }
+}
+
+/**
+ * Spiegelt eine 2×2-topLeft-Koordinate in alle 4 Kartenquadranten (TL, BL, TR, BR).
+ */
+export function mirrorQuadTopLeft2x2(
+  tl: TileCoord,
+  cols: number,
+  rows: number
+): { tl: TileCoord; bl: TileCoord; tr: TileCoord; br: TileCoord } {
+  return {
+    tl: { tx: tl.tx, ty: tl.ty },
+    bl: { tx: tl.tx, ty: rows - 2 - tl.ty },
+    tr: { tx: cols - 2 - tl.tx, ty: tl.ty },
+    br: { tx: cols - 2 - tl.tx, ty: rows - 2 - tl.ty }
+  };
 }

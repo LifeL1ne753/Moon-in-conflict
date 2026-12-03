@@ -44,11 +44,11 @@
 ### 3.1 Feste HUD-Bereiche (Mobile- & Desktop-Layout)
 1. **Obere Leiste (Strategie & Status):**
    * **Planeten-Umschalter (Erde ↔ Mond)** *(sobald Mond aktiv)* inklusive **Alert-System** (blinkendes Warnsymbol bei Angriff oder Transport-Ankunft auf dem anderen Himmelskörper).
-   * **Ressourcen-Anzeige:**
-     * **Metall (global):** Aktueller Bestand (Erde & Mond gemeinsam).
-     * **Energie (lokal pro Planet):** Aktuelle Energiebilanz des **gerade betrachteten Planeten** inkl. aktiver Turm-Feuerspitzen (`⚡+5` pro feuerndem Turm) und `-50%`-Warnbadge bei Energiemangel (`< 0`).
-     * **Helium-3 ($^3\text{He}$)** *(Mond-Ausbaustufe)* inkl. Status des Fusionsreaktor-Boosts.
-   * **Karten-Werkzeuge:** Raster ein-/ausblenden, Zoom-Steuerung, **Vollbild-Toggle & PWA-Unterstützung (V1.2A)** *(und 3D-Orbit-Ansicht in der Mond-Ausbaustufe)*.
+   * **Ressourcen-Anzeige (V2A/V2B):**
+     * **Metall & `³He` (getrennt pro Planet):** Aktueller Bestand auf dem betrachteten Planeten plus kompakte Vorschau-Pill für den jeweils anderen Planeten (Klick wechselt Ansicht).
+     * **Energie (lokal pro Planet):** Aktuelle Energiebilanz des **gerade betrachteten Planeten** inkl. aktiver Turm-Feuerspitzen (`Turm+5`), temporärer `2v2`-Energie-Kondensator-Schübe (`⚡+40/30s`) und `-50%`-Warnbadge bei Energiemangel (`< 0`).
+   * **Team-Menü-Button (V2B, nur `2v2`):** Öffnet das kompakte **Team-Logistik-Menü** zum Absenden von Metall (`200 M` / `500 M`), `³He` (`50 ³He` / `100 ³He`) oder einem Energie-Kondensator-Schub (`+40 E / 30 s` für `150 M`) per unsteuerbarem HQ-zu-HQ-Versorgungstransporter an den Teamkollegen.
+   * **Karten-Werkzeuge:** Raster ein-/ausblenden, Zoom-Steuerung, **Vollbild-Toggle & PWA-Unterstützung**, **3D-Orbit-Ansicht** sowie **Off-Screen-Gefechtsalarm** mit Sprungbutton (V2A).
 2. **Interaktive Minimap & Rekrutierungs-Dock (oben rechts – V1.2A):**
    * Zeigt das gesamte `$200 \times 150$`-Schlachtfeld mit Fog-of-War, Bergen, 3-Stufen-Erzquellen, Sperrzone, Bauzonen (`$41 \times 41$` & `$12 \times 12$`), eigenen Gebäuden/Einheiten, aufgeklärten Gegnern und dem weißen Rahmen des aktuellen Kamera-Ausschnitts.
    * Direkt unter der Minimap sitzen das kompakte **Einheiten-Rekrutierungs-Panel** (mit Top-Down-Einheiten-Icons in Teamfarbe) sowie das separate **Produktions-Warteschlangen-Band** (`max. 6`, Klick bricht ab mit `100 %` Erstattung).

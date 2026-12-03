@@ -1,9 +1,10 @@
 import { TACTICAL_COLORS, type TeamColorPreset } from '../config/themes';
 import type { BuildingTypeId } from '../config';
+import { drawHqDualTurret } from './specialBuildingSprites';
 
 /**
  * Zeichnet Raumfahrt-, Fusions- und Mond-Spezialgebäude (Raumhafen, ³He-Extraktor,
- * Fusionsreaktor, Mond-Außenposten) in strikter 90°-Top-Down-Draufsicht.
+ * Fusionsreaktor, Mond-Außenposten, Mond-Erzschürfer) in strikter 90°-Top-Down-Draufsicht.
  */
 export function drawOrbitalBuildingSprite(
   ctx: CanvasRenderingContext2D,
@@ -16,7 +17,8 @@ export function drawOrbitalBuildingSprite(
   cy: number,
   color: TeamColorPreset,
   hazardPattern: CanvasPattern | null,
-  timeSec: number
+  timeSec: number,
+  turretAngle = -Math.PI * 0.25
 ): void {
   switch (type) {
     case 'spaceport':
@@ -29,7 +31,10 @@ export function drawOrbitalBuildingSprite(
       drawFusionReactor(ctx, x, y, w, h, cx, cy, color, timeSec);
       break;
     case 'moon_outpost':
-      drawMoonOutpost(ctx, x, w, h, cx, cy, color, hazardPattern, timeSec);
+      drawMoonOutpost(ctx, x, y, w, h, cx, cy, color, hazardPattern, timeSec, turretAngle);
+      break;
+    case 'moon_miner':
+      drawMoonMiner(ctx, x, y, w, h, color, hazardPattern, timeSec);
       break;
     default:
       break;
@@ -192,17 +197,19 @@ function drawHe3Extractor(
   ctx.stroke();
 }
 
-/** Mond-Außenposten (3×3): Achteckiger Druckrumpf, 4 Landestützen mit Warnkappen & Leucht-Dom */
+/** Mond-Außenposten (3×3): Achteckiger Druckrumpf, 4 Landestützen, Leucht-Dom & integrierter 2× Dual-Turm */
 function drawMoonOutpost(
   ctx: CanvasRenderingContext2D,
   x: number,
+  y: number,
   w: number,
   h: number,
   cx: number,
   cy: number,
   color: TeamColorPreset,
   hazardPattern: CanvasPattern | null,
-  timeSec: number
+  timeSec: number,
+  turretAngle: number
 ): void {
   const r = Math.min(w, h) * 0.36;
 
@@ -261,15 +268,95 @@ function drawMoonOutpost(
 
   const pulse = 0.78 + 0.22 * Math.sin(timeSec * 3.4);
   ctx.fillStyle = color.primary;
-  ctx.globalAlpha = pulse;
+  ctx.globalAlpha = pulse * 0.65;
   ctx.beginPath();
-  ctx.arc(cx, cy, r * 0.42, 0, Math.PI * 2);
+  ctx.arc(cx, cy, r * 0.56, 0, Math.PI * 2);
   ctx.fill();
   ctx.globalAlpha = 1;
 
+  // Integrierter Boden-/Luft-Geschützturm (2× Stärke) zentral auf dem Mond-Außenposten
+  drawHqDualTurret(ctx, cx, cy, Math.min(w, h) * 0.2, color, turretAngle);
+
   ctx.fillStyle = '#E0F2FE';
-  ctx.font = '800 10px ui-monospace, monospace';
+  ctx.font = '800 9px ui-monospace, monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('M-AP', cx, cy + 0.5);
+  ctx.fillText('M-AP', cx, y + h - 9);
+}
+
+/** Mond-Erzschürfer (2×2): Regolith-Bohrkopf mit rotierendem Fräsrad, Förderband & Metallsilo (+10 M/s) */
+function drawMoonMiner(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  color: TeamColorPreset,
+  hazardPattern: CanvasPattern | null,
+  timeSec: number
+): void {
+  if (hazardPattern) {
+    ctx.fillStyle = hazardPattern;
+    ctx.fillRect(x + 7, y + h - 13, w - 14, 7);
+  }
+
+  // Gepanzertes Rahmen-Chassis
+  ctx.fillStyle = TACTICAL_COLORS.hullMid;
+  ctx.strokeStyle = TACTICAL_COLORS.outline;
+  ctx.lineWidth = 2;
+  ctx.fillRect(x + 7, y + 7, w - 14, h - 22);
+  ctx.strokeRect(x + 7, y + 7, w - 14, h - 22);
+
+  // Links: rotierender Regolith-Schürfbohrer
+  const boreCx = x + w * 0.32;
+  const boreCy = y + h * 0.43;
+  const boreR = Math.min(w, h) * 0.23;
+  ctx.fillStyle = '#0F172A';
+  ctx.beginPath();
+  ctx.arc(boreCx, boreCy, boreR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = TACTICAL_COLORS.outline;
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+
+  ctx.save();
+  ctx.translate(boreCx, boreCy);
+  ctx.rotate(-timeSec * 3.1);
+  ctx.strokeStyle = '#F59E0B';
+  ctx.lineWidth = 2.6;
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) * 0.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(a) * (boreR - 3), Math.sin(a) * (boreR - 3));
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  ctx.fillStyle = color.highlight;
+  ctx.beginPath();
+  ctx.arc(boreCx, boreCy, 3.6, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Rechts: Erzsilo & Förderkanal
+  const siloX = x + w * 0.58;
+  const siloY = y + h * 0.22;
+  const siloW = w * 0.3;
+  const siloH = h * 0.44;
+  ctx.fillStyle = '#1E293B';
+  ctx.fillRect(siloX, siloY, siloW, siloH);
+  ctx.strokeStyle = TACTICAL_COLORS.outline;
+  ctx.lineWidth = 1.8;
+  ctx.strokeRect(siloX, siloY, siloW, siloH);
+
+  // Pulsierende Metall-Füllung im Silo
+  const fillPulse = 0.65 + 0.35 * Math.sin(timeSec * 2.8);
+  ctx.fillStyle = '#D99B26';
+  ctx.fillRect(siloX + 3, siloY + 3, siloW - 6, (siloH - 6) * (0.6 + 0.35 * fillPulse));
+  ctx.fillStyle = '#FDE68A';
+  ctx.fillRect(siloX + 5, siloY + 5, (siloW - 10) * 0.45, 5);
+
+  // Teamfarben-Energieleiste oben
+  ctx.fillStyle = color.glow;
+  ctx.fillRect(x + 12, y + 10, w - 24, 3.2);
 }

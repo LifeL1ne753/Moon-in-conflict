@@ -1,4 +1,30 @@
-import type { PlanetId, TeamColorId } from '../types/game';
+import type { OwnerId, PlanetId, TeamColorId } from '../types/game';
+
+export type OwnerColorMap = Record<OwnerId, TeamColorPreset>;
+
+export function createOwnerColorMap(
+  playerColor: TeamColorPreset,
+  opponentColor: TeamColorPreset,
+  allyColor: TeamColorPreset = playerColor,
+  opponent2Color: TeamColorPreset = opponentColor
+): OwnerColorMap {
+  return {
+    player: playerColor,
+    ally: allyColor,
+    opponent: opponentColor,
+    opponent2: opponent2Color
+  };
+}
+
+export function resolveOwnerColor(
+  owner: OwnerId | undefined,
+  ownerColors: OwnerColorMap | undefined,
+  playerColor: TeamColorPreset,
+  opponentColor: TeamColorPreset
+): TeamColorPreset {
+  if (owner && ownerColors?.[owner]) return ownerColors[owner];
+  return owner === 'player' || owner === 'ally' ? playerColor : opponentColor;
+}
 
 export type EarthContinentId = 'europa' | 'north_america' | 'arctic' | 'desert';
 

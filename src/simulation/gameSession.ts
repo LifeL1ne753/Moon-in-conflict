@@ -8,6 +8,7 @@ import {
 } from '../config';
 import type {
   BuildingEntity,
+  CombatAlarmEvent,
   MatchResult,
   MatchStats,
   OrbitalTransitMission,
@@ -41,6 +42,7 @@ import {
   cmdIssueMove,
   cmdLaunchOrbital,
   cmdLoadHe3Orbital,
+  cmdLoadMetalOrbital,
   cmdLoadMoonHqKit,
   cmdLoadNearby,
   cmdSetRallyPoint,
@@ -51,6 +53,7 @@ import {
 } from './sessionCommands';
 import { runSessionStep } from './sessionStep';
 import type { ISimulationSession } from './sessionInterface';
+import { createOwnerRecord } from './teams';
 import { rerouteUnitsForRevealedObstacles, resetUnitIdCounter } from './units';
 import { placeWallChain } from './wallChainPlacement';
 
@@ -70,6 +73,7 @@ export class GameSession implements ISimulationSession {
   readonly stats: MatchStats;
   readonly notify: ToastNotifier;
   readonly isOnline = false;
+  readonly matchMode = '1v1' as const;
 
   private readonly botAi = new SkirmishBotAI();
   private readonly planner = new PlacementPlanner();
@@ -97,6 +101,7 @@ export class GameSession implements ISimulationSession {
 
   private simTimeSec = 0;
   private fogAccumulatorSec = FOG_UPDATE_INTERVAL_SEC;
+  private pendingCombatAlarms: CombatAlarmEvent[] = [];
 
   constructor(notify: ToastNotifier) {
     this.notify = notify;
@@ -107,10 +112,7 @@ export class GameSession implements ISimulationSession {
       earth: createPlanetWorld('earth'),
       moon: createPlanetWorld('moon')
     };
-    this.economies = {
-      player: createPlayerEconomy('player'),
-      opponent: createPlayerEconomy('opponent')
-    };
+    this.economies = createOwnerRecord((o) => createPlayerEconomy(o));
     this.stats = createInitialMatchStats();
     this.syncEconomy('player');
     this.syncEconomy('opponent');
@@ -287,6 +289,7 @@ export class GameSession implements ISimulationSession {
   loadNearbyForTransport(id: number): void { cmdLoadNearby(this, id); }
   unloadTransport(id: number): void { cmdUnloadTransport(this, id); }
   loadMoonHqKit(id: number): void { cmdLoadMoonHqKit(this, id); }
+  loadMetalIntoOrbital(id: number): void { cmdLoadMetalOrbital(this, id); }
   loadHe3IntoOrbital(id: number): void { cmdLoadHe3Orbital(this, id); }
   launchOrbital(id: number): void { cmdLaunchOrbital(this, id); }
   toggleAutoHe3Transport(id: number): void { cmdToggleAutoHe3Orbital(this, id); }
@@ -295,6 +298,13 @@ export class GameSession implements ISimulationSession {
   cancelQueue(buildingId: number, queueIndex: number): void { cmdCancelQueue(this, buildingId, queueIndex); }
   toggleHarvesterRespawn(buildingId: number): void { cmdToggleHarvesterRespawn(this, buildingId); }
   toggleSellBuilding(buildingId: number): void { cmdToggleSellBuilding(this, buildingId); }
+
+  consumeCombatAlarmEvents(): CombatAlarmEvent[] {
+    if (this.pendingCombatAlarms.length === 0) return [];
+    const copy = this.pendingCombatAlarms;
+    this.pendingCombatAlarms = [];
+    return copy;
+  }
 
   isEnemyMoonHqRevealedToPlayer(): boolean {
     return hasNoEarthHq('opponent', this.planets.earth.buildings);
@@ -323,7 +333,10 @@ export class GameSession implements ISimulationSession {
           this.unloadModeTransportId = null;
         },
         syncEconomy: (owner) => this.syncEconomy(owner),
-        notify: this.notify
+        notify: this.notify,
+        onCombatAlarm: (ev) => {
+          if (this.pendingCombatAlarms.length < 32) this.pendingCombatAlarms.push(ev);
+        }
       },
       dtSec,
       this.simTimeSec,

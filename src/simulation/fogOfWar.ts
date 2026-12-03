@@ -6,26 +6,19 @@ import type {
   OwnerId,
   UnitEntity
 } from '../types/game';
+import { areAllies, getTeamCode } from './teams';
 
-/**
- * Einmalig beim Start vorberechnete Sichtkreis-Offsets (dx, dy) pro Radius (gepackt als Int16Array).
- * Vermeidet wiederholte sqrt/Distanz- und Schleifenberechnungen bei vielen Einheiten.
- */
 const CIRCLE_OFFSET_CACHE = new Map<number, Int16Array>();
-
 const PRECOMPUTED_RADII = [4, 5, 6, 7, 8, 9, 10, 12, 14, 18];
 
 function buildCircleOffsets(radiusTiles: number): Int16Array {
   const r = Math.max(1, Math.round(radiusTiles));
   const rSq = (radiusTiles + 0.15) * (radiusTiles + 0.15);
   const pairs: number[] = [];
-
   for (let dy = -r; dy <= r; dy++) {
     const dySq = dy * dy;
     for (let dx = -r; dx <= r; dx++) {
-      if (dx * dx + dySq <= rSq) {
-        pairs.push(dx, dy);
-      }
+      if (dx * dx + dySq <= rSq) pairs.push(dx, dy);
     }
   }
   return new Int16Array(pairs);
@@ -48,8 +41,8 @@ function getCircleOffsets(radiusTiles: number): Int16Array {
 interface FogTrackerSnapshot {
   unitTiles: Map<number, number>;
   buildingSig: string;
-  isLowPower: boolean;
-  revealEnemyMoonHqs: boolean;
+  lowPowerSig: string;
+  revealSig: string;
 }
 
 const FOG_TRACKERS = new WeakMap<FogOfWarState, FogTrackerSnapshot>();
@@ -60,16 +53,39 @@ function getTracker(fog: FogOfWarState): FogTrackerSnapshot {
     tracker = {
       unitTiles: new Map<number, number>(),
       buildingSig: '',
-      isLowPower: false,
-      revealEnemyMoonHqs: false
+      lowPowerSig: '',
+      revealSig: ''
     };
     FOG_TRACKERS.set(fog, tracker);
   }
   return tracker;
 }
 
+export type LowPowerInput = boolean | Partial<Record<OwnerId, boolean>>;
+export type RevealEnemyMoonInput = boolean | ReadonlySet<OwnerId>;
+
+function isOwnerLowPower(owner: OwnerId, input: LowPowerInput): boolean {
+  return typeof input === 'boolean' ? input : Boolean(input[owner]);
+}
+
+function isEnemyMoonRevealed(enemyOwner: OwnerId, input: RevealEnemyMoonInput): boolean {
+  return typeof input === 'boolean' ? input : input.has(enemyOwner);
+}
+
+function buildLowPowerSig(teamRep: OwnerId, input: LowPowerInput): string {
+  if (typeof input === 'boolean') return input ? '1' : '0';
+  const owners: OwnerId[] =
+    teamRep === 'player' || teamRep === 'ally' ? ['player', 'ally'] : ['opponent', 'opponent2'];
+  return owners.map((o) => (input[o] ? '1' : '0')).join('');
+}
+
+function buildRevealSig(input: RevealEnemyMoonInput): string {
+  if (typeof input === 'boolean') return input ? '1' : '0';
+  return Array.from(input).sort().join(',');
+}
+
 /**
- * Erzeugt ein kompaktes Uint8Array(30.000) für den Nebel des Krieges pro Planet & Spieler:
+ * Erzeugt ein kompaktes Uint8Array(30.000) für den Nebel des Krieges pro Planet & Team:
  * - 0 = unerkundet (dunkler Schleier)
  * - 1 = erkundet (abgedunkelt, Terrain lesbar, Gegner verborgen)
  * - 2 = aktiv sichtbar (volle Sicht auf Gegner)
@@ -89,9 +105,8 @@ export function markFogDirty(fog: FogOfWarState): void {
 }
 
 /**
- * Prüft per Dirty-Flag und Kachel-Vergleich, ob mindestens eine Einheit ein neues Rasterfeld
- * betreten hat oder sich Gebäude-/Energie-/Mond-HQ-Status geändert haben.
- * Berechnet den Fog of War nur dann neu – spart auf Smartphones massiv Rechenzeit.
+ * Prüft per Dirty-Flag und Kachel-Vergleich für das gesamte Team von `owner` (in 1v1 nur
+ * `owner`, in 2v2 geteilte Echtzeit-Sicht mit dem Teamkollegen), ob eine Neuberechnung nötig ist.
  */
 export function syncFogOfWarIfDirty(
   fog: FogOfWarState,
@@ -99,41 +114,45 @@ export function syncFogOfWarIfDirty(
   map: GameMapData,
   buildings: BuildingEntity[],
   units: UnitEntity[],
-  isLowPower: boolean,
-  revealEnemyMoonHqs = false,
+  lowPower: LowPowerInput,
+  revealEnemyMoonHqs: RevealEnemyMoonInput = false,
   onEnemyObstacleRevealed?: () => void
 ): boolean {
   const tracker = getTracker(fog);
   const cols = fog.cols;
   const ts = map.tileSize;
+  const lowPowerSig = buildLowPowerSig(owner, lowPower);
+  const revealSig = buildRevealSig(revealEnemyMoonHqs);
   let dirty = fog.dirty;
 
-  if (tracker.isLowPower !== isLowPower || tracker.revealEnemyMoonHqs !== revealEnemyMoonHqs) {
+  if (tracker.lowPowerSig !== lowPowerSig || tracker.revealSig !== revealSig) {
     dirty = true;
   }
 
-  // Prüfen, ob mindestens eine eigene Einheit ein neues Rasterfeld betreten hat oder hinzugekommen/weg ist
-  let ownUnitCount = 0;
+  let teamUnitCount = 0;
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
-    if (u.owner !== owner) continue;
-    ownUnitCount++;
+    if (!areAllies(u.owner, owner)) continue;
+    teamUnitCount++;
     const tileIdx = Math.floor(u.y / ts) * cols + Math.floor(u.x / ts);
     if (tracker.unitTiles.get(u.id) !== tileIdx) {
       dirty = true;
     }
   }
-  if (ownUnitCount !== tracker.unitTiles.size) {
+  if (teamUnitCount !== tracker.unitTiles.size) {
     dirty = true;
   }
 
-  // Kompakte Signatur für eigene Gebäude + ggf. aufgedeckten gegnerischen Mond-Außenposten
   let buildingSig = '';
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
-    if (b.owner === owner) {
-      buildingSig += `${b.id}:${b.status === 'completed' ? 1 : 0};`;
-    } else if (revealEnemyMoonHqs && map.planet === 'moon' && b.type === 'moon_outpost') {
+    if (areAllies(b.owner, owner)) {
+      buildingSig += `${b.id}:${b.owner}:${b.status === 'completed' ? 1 : 0};`;
+    } else if (
+      map.planet === 'moon' &&
+      b.type === 'moon_outpost' &&
+      isEnemyMoonRevealed(b.owner, revealEnemyMoonHqs)
+    ) {
       buildingSig += `e${b.id};`;
     }
   }
@@ -145,16 +164,15 @@ export function syncFogOfWarIfDirty(
     return false;
   }
 
-  // Tracker-Zustand aktualisieren
   tracker.unitTiles.clear();
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
-    if (u.owner !== owner) continue;
+    if (!areAllies(u.owner, owner)) continue;
     tracker.unitTiles.set(u.id, Math.floor(u.y / ts) * cols + Math.floor(u.x / ts));
   }
   tracker.buildingSig = buildingSig;
-  tracker.isLowPower = isLowPower;
-  tracker.revealEnemyMoonHqs = revealEnemyMoonHqs;
+  tracker.lowPowerSig = lowPowerSig;
+  tracker.revealSig = revealSig;
 
   return recomputeFogOfWar(
     fog,
@@ -162,17 +180,15 @@ export function syncFogOfWarIfDirty(
     map,
     buildings,
     units,
-    isLowPower,
+    lowPower,
     revealEnemyMoonHqs,
     onEnemyObstacleRevealed
   );
 }
 
 /**
- * Aktualisiert die Sichtbarkeits-Maske eines Spielers auf einem Planeten mithilfe
- * vorberechneter Kreis-Offsets. Erhöht `fog.version` nur, wenn sich mindestens ein Feld ändert.
- * Meldet über `onEnemyObstacleRevealed`, sobald eine bisher unerkundete (0 -> 2) feindliche
- * Mauer oder Struktur aufgedeckt wurde, damit betroffene A*-Pfade neu berechnet werden.
+ * Berechnet die geteilte Team-Sichtbarkeits-Maske auf einem Planeten mithilfe vorberechneter
+ * Kreis-Offsets. Jedes Gebäude nutzt die eigene Planeten-Energiebilanz seines Besitzers.
  */
 export function recomputeFogOfWar(
   fog: FogOfWarState,
@@ -180,29 +196,25 @@ export function recomputeFogOfWar(
   map: GameMapData,
   buildings: BuildingEntity[],
   units: UnitEntity[],
-  isLowPower: boolean,
-  revealEnemyMoonHqs = false,
+  lowPower: LowPowerInput,
+  revealEnemyMoonHqs: RevealEnemyMoonInput = false,
   onEnemyObstacleRevealed?: () => void
 ): boolean {
   const { cols, rows, tiles } = fog;
-  const ownCode = owner === 'player' ? 1 : 2;
+  const ownTeamCode = getTeamCode(owner);
   const flags = { changed: false, revealedEnemyObstacle: false };
 
-  // Aktive Sicht (2) vorübergehend mit Sentinel (3) markieren, um exakte Änderungen ohne Kopie zu erkennen
   for (let i = 0; i < tiles.length; i++) {
-    if (tiles[i] === 2) {
-      tiles[i] = 3;
-    }
+    if (tiles[i] === 2) tiles[i] = 3;
   }
 
-  // Eigene Gebäude
+  // Alle Gebäude des eigenen Teams (in 2v2 inkl. Teamkollege)
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
-    if (b.owner !== owner) continue;
+    if (!areAllies(b.owner, owner)) continue;
     const def = getBuildingDefinition(b.type);
-    // Bei Energiemangel schaltet Radar-Aufklärung ab (Basis-Nahsicht 4 bleibt für Gebäude selbst)
     let sightTiles = def.sight;
-    if (b.type === 'radar' && isLowPower) {
+    if (b.type === 'radar' && isOwnerLowPower(b.owner, lowPower)) {
       sightTiles = 4;
     }
     if (b.status === 'constructing') {
@@ -210,32 +222,35 @@ export function recomputeFogOfWar(
     }
     const cx = Math.floor((b.footprint.minX + b.footprint.maxX + 1) * 0.5);
     const cy = Math.floor((b.footprint.minY + b.footprint.maxY + 1) * 0.5);
-    stampPrecomputedCircle(tiles, cols, rows, cx, cy, sightTiles, map.blocked, map.buildingOwner, ownCode, flags);
+    stampPrecomputedCircle(tiles, cols, rows, cx, cy, sightTiles, map.blocked, map.buildingOwner, ownTeamCode, flags);
   }
 
-  // Eigene Einheiten (inklusive Erzsammler mit 6 Feldern Sicht)
+  // Alle Einheiten des eigenen Teams (inkl. Erzsammler & Team-Versorgungstransporter)
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
-    if (u.owner !== owner) continue;
+    if (!areAllies(u.owner, owner)) continue;
     const def = getUnitDefinition(u.type);
     const cx = Math.floor(u.x / map.tileSize);
     const cy = Math.floor(u.y / map.tileSize);
-    stampPrecomputedCircle(tiles, cols, rows, cx, cy, def.sight, map.blocked, map.buildingOwner, ownCode, flags);
+    stampPrecomputedCircle(tiles, cols, rows, cx, cy, def.sight, map.blocked, map.buildingOwner, ownTeamCode, flags);
   }
 
-  // Sonderregel docs/01 Abschnitt 3.2: Ist das gegnerische Erd-HQ zerstört, wird der Mond-Außenposten aufgedeckt
-  if (revealEnemyMoonHqs && map.planet === 'moon') {
+  // Sonderregel docs/01 Abschnitt 3.2: Ist das Erd-HQ eines Gegners zerstört, wird dessen Mond-Außenposten aufgedeckt
+  if (map.planet === 'moon') {
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
-      if (b.owner !== owner && b.type === 'moon_outpost') {
+      if (
+        !areAllies(b.owner, owner) &&
+        b.type === 'moon_outpost' &&
+        isEnemyMoonRevealed(b.owner, revealEnemyMoonHqs)
+      ) {
         const cx = Math.floor((b.footprint.minX + b.footprint.maxX + 1) * 0.5);
         const cy = Math.floor((b.footprint.minY + b.footprint.maxY + 1) * 0.5);
-        stampPrecomputedCircle(tiles, cols, rows, cx, cy, 5, map.blocked, map.buildingOwner, ownCode, flags);
+        stampPrecomputedCircle(tiles, cols, rows, cx, cy, 5, map.blocked, map.buildingOwner, ownTeamCode, flags);
       }
     }
   }
 
-  // Nicht mehr beleuchtete Sentinel-Felder (3) auf erkundet/abgedunkelt (1) herabstufen
   for (let i = 0; i < tiles.length; i++) {
     if (tiles[i] === 3) {
       tiles[i] = 1;
@@ -244,12 +259,8 @@ export function recomputeFogOfWar(
   }
 
   fog.dirty = false;
-  if (flags.changed) {
-    fog.version++;
-  }
-  if (flags.revealedEnemyObstacle) {
-    onEnemyObstacleRevealed?.();
-  }
+  if (flags.changed) fog.version++;
+  if (flags.revealedEnemyObstacle) onEnemyObstacleRevealed?.();
   return flags.changed;
 }
 
@@ -262,11 +273,10 @@ function stampPrecomputedCircle(
   radiusTiles: number,
   blocked: Uint8Array,
   buildingOwner: Uint8Array,
-  ownCode: number,
+  ownTeamCode: number,
   outFlags: { changed: boolean; revealedEnemyObstacle: boolean }
 ): void {
   const offsets = getCircleOffsets(radiusTiles);
-
   for (let i = 0; i < offsets.length; i += 2) {
     const tx = cx + offsets[i];
     const ty = cy + offsets[i + 1];
@@ -279,7 +289,7 @@ function stampPrecomputedCircle(
         prev === 0 &&
         blocked[idx] === 2 &&
         buildingOwner[idx] !== 0 &&
-        buildingOwner[idx] !== ownCode
+        buildingOwner[idx] !== ownTeamCode
       ) {
         outFlags.revealedEnemyObstacle = true;
       }
@@ -309,16 +319,18 @@ export function isBuildingVisibleTo(
   building: BuildingEntity,
   fog: FogOfWarState,
   map: GameMapData,
-  revealEnemyMoonHq: boolean
+  revealEnemyMoonHq: RevealEnemyMoonInput
 ): boolean {
-  if (revealEnemyMoonHq && map.planet === 'moon' && building.type === 'moon_outpost') {
+  if (
+    map.planet === 'moon' &&
+    building.type === 'moon_outpost' &&
+    isEnemyMoonRevealed(building.owner, revealEnemyMoonHq)
+  ) {
     return true;
   }
   for (let ty = building.footprint.minY; ty <= building.footprint.maxY; ty++) {
     for (let tx = building.footprint.minX; tx <= building.footprint.maxX; tx++) {
-      if (isTileActivelyVisible(fog, tx, ty)) {
-        return true;
-      }
+      if (isTileActivelyVisible(fog, tx, ty)) return true;
     }
   }
   return false;

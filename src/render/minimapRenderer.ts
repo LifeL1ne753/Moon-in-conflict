@@ -1,12 +1,15 @@
 import type { Camera2D } from '../camera/camera';
 import {
   getPlanetTheme,
+  resolveOwnerColor,
   TACTICAL_COLORS,
   type EarthContinentId,
+  type OwnerColorMap,
   type TeamColorPreset
 } from '../config/themes';
 import { isZoneActiveOnPlanet } from '../map/zones';
 import { isBuildingVisibleTo, isUnitVisibleTo } from '../simulation/fogOfWar';
+import { isEnemyTeamOwner } from '../simulation/teams';
 import type {
   BuildingEntity,
   FogOfWarState,
@@ -64,11 +67,15 @@ export class MinimapRenderer {
     playerFog: FogOfWarState,
     fogRenderer: FogRenderer,
     revealEnemyMoonHq: boolean,
-    continent: EarthContinentId = 'europa'
+    continent: EarthContinentId = 'europa',
+    ownerColors?: OwnerColorMap
   ): void {
-    const key = `${planet}:${continent}:${this.map.zones.length}:${playerColor.id}:${opponentColor.id}`;
+    const colorSig = ownerColors
+      ? `${ownerColors.player.id}:${ownerColors.ally.id}:${ownerColors.opponent.id}:${ownerColors.opponent2.id}`
+      : `${playerColor.id}:${opponentColor.id}`;
+    const key = `${planet}:${continent}:${this.map.zones.length}:${colorSig}`;
     if (key !== this.cachedKey) {
-      this.rebuildStaticLayer(planet, playerColor, opponentColor, continent);
+      this.rebuildStaticLayer(planet, playerColor, opponentColor, continent, ownerColors);
       this.cachedKey = key;
     }
 
@@ -83,13 +90,13 @@ export class MinimapRenderer {
     ctx.clearRect(0, 0, w, h);
     ctx.drawImage(this.staticCache, 0, 0);
 
-    // Dynamische Bauzonen (Radar-Außenposten + Mond-HQs)
+    // Dynamische Bauzonen (Radar-Außenposten + Mond-HQs des eigenen Teams)
     for (const zone of this.map.zones) {
       if (!isZoneActiveOnPlanet(zone, planet)) continue;
       if (zone.kind === 'center_no_build') continue;
       if (zone.kind === 'hq_build' && planet === 'earth') continue;
-      if (zone.owner === 'opponent') continue;
-      const c = zone.owner === 'player' ? playerColor : opponentColor;
+      if (zone.owner && isEnemyTeamOwner(zone.owner)) continue;
+      const c = resolveOwnerColor(zone.owner, ownerColors, playerColor, opponentColor);
       ctx.strokeStyle = c.glow;
       ctx.lineWidth = 1;
       ctx.strokeRect(
@@ -106,12 +113,12 @@ export class MinimapRenderer {
     // Gebäude (Gegner nur bei aktiver Sicht oder aufgedecktem Mond-HQ)
     for (const b of buildings) {
       if (
-        b.owner === 'opponent' &&
+        isEnemyTeamOwner(b.owner) &&
         !isBuildingVisibleTo(b, playerFog, this.map, revealEnemyMoonHq)
       ) {
         continue;
       }
-      const c = b.owner === 'player' ? playerColor : opponentColor;
+      const c = resolveOwnerColor(b.owner, ownerColors, playerColor, opponentColor);
       ctx.fillStyle = b.status === 'constructing' ? c.glow : c.primary;
       const bx = b.footprint.minX * sx;
       const by = b.footprint.minY * sy;
@@ -122,10 +129,10 @@ export class MinimapRenderer {
 
     // Einheiten (Gegner nur bei aktiver Sicht)
     for (const unit of units) {
-      if (unit.owner === 'opponent' && !isUnitVisibleTo(unit, playerFog, this.map)) {
+      if (isEnemyTeamOwner(unit.owner) && !isUnitVisibleTo(unit, playerFog, this.map)) {
         continue;
       }
-      const color = unit.owner === 'player' ? playerColor : opponentColor;
+      const color = resolveOwnerColor(unit.owner, ownerColors, playerColor, opponentColor);
       const mx = unit.x * scaleX;
       const my = unit.y * scaleY;
 
@@ -155,7 +162,8 @@ export class MinimapRenderer {
     planet: PlanetId,
     playerColor: TeamColorPreset,
     opponentColor: TeamColorPreset,
-    continent: EarthContinentId
+    continent: EarthContinentId,
+    ownerColors?: OwnerColorMap
   ): void {
     const ctx = this.staticCtx;
     const w = this.staticCache.width;
@@ -195,7 +203,7 @@ export class MinimapRenderer {
       const zh = (zone.bounds.maxY - zone.bounds.minY + 1) * sy;
 
       if (zone.kind === 'hq_build') {
-        const c = zone.owner === 'player' ? playerColor : opponentColor;
+        const c = resolveOwnerColor(zone.owner, ownerColors, playerColor, opponentColor);
         ctx.strokeStyle = c.glow;
         ctx.lineWidth = 1.1;
         ctx.strokeRect(zx, zy, zw, zh);

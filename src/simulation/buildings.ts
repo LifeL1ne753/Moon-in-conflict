@@ -80,8 +80,9 @@ export function placeBuilding(
 
   const def = getBuildingDefinition(buildingType);
   const cost = def.cost ?? 0;
-  if (!spendMetal(economy, cost)) {
-    return { building: null, reason: `Nicht genug Metall (${cost} benötigt)` };
+  if (!spendMetal(economy, cost, map.planet)) {
+    const metalLabel = map.planet === 'moon' ? 'Mond-Metall' : 'Metall';
+    return { building: null, reason: `Nicht genug ${metalLabel} (${cost} benötigt)` };
   }
 
   const [w, h] = def.size;
@@ -238,8 +239,9 @@ export function enqueueUnitProduction(
   }
   const def = getUnitDefinition(unitType);
   const cost = def.cost ?? 0;
-  if (!spendMetal(economy, cost)) {
-    return { ok: false, reason: `Nicht genug Metall (${cost} benötigt)` };
+  if (!spendMetal(economy, cost, building.planet)) {
+    const metalLabel = building.planet === 'moon' ? 'Mond-Metall' : 'Metall';
+    return { ok: false, reason: `Nicht genug ${metalLabel} (${cost} benötigt)` };
   }
 
   building.productionQueue.push({
@@ -260,7 +262,7 @@ export function cancelQueuedUnit(
 ): boolean {
   if (queueIndex < 0 || queueIndex >= building.productionQueue.length) return false;
   const [removed] = building.productionQueue.splice(queueIndex, 1);
-  refundMetal(economy, removed.cost);
+  refundMetal(economy, removed.cost, building.planet);
   return true;
 }
 
@@ -289,10 +291,10 @@ function completeSellBuilding(
 ): void {
   const def = getBuildingDefinition(building.type);
   const refund = Math.round((def.cost ?? 0) * BUILDINGS_CONFIG.buildingRules.sellRefundRatio);
-  refundMetal(economy, refund);
+  refundMetal(economy, refund, building.planet);
 
   for (const item of building.productionQueue) {
-    refundMetal(economy, item.cost);
+    refundMetal(economy, item.cost, building.planet);
   }
   building.productionQueue = [];
 

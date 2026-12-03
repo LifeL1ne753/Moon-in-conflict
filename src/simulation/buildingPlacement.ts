@@ -1,9 +1,11 @@
 import {
   BUILDING_DISPLAY_NAMES,
+  BUILDINGS_CONFIG,
   getBuildingDefinition,
   type BuildingTypeId
 } from '../config';
 import {
+  countMoonMiners,
   doZonesOverlap,
   isAABBInMapBounds,
   isFootprintInsideAABB,
@@ -22,6 +24,7 @@ import type {
   TileCoord,
   UnitEntity
 } from '../types/game';
+import { getPlanetMetal } from './economy';
 import { findNearestOreInRefineryRadius } from './harvesterRouting';
 import {
   validateEarthRadarPlacement,
@@ -128,6 +131,17 @@ export function validateBuildingPlacement(
   if (!tech.unlocked) {
     const names = tech.missing.map((id) => BUILDING_DISPLAY_NAMES[id]).join(' & ');
     return fail(`Benötigt: ${names}`);
+  }
+
+  let moonMinerCount = 0;
+  let maxMoonMiners = 2;
+  if (buildingType === 'moon_miner' && map.planet === 'moon') {
+    maxMoonMiners =
+      def.maxPerPlayerOnMoon ?? BUILDINGS_CONFIG.buildingRules.maxMoonMinersPerPlayer ?? 2;
+    moonMinerCount = countMoonMiners(owner, buildings);
+    if (moonMinerCount >= maxMoonMiners) {
+      return fail(`Limit erreicht (max. ${maxMoonMiners} Mond-Erzschürfer gleichzeitig)`);
+    }
   }
 
   if (!isAABBInMapBounds(footprint, map.cols, map.rows)) {
@@ -242,8 +256,10 @@ export function validateBuildingPlacement(
   }
 
   const cost = def.cost ?? 0;
-  if (checkCost && economy.metal < cost) {
-    return fail(`Nicht genug Metall (${cost} benötigt)`, { isInsideOwnHqZone });
+  const availableMetal = getPlanetMetal(economy, map.planet);
+  if (checkCost && availableMetal < cost) {
+    const planetLabel = map.planet === 'moon' ? 'Mond-Metall' : 'Metall';
+    return fail(`Nicht genug ${planetLabel} (${cost} benötigt)`, { isInsideOwnHqZone });
   }
 
   return {
@@ -251,11 +267,13 @@ export function validateBuildingPlacement(
     reason:
       buildingType === 'he3_extractor'
         ? 'Bereit zum Bauen (³He-Ader abgedeckt · +2,0 ³He/s)'
-        : isInsideOwnHqZone
-          ? map.planet === 'moon'
-            ? 'Bereit zum Bauen (Mond-Außenposten-Zone)'
-            : 'Bereit zum Bauen (HQ-Bauzone)'
-          : `Bereit zum Bauen (Radar-Außenposten${outpostDetail})`,
+        : buildingType === 'moon_miner'
+          ? `Bereit zum Bauen (Erzschürfer ${moonMinerCount + 1}/${maxMoonMiners} · +${def.passiveMetalPerSec ?? 10} Mond-Metall/s)`
+          : isInsideOwnHqZone
+            ? map.planet === 'moon'
+              ? 'Bereit zum Bauen (Mond-Außenposten-Zone)'
+              : 'Bereit zum Bauen (HQ-Bauzone)'
+            : `Bereit zum Bauen (Radar-Außenposten${outpostDetail})`,
     footprint,
     isInsideOwnHqZone,
     createsOutpostZone: false,

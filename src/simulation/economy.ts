@@ -31,6 +31,8 @@ function createEmptyPlanetEnergy(): PlanetEnergyState {
     energyConsumed: 0,
     energyBalance: 0,
     turretSpikeEnergy: 0,
+    capacitorBoostEnergy: 0,
+    capacitorBoostRemainingSec: 0,
     isLowPower: false,
     speedMultiplier: 1.0,
     turretFireRateMultiplier: 1.0
@@ -40,11 +42,14 @@ function createEmptyPlanetEnergy(): PlanetEnergyState {
 export function createPlayerEconomy(owner: OwnerId): PlayerEconomy {
   const economy: PlayerEconomy = {
     owner,
-    metal: MAP_ECONOMY_CONFIG.economy.startMetal,
-    he3: MAP_ECONOMY_CONFIG.economy.startHe3,
+    metalEarth: MAP_ECONOMY_CONFIG.economy.startMetal,
+    metalMoon: MAP_ECONOMY_CONFIG.economy.startMetalMoon ?? 0,
+    he3Earth: MAP_ECONOMY_CONFIG.economy.startHe3,
+    he3Moon: 0,
     he3TotalHarvested: 0,
     he3BoostActive: false,
-    passiveMetalPerSec: 0,
+    passiveMetalEarthPerSec: 0,
+    passiveMetalMoonPerSec: 0,
     recentOreMetalPerSec: 0,
     planets: {
       earth: createEmptyPlanetEnergy(),
@@ -59,8 +64,42 @@ export function getPlanetEnergy(economy: PlayerEconomy, planet: PlanetId): Plane
   return economy.planets[planet];
 }
 
+export function getPlanetMetal(economy: PlayerEconomy, planet: PlanetId): number {
+  return planet === 'earth' ? economy.metalEarth : economy.metalMoon;
+}
+
+export function getPlanetHe3(economy: PlayerEconomy, planet: PlanetId): number {
+  return planet === 'earth' ? economy.he3Earth : economy.he3Moon;
+}
+
+export function getPlanetPassiveMetalPerSec(economy: PlayerEconomy, planet: PlanetId): number {
+  return planet === 'earth' ? economy.passiveMetalEarthPerSec : economy.passiveMetalMoonPerSec;
+}
+
+export function getPlanetMetalIncomeRate(economy: PlayerEconomy, planet: PlanetId): number {
+  return planet === 'earth'
+    ? economy.passiveMetalEarthPerSec + economy.recentOreMetalPerSec
+    : economy.passiveMetalMoonPerSec;
+}
+
+export function syncMoonHe3Stock(economy: PlayerEconomy, moonBuildings: BuildingEntity[]): void {
+  let stored = 0;
+  for (let i = 0; i < moonBuildings.length; i++) {
+    const b = moonBuildings[i];
+    if (
+      b.owner === economy.owner &&
+      (b.type === 'he3_extractor' || b.type === 'moon_outpost') &&
+      b.status === 'completed' &&
+      b.hp > 0
+    ) {
+      stored += b.storedHe3;
+    }
+  }
+  economy.he3Moon = stored;
+}
+
 /**
- * Berechnet globale passive Metallrate (+5/s je HQ auf Erde & Mond),
+ * Berechnet getrennte passive Metallraten (Erde: HQ +5/s · Mond: Mond-Außenposten +5/s & Erzschürfer +10/s),
  * getrennte Planeten-Stromnetze (Erde vs. Mond) sowie den ³He-Fusionsboost auf der Erde
  * exakt gemäß src/config/buildings.json und src/config/map_economy.json.
  */
@@ -74,16 +113,20 @@ export function recalculateEconomyStats(
   const lowPowerTurretMult = MAP_ECONOMY_CONFIG.economy.lowPowerTurretFireRateMult ?? 0.25;
 
   const hasActiveFusion =
-    economy.he3 > 0 &&
+    economy.he3Earth > 0 &&
     earthBuildings.some(
       (b) => b.owner === economy.owner && b.type === 'fusion_reactor' && b.status === 'completed'
     );
   economy.he3BoostActive = hasActiveFusion;
 
-  let passiveMetal = 0;
+  let passiveMetalEarth = 0;
+  let passiveMetalMoon = 0;
 
   const calcPlanet = (planet: PlanetId, buildings: BuildingEntity[]): PlanetEnergyState => {
-    let produced = 0;
+    const prevEnergy = economy.planets[planet];
+    const capRemaining = prevEnergy?.capacitorBoostRemainingSec ?? 0;
+    const capBoost = capRemaining > 0 ? (prevEnergy?.capacitorBoostEnergy ?? 0) : 0;
+    let produced = capBoost;
     let consumed = 0;
     let turretSpike = 0;
 
@@ -92,7 +135,8 @@ export function recalculateEconomyStats(
       const def = getBuildingDefinition(b.type);
 
       if (def.passiveMetalPerSec) {
-        passiveMetal += def.passiveMetalPerSec;
+        if (planet === 'earth') passiveMetalEarth += def.passiveMetalPerSec;
+        else passiveMetalMoon += def.passiveMetalPerSec;
       }
 
       let effectiveEnergy = def.energy;
@@ -123,6 +167,8 @@ export function recalculateEconomyStats(
       energyConsumed: consumed,
       energyBalance: balance,
       turretSpikeEnergy: turretSpike,
+      capacitorBoostEnergy: capBoost,
+      capacitorBoostRemainingSec: capRemaining,
       isLowPower,
       speedMultiplier: isLowPower ? lowPowerMult : 1.0,
       turretFireRateMultiplier: isLowPower ? lowPowerTurretMult : 1.0
@@ -131,12 +177,14 @@ export function recalculateEconomyStats(
 
   economy.planets.earth = calcPlanet('earth', earthBuildings);
   economy.planets.moon = calcPlanet('moon', moonBuildings);
-  economy.passiveMetalPerSec = passiveMetal;
+  economy.passiveMetalEarthPerSec = passiveMetalEarth;
+  economy.passiveMetalMoonPerSec = passiveMetalMoon;
+  syncMoonHe3Stock(economy, moonBuildings);
 }
 
 /**
- * Aktualisiert passives Metall-Einkommen, ³He-Fusionsreaktor-Verbrauch auf der Erde
- * und die gleitende Erz-Einkommensrate.
+ * Aktualisiert getrennte passive Metall-Einkommen (Erde & Mond), ³He-Fusionsreaktor-Verbrauch
+ * auf der Erde, Mond-³He-Bestand sowie die gleitende Erd-Erz-Einkommensrate.
  */
 export function updateEconomy(
   economy: PlayerEconomy,
@@ -145,8 +193,11 @@ export function updateEconomy(
   dtSec: number,
   simTimeSec: number
 ): void {
-  if (economy.passiveMetalPerSec > 0) {
-    economy.metal += economy.passiveMetalPerSec * dtSec;
+  if (economy.passiveMetalEarthPerSec > 0) {
+    economy.metalEarth += economy.passiveMetalEarthPerSec * dtSec;
+  }
+  if (economy.passiveMetalMoonPerSec > 0) {
+    economy.metalMoon += economy.passiveMetalMoonPerSec * dtSec;
   }
 
   // ³He-Verbrauch aktiver Fusionsreaktoren auf der Erde (1.5 ³He/s pro Reaktor)
@@ -155,18 +206,32 @@ export function updateEconomy(
   ).length;
 
   const wasBoostActive = economy.he3BoostActive;
-  if (fusionCount > 0 && economy.he3 > 0) {
+  if (fusionCount > 0 && economy.he3Earth > 0) {
     const consumePerSec = MAP_ECONOMY_CONFIG.economy.he3Boost.consumePerSec;
-    economy.he3 = Math.max(0, economy.he3 - fusionCount * consumePerSec * dtSec);
-    if (economy.he3 <= 0) {
+    economy.he3Earth = Math.max(0, economy.he3Earth - fusionCount * consumePerSec * dtSec);
+    if (economy.he3Earth <= 0) {
       economy.he3BoostActive = false;
     }
   } else {
     economy.he3BoostActive = false;
   }
 
-  if (wasBoostActive !== (fusionCount > 0 && economy.he3 > 0)) {
+  let capacitorExpired = false;
+  for (const p of ['earth', 'moon'] as const) {
+    const pState = economy.planets[p];
+    if ((pState.capacitorBoostRemainingSec ?? 0) > 0) {
+      pState.capacitorBoostRemainingSec = Math.max(0, (pState.capacitorBoostRemainingSec ?? 0) - dtSec);
+      if (pState.capacitorBoostRemainingSec <= 0) {
+        pState.capacitorBoostEnergy = 0;
+        capacitorExpired = true;
+      }
+    }
+  }
+
+  if (wasBoostActive !== (fusionCount > 0 && economy.he3Earth > 0) || capacitorExpired) {
     recalculateEconomyStats(economy, earthBuildings, moonBuildings);
+  } else {
+    syncMoonHe3Stock(economy, moonBuildings);
   }
 
   const log = getOreLog(economy);
@@ -188,7 +253,7 @@ export function recordOreDelivery(
   amount: number,
   simTimeSec: number
 ): void {
-  economy.metal += amount;
+  economy.metalEarth += amount;
   getOreLog(economy).push({ timeSec: simTimeSec, amount });
 }
 
@@ -199,24 +264,74 @@ export function deliverHe3ToEarth(
   moonBuildings: BuildingEntity[]
 ): void {
   if (amount <= 0) return;
-  const wasZero = economy.he3 <= 0;
-  economy.he3 += amount;
+  const wasZero = economy.he3Earth <= 0;
+  economy.he3Earth += amount;
   economy.he3TotalHarvested += amount;
+  syncMoonHe3Stock(economy, moonBuildings);
   if (wasZero) {
     recalculateEconomyStats(economy, earthBuildings, moonBuildings);
   }
 }
 
-export function canAfford(economy: PlayerEconomy, cost: number): boolean {
-  return economy.metal >= cost;
+export function canAfford(
+  economy: PlayerEconomy,
+  cost: number,
+  planet: PlanetId = 'earth'
+): boolean {
+  return getPlanetMetal(economy, planet) >= cost;
 }
 
-export function spendMetal(economy: PlayerEconomy, cost: number): boolean {
-  if (economy.metal < cost) return false;
-  economy.metal -= cost;
+export function spendMetal(
+  economy: PlayerEconomy,
+  cost: number,
+  planet: PlanetId = 'earth'
+): boolean {
+  if (planet === 'earth') {
+    if (economy.metalEarth < cost) return false;
+    economy.metalEarth -= cost;
+    return true;
+  }
+  if (economy.metalMoon < cost) return false;
+  economy.metalMoon -= cost;
   return true;
 }
 
-export function refundMetal(economy: PlayerEconomy, amount: number): void {
-  economy.metal += amount;
+export function refundMetal(
+  economy: PlayerEconomy,
+  amount: number,
+  planet: PlanetId = 'earth'
+): void {
+  if (planet === 'earth') economy.metalEarth += amount;
+  else economy.metalMoon += amount;
+}
+
+export function addMetal(
+  economy: PlayerEconomy,
+  amount: number,
+  planet: PlanetId
+): void {
+  if (amount <= 0) return;
+  if (planet === 'earth') economy.metalEarth += amount;
+  else economy.metalMoon += amount;
+}
+
+/**
+ * Aktiviert oder verlängert einen temporären Energie-Kondensator-Schub (2v2 Team-Versorgung)
+ * auf dem Ziel-Planeten und aktualisiert sofort das lokale Stromnetz.
+ */
+export function applyEnergyCapacitorBoost(
+  economy: PlayerEconomy,
+  planet: PlanetId,
+  bonusEnergy: number,
+  durationSec: number,
+  earthBuildings: BuildingEntity[],
+  moonBuildings: BuildingEntity[]
+): void {
+  const pState = economy.planets[planet];
+  pState.capacitorBoostEnergy = Math.max(pState.capacitorBoostEnergy ?? 0, bonusEnergy);
+  pState.capacitorBoostRemainingSec = Math.min(
+    90,
+    (pState.capacitorBoostRemainingSec ?? 0) + durationSec
+  );
+  recalculateEconomyStats(economy, earthBuildings, moonBuildings);
 }

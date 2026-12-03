@@ -5,6 +5,7 @@ import {
   UNIT_SHORT_NAMES,
   type UnitTypeId
 } from '../config';
+import { getPlanetMetal } from '../simulation/economy';
 import type { BuildingEntity, PlanetId, PlayerEconomy } from '../types/game';
 
 /**
@@ -63,8 +64,14 @@ export function formatBuildingSelectionMeta(
   if (building.type === 'wall') {
     return `${hpText} · 0 E · Blockiert Bodentruppen & lenkt Bodenfeuer um`;
   }
+  if (building.type === 'hq') {
+    return `${hpText} · ${energyLabel} · +${def.passiveMetalPerSec ?? 5} Erd-M/s · Boden/Luft-Turm 2×`;
+  }
   if (building.type === 'moon_outpost') {
-    return `${hpText} · ${energyLabel} · +${def.passiveMetalPerSec ?? 5} M/s · 41×41 Mond-Bauzone (max. 1)`;
+    return `${hpText} · ${energyLabel} · +${def.passiveMetalPerSec ?? 5} Mond-M/s · Boden/Luft-Turm 2× · 41×41 Zone`;
+  }
+  if (building.type === 'moon_miner') {
+    return `${hpText} · ${energyLabel} · +${def.passiveMetalPerSec ?? 10} Mond-Metall/s (passiv · max. 2)`;
   }
   return `${hpText} · ${energyLabel} · Sicht ${def.sight}F`;
 }
@@ -82,7 +89,8 @@ export interface BuildingContextCallbacks {
  */
 export function buildBuildingContextKey(building: BuildingEntity, economy: PlayerEconomy): string {
   const sellKey = building.sellingRemainingSec !== null ? building.sellingRemainingSec.toFixed(0) : '-';
-  return `B|${building.id}|${building.status}|${building.autoRespawnEnabled}|${sellKey}|${Math.floor(economy.metal / 20)}`;
+  const planetMetal = getPlanetMetal(economy, building.planet);
+  return `B|${building.id}|${building.status}|${building.autoRespawnEnabled}|${sellKey}|${Math.floor(planetMetal / 20)}`;
 }
 
 /**

@@ -13,6 +13,7 @@ import type {
   TileCoord,
   UnitEntity
 } from '../types/game';
+import { getSlotHqCenter } from './teams';
 
 /**
  * Prüft, ob ein Spieler bereits einen aktiven Mond-Außenposten besitzt oder gerade entfaltet.
@@ -122,7 +123,6 @@ export function pickOrbitalLandingPoint(
     };
   }
 
-  return owner === 'player'
-    ? { x: 30.5 * ts, y: 119.5 * ts }
-    : { x: 169.5 * ts, y: 30.5 * ts };
+  const fallback = getSlotHqCenter(owner);
+  return { x: (fallback.tx + 0.5) * ts, y: (fallback.ty + 0.5) * ts };
 }

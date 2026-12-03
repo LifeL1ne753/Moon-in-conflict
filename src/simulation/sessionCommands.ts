@@ -9,11 +9,13 @@ import type {
   Vec2
 } from '../types/game';
 import { cancelQueuedUnit, enqueueUnitProduction, startOrCancelSellBuilding } from './buildings';
+import { syncMoonHe3Stock } from './economy';
 import { getBuildingCenterPx, issueManualAttackOrder } from './combat';
 import type { PlanetWorldState } from './matchState';
 import {
   launchOrbitalMission,
   loadHe3FromMoonExtractors,
+  loadMetalOntoOrbitalTransporter,
   loadMoonHqKitOntoTransporter,
   startMoonHqDeployment,
   toggleAutoHe3Transport
@@ -165,10 +167,18 @@ export function cmdLoadMoonHqKit(host: CommandHost, transportId: number): void {
   host.notify(res.reason, res.ok ? 'info' : 'danger');
 }
 
+export function cmdLoadMetalOrbital(host: CommandHost, transportId: number): void {
+  const t = host.planets.earth.units.find((u) => u.id === transportId && u.owner === 'player');
+  if (!t) return;
+  const res = loadMetalOntoOrbitalTransporter(t, host.economies.player);
+  host.notify(res.reason, res.ok ? 'info' : 'danger');
+}
+
 export function cmdLoadHe3Orbital(host: CommandHost, transportId: number): void {
   const t = host.planets.moon.units.find((u) => u.id === transportId && u.owner === 'player');
   if (!t) return;
   const res = loadHe3FromMoonExtractors(t, host.planets.moon.buildings);
+  if (res.ok) syncMoonHe3Stock(host.economies.player, host.planets.moon.buildings);
   host.notify(res.reason, res.ok ? 'info' : 'danger');
 }
 

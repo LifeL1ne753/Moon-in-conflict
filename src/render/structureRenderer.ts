@@ -2,6 +2,7 @@ import { TACTICAL_COLORS, type PlanetTheme, type TeamColorPreset } from '../conf
 import type { BuildingEntity, GameMapData, PlacementPreviewState } from '../types/game';
 import { drawEarthBuildingSprite } from './buildingSprites';
 import { drawPlacementPreview } from './placementPreviewRenderer';
+import { drawHqDualTurret } from './specialBuildingSprites';
 
 /**
  * Zeichnet alle Gebäude (HQs & platzierte Erd-Gebäude) inkl. Baugerüst,
@@ -36,7 +37,7 @@ export class StructureRenderer {
     }
 
     if (building.type === 'hq') {
-      this.drawHqSprite(ctx, x, y, w, color, timeSec);
+      this.drawHqSprite(ctx, x, y, w, color, timeSec, building.turretAngle);
     } else {
       drawEarthBuildingSprite(
         ctx,
@@ -199,7 +200,8 @@ export class StructureRenderer {
     y: number,
     size: number,
     color: TeamColorPreset,
-    timeSec: number
+    timeSec: number,
+    turretAngle: number
   ): void {
     const cx = x + size * 0.5;
     const cy = y + size * 0.5;
@@ -250,19 +252,20 @@ export class StructureRenderer {
 
     const pulse = 0.8 + 0.2 * Math.sin(timeSec * 3.5);
     ctx.fillStyle = TACTICAL_COLORS.outline;
-    ctx.fillRect(cx - 20, cy - 20, 40, 40);
+    ctx.fillRect(cx - 22, cy - 22, 44, 44);
     ctx.fillStyle = color.primary;
-    ctx.globalAlpha = pulse;
-    ctx.fillRect(cx - 15, cy - 15, 30, 30);
-    ctx.fillStyle = color.highlight;
-    ctx.fillRect(cx - 8, cy - 8, 16, 16);
+    ctx.globalAlpha = pulse * 0.65;
+    ctx.fillRect(cx - 18, cy - 18, 36, 36);
     ctx.globalAlpha = 1;
 
-    ctx.fillStyle = '#0B0F17';
-    ctx.font = '800 11px ui-monospace, monospace';
+    // Integrierter Boden-/Luft-Geschützturm (2× Stärke) zentral auf dem HQ
+    drawHqDualTurret(ctx, cx, cy, size * 0.2, color, turretAngle);
+
+    ctx.fillStyle = color.highlight;
+    ctx.font = '800 9px ui-monospace, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('HQ', cx, cy + 0.5);
+    ctx.fillText('HQ', cx, y + size - 10);
   }
 
   private drawProgressBar(

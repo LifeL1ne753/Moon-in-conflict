@@ -1,26 +1,30 @@
 import { BUILDINGS_CONFIG, MAP_ECONOMY_CONFIG } from '../config';
+import { getTeamCode } from '../simulation/teams';
 import type {
   GameMapData,
   GridAABB,
   He3Vein,
   HqPlacement,
   MapZone,
+  MatchMode,
   MoonCrater,
   OreDeposit,
   OreTier,
+  OwnerId,
   TileCoord
 } from '../types/game';
-import { createCenterNoBuildZone, createHqBuildZone, doZonesOverlap, isTileInAABB } from './zones';
+import {
+  stampPointSymmetricRidges,
+  stampQuadSymmetricRidges,
+  type RidgeSeed
+} from './mountainStamping';
+import {
+  assertNoZoneOverlaps,
+  createCenterNoBuildZone,
+  createHqBuildZone,
+  mirrorQuadTopLeft2x2
+} from './zones';
 
-interface MountainSeed {
-  cx: number;
-  cy: number;
-  rx: number;
-  ry: number;
-  angle: number;
-}
-
-/** Deterministic PRNG (Mulberry32) so the map layout is stable and reproducible. */
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -40,11 +44,8 @@ function makeFootprint2x2(topLeft: TileCoord): TileCoord[] {
   ];
 }
 
-function mirrorTopLeft2x2(topLeft: TileCoord, cols: number, rows: number): TileCoord {
-  return {
-    tx: cols - 2 - topLeft.tx,
-    ty: rows - 2 - topLeft.ty
-  };
+function mirrorPointTopLeft2x2(topLeft: TileCoord, cols: number, rows: number): TileCoord {
+  return { tx: cols - 2 - topLeft.tx, ty: rows - 2 - topLeft.ty };
 }
 
 function createDeposit(
@@ -67,12 +68,35 @@ function createDeposit(
   };
 }
 
+function buildHqPlacement(
+  owner: OwnerId,
+  center: readonly number[],
+  hqHalf: number
+): { hq: HqPlacement; zone: MapZone } {
+  const zone = createHqBuildZone(`hq_zone_${owner}`, owner, center[0], center[1]);
+  const hq: HqPlacement = {
+    id: `hq_${owner}`,
+    owner,
+    centerTile: { tx: center[0], ty: center[1] },
+    footprint: {
+      minX: center[0] - hqHalf,
+      maxX: center[0] + hqHalf,
+      minY: center[1] - hqHalf,
+      maxY: center[1] + hqHalf
+    },
+    buildZone: zone
+  };
+  return { hq, zone };
+}
+
 /**
- * Generiert die 200×150-Karte gemäß docs/06 mit strikter 180°-Punktsymmetrie,
- * 41×41 HQ-Bauzonen, 20×20 Zentrums-Sperrzone, 3-Stufen-Erzquellen,
- * mindestens 3 breiten Bodenkorridoren und Mond-Kratern / ³He-Adern.
+ * Generiert die 200×150-Erdkarte gemäß docs/06:
+ * - `1v1` / `1vComputer`: 180°-Punktsymmetrie (2 HQs, 4 Außenquellen + 1 Zentrumsquelle)
+ * - `2v2`: 4-Quadranten-Symmetrie (4 HQs Team Links vs. Team Rechts, je 1 nahe + 1 mittelnahe
+ *   Quelle mit gleichem Ertrag pro Spieler + 1 umkämpfte Zentrumsquelle, offener Verbündeten-
+ *   Korridor je Seite und 4 breite Durchgänge zur Kartenmitte).
  */
-export function generateGameMap(): GameMapData {
+export function generateGameMap(mode: MatchMode = '1v1'): GameMapData {
   const mapCfg = MAP_ECONOMY_CONFIG.map;
   const econCfg = MAP_ECONOMY_CONFIG.economy;
   const cols = mapCfg.gridCols;
@@ -84,137 +108,81 @@ export function generateGameMap(): GameMapData {
   const buildingOwner = new Uint8Array(totalTiles);
   const terrainVariant = new Uint8Array(totalTiles);
   const mountainLevel = new Uint8Array(totalTiles);
+  const rng = mulberry32(mode === '2v2' ? 20260402 : 20260401);
 
-  const rng = mulberry32(20260401);
+  generateTerrainPatches(terrainVariant, cols, rows, mode);
 
-  // 1. Subtile prozedurale Boden-Variation (entsättigte Wiesen/Acker-Flecken & Mond-Regolith)
-  generateTerrainPatches(terrainVariant, cols, rows);
-
-  // 2. HQs & Bauzonen aus map_economy.json (1v1 Spawns)
-  const leftSpawn = mapCfg.spawns['1v1'].teamLeft[0].hqCenter;
-  const rightSpawn = mapCfg.spawns['1v1'].teamRight[0].hqCenter;
   const hqHalf = Math.floor(BUILDINGS_CONFIG.buildings.hq.size[0] / 2);
-
-  const playerHqZone = createHqBuildZone('hq_zone_player', 'player', leftSpawn[0], leftSpawn[1]);
-  const opponentHqZone = createHqBuildZone(
-    'hq_zone_opponent',
-    'opponent',
-    rightSpawn[0],
-    rightSpawn[1]
-  );
   const centerNoBuild = createCenterNoBuildZone();
+  const hqs: HqPlacement[] = [];
+  const zones: MapZone[] = [];
 
-  const zones: MapZone[] = [playerHqZone, opponentHqZone, centerNoBuild];
-
-  // Sicherstellen, dass keine Zonen überlappen (docs/06 Abschnitt 2.1)
-  if (
-    doZonesOverlap(playerHqZone.bounds, opponentHqZone.bounds) ||
-    doZonesOverlap(playerHqZone.bounds, centerNoBuild.bounds) ||
-    doZonesOverlap(opponentHqZone.bounds, centerNoBuild.bounds)
-  ) {
-    throw new Error('Ungültige Kartenkonfiguration: Bau- oder Sperrzonen überlappen sich.');
-  }
-
-  const hqs: HqPlacement[] = [
-    {
-      id: 'hq_player',
-      owner: 'player',
-      centerTile: { tx: leftSpawn[0], ty: leftSpawn[1] },
-      footprint: {
-        minX: leftSpawn[0] - hqHalf,
-        maxX: leftSpawn[0] + hqHalf,
-        minY: leftSpawn[1] - hqHalf,
-        maxY: leftSpawn[1] + hqHalf
-      },
-      buildZone: playerHqZone
-    },
-    {
-      id: 'hq_opponent',
-      owner: 'opponent',
-      centerTile: { tx: rightSpawn[0], ty: rightSpawn[1] },
-      footprint: {
-        minX: rightSpawn[0] - hqHalf,
-        maxX: rightSpawn[0] + hqHalf,
-        minY: rightSpawn[1] - hqHalf,
-        maxY: rightSpawn[1] + hqHalf
-      },
-      buildZone: opponentHqZone
+  if (mode === '2v2') {
+    const spawns = mapCfg.spawns['2v2'];
+    const entries: Array<[OwnerId, readonly number[]]> = [
+      ['player', spawns.teamLeft[0].hqCenter],
+      ['ally', spawns.teamLeft[1].hqCenter],
+      ['opponent', spawns.teamRight[0].hqCenter],
+      ['opponent2', spawns.teamRight[1].hqCenter]
+    ];
+    for (const [owner, center] of entries) {
+      const built = buildHqPlacement(owner, center, hqHalf);
+      hqs.push(built.hq);
+      zones.push(built.zone);
     }
-  ];
+  } else {
+    const spawns = mapCfg.spawns['1v1'];
+    const pBuilt = buildHqPlacement('player', spawns.teamLeft[0].hqCenter, hqHalf);
+    const oBuilt = buildHqPlacement('opponent', spawns.teamRight[0].hqCenter, hqHalf);
+    hqs.push(pBuilt.hq, oBuilt.hq);
+    zones.push(pBuilt.zone, oBuilt.zone);
+  }
+  zones.push(centerNoBuild);
+  assertNoZoneOverlaps(zones);
 
-  // 3. 3-Stufen-Erzquellen (2×2, punktsymmetrisch)
   const tiers = econCfg.oreDepositsEarth.tiers;
-  const tier1PlayerTopLeft: TileCoord = { tx: 58, ty: 108 }; // ~30.4 Felder vom HQ (30,119), 8 Felder außerhalb 41×41
-  const tier1OpponentTopLeft = mirrorTopLeft2x2(tier1PlayerTopLeft, cols, rows);
-
-  const tier2PlayerTopLeft: TileCoord = { tx: 74, ty: 86 };
-  const tier2OpponentTopLeft = mirrorTopLeft2x2(tier2PlayerTopLeft, cols, rows);
-
   const centerTilesCfg = tiers.tier3_center.tiles;
   const centerTopLeft: TileCoord = { tx: centerTilesCfg[0][0], ty: centerTilesCfg[0][1] };
+  const oreDeposits: OreDeposit[] = [];
+  const he3Veins: He3Vein[] = [];
 
-  const oreDeposits: OreDeposit[] = [
-    createDeposit(
-      'ore_t1_player',
-      'tier1_start',
-      tier1PlayerTopLeft,
-      tiers.tier1_start.payloadMetal,
-      tiers.tier1_start.harvestTimeSec
-    ),
-    createDeposit(
-      'ore_t1_opponent',
-      'tier1_start',
-      tier1OpponentTopLeft,
-      tiers.tier1_start.payloadMetal,
-      tiers.tier1_start.harvestTimeSec
-    ),
-    createDeposit(
-      'ore_t2_player',
-      'tier2_mid',
-      tier2PlayerTopLeft,
-      tiers.tier2_mid.payloadMetal,
-      tiers.tier2_mid.harvestTimeSec
-    ),
-    createDeposit(
-      'ore_t2_opponent',
-      'tier2_mid',
-      tier2OpponentTopLeft,
-      tiers.tier2_mid.payloadMetal,
-      tiers.tier2_mid.harvestTimeSec
-    ),
-    createDeposit(
-      'ore_t3_center',
-      'tier3_center',
-      centerTopLeft,
-      tiers.tier3_center.payloadMetal,
-      tiers.tier3_center.harvestTimeSec
-    )
-  ];
+  if (mode === '2v2') {
+    const nearQuad = mirrorQuadTopLeft2x2({ tx: 58, ty: 39 }, cols, rows);
+    const midQuad = mirrorQuadTopLeft2x2({ tx: 76, ty: 20 }, cols, rows);
+    const nearPayload = tiers.tier1_start.payloadMetal;
+    const nearHarvest = tiers.tier1_start.harvestTimeSec;
 
-  // 4. Mond ³He-Regolith-Adern (punktsymmetrisch für Mond-Vorschau)
-  const he3LeftA: TileCoord = { tx: 58, ty: 108 };
-  const he3LeftB: TileCoord = { tx: 72, ty: 78 };
-  const he3Veins: He3Vein[] = [
-    { id: 'he3_p1', topLeft: he3LeftA, tiles: makeFootprint2x2(he3LeftA) },
-    {
-      id: 'he3_p2',
-      topLeft: mirrorTopLeft2x2(he3LeftA, cols, rows),
-      tiles: makeFootprint2x2(mirrorTopLeft2x2(he3LeftA, cols, rows))
-    },
-    { id: 'he3_mid1', topLeft: he3LeftB, tiles: makeFootprint2x2(he3LeftB) },
-    {
-      id: 'he3_mid2',
-      topLeft: mirrorTopLeft2x2(he3LeftB, cols, rows),
-      tiles: makeFootprint2x2(mirrorTopLeft2x2(he3LeftB, cols, rows))
-    },
-    { id: 'he3_center', topLeft: centerTopLeft, tiles: makeFootprint2x2(centerTopLeft) }
-  ];
+    oreDeposits.push(
+      createDeposit('ore_t1_ally', 'tier1_start', nearQuad.tl, nearPayload, nearHarvest),
+      createDeposit('ore_t1_player', 'tier1_start', nearQuad.bl, nearPayload, nearHarvest),
+      createDeposit('ore_t1_opponent', 'tier1_start', nearQuad.tr, nearPayload, nearHarvest),
+      createDeposit('ore_t1_opponent2', 'tier1_start', nearQuad.br, nearPayload, nearHarvest),
+      createDeposit('ore_t2_ally', 'tier2_mid', midQuad.tl, nearPayload, nearHarvest),
+      createDeposit('ore_t2_player', 'tier2_mid', midQuad.bl, nearPayload, nearHarvest),
+      createDeposit('ore_t2_opponent', 'tier2_mid', midQuad.tr, nearPayload, nearHarvest),
+      createDeposit('ore_t2_opponent2', 'tier2_mid', midQuad.br, nearPayload, nearHarvest),
+      createDeposit(
+        'ore_t3_center',
+        'tier3_center',
+        centerTopLeft,
+        tiers.tier3_center.payloadMetal,
+        tiers.tier3_center.harvestTimeSec
+      )
+    );
+  } else {
+    const t1P: TileCoord = { tx: 58, ty: 108 };
+    const t2P: TileCoord = { tx: 74, ty: 86 };
+    oreDeposits.push(
+      createDeposit('ore_t1_player', 'tier1_start', t1P, tiers.tier1_start.payloadMetal, tiers.tier1_start.harvestTimeSec),
+      createDeposit('ore_t1_opponent', 'tier1_start', mirrorPointTopLeft2x2(t1P, cols, rows), tiers.tier1_start.payloadMetal, tiers.tier1_start.harvestTimeSec),
+      createDeposit('ore_t2_player', 'tier2_mid', t2P, tiers.tier2_mid.payloadMetal, tiers.tier2_mid.harvestTimeSec),
+      createDeposit('ore_t2_opponent', 'tier2_mid', mirrorPointTopLeft2x2(t2P, cols, rows), tiers.tier2_mid.payloadMetal, tiers.tier2_mid.harvestTimeSec),
+      createDeposit('ore_t3_center', 'tier3_center', centerTopLeft, tiers.tier3_center.payloadMetal, tiers.tier3_center.harvestTimeSec)
+    );
+  }
 
-  // 5. Punktsymmetrische Bergketten mit garantierten 3 Korridoren (Nord, Mitte, Süd)
-  //    und garantiert bergfreien Sicherheitszonen
   const mountainFreeZones: GridAABB[] = [
-    playerHqZone.bounds,
-    opponentHqZone.bounds,
+    ...hqs.map((h) => h.buildZone.bounds),
     {
       minX: centerNoBuild.bounds.minX - mapCfg.mountainFreeBorderAroundCenterNoBuild,
       maxX: centerNoBuild.bounds.maxX + mapCfg.mountainFreeBorderAroundCenterNoBuild,
@@ -223,6 +191,12 @@ export function generateGameMap(): GameMapData {
     }
   ];
 
+  if (mode === '2v2') {
+    mountainFreeZones.push(
+      { minX: 18, maxX: 42, minY: 50, maxY: 99 },
+      { minX: 157, maxX: 181, minY: 50, maxY: 99 }
+    );
+  }
   for (const dep of oreDeposits) {
     mountainFreeZones.push({
       minX: dep.topLeft.tx - 6,
@@ -232,48 +206,60 @@ export function generateGameMap(): GameMapData {
     });
   }
 
-  // Kuratierte Bergmassive in der linken/unteren Hälfte (werden exakt 180° gespiegelt):
-  // Lassen Nord-Pass (y < 24), breiten Zentral-Korridor und Süd-Flanke (y > 136) frei.
-  const ridgeSeeds: MountainSeed[] = [
-    // Markantes Bergmassiv knapp nordöstlich / östlich der Spieler-HQ-Zone (direkt testbar für A*)
-    { cx: 59, cy: 126, rx: 6.5, ry: 8.5, angle: 0.35 },
-    { cx: 65, cy: 121, rx: 5.5, ry: 5.0, angle: -0.2 },
-    // Nordwest-Massiv zwischen Spieler-HQ und Nord-Pass
-    { cx: 42, cy: 74, rx: 11.5, ry: 8.0, angle: -0.45 },
-    { cx: 30, cy: 64, rx: 8.0, ry: 7.0, angle: 0.25 },
-    // Zentral-Nordwest-Grat (trennt Nord-Pass vom Zentralkorridor)
-    { cx: 88, cy: 38, rx: 14.0, ry: 7.0, angle: 0.2 },
-    { cx: 103, cy: 42, rx: 8.5, ry: 5.5, angle: -0.15 },
-    // Süd-Mitte-Felsriegel (trennt Zentralkorridor von Süd-Flanke)
-    { cx: 92, cy: 116, rx: 12.5, ry: 6.5, angle: -0.18 },
-    // Westliche Randfelsen (tiefe taktische Flanke)
-    { cx: 18, cy: 36, rx: 7.5, ry: 9.0, angle: 0.4 }
-  ];
+  if (mode === '2v2') {
+    const quadSeeds: RidgeSeed[] = [
+      { cx: 11, cy: 64, rx: 5.5, ry: 7.5, angle: 0.2 },
+      { cx: 58, cy: 62, rx: 8.5, ry: 6.5, angle: -0.25 },
+      { cx: 92, cy: 36, rx: 10.0, ry: 6.0, angle: 0.15 }
+    ];
+    stampQuadSymmetricRidges(blocked, mountainLevel, cols, rows, quadSeeds, mountainFreeZones, 0.08);
+  } else {
+    const ridgeSeeds: RidgeSeed[] = [
+      { cx: 59, cy: 126, rx: 6.5, ry: 8.5, angle: 0.35 },
+      { cx: 65, cy: 121, rx: 5.5, ry: 5.0, angle: -0.2 },
+      { cx: 42, cy: 74, rx: 11.5, ry: 8.0, angle: -0.45 },
+      { cx: 30, cy: 64, rx: 8.0, ry: 7.0, angle: 0.25 },
+      { cx: 88, cy: 38, rx: 14.0, ry: 7.0, angle: 0.2 },
+      { cx: 103, cy: 42, rx: 8.5, ry: 5.5, angle: -0.15 },
+      { cx: 92, cy: 116, rx: 12.5, ry: 6.5, angle: -0.18 },
+      { cx: 18, cy: 36, rx: 7.5, ry: 9.0, angle: 0.4 }
+    ];
+    stampPointSymmetricRidges(blocked, mountainLevel, cols, rows, ridgeSeeds, mountainFreeZones, 0.08);
+  }
 
-  stampSymmetricMountains(blocked, mountainLevel, cols, rows, ridgeSeeds, mountainFreeZones);
-
-  // 6. HQ-Grundflächen als unpassierbare Struktur (blocked = 2) markieren
   for (const hq of hqs) {
-    const ownerCode = hq.owner === 'player' ? 1 : 2;
+    const teamCode = getTeamCode(hq.owner);
     for (let ty = hq.footprint.minY; ty <= hq.footprint.maxY; ty++) {
       for (let tx = hq.footprint.minX; tx <= hq.footprint.maxX; tx++) {
         const idx = ty * cols + tx;
         blocked[idx] = 2;
-        buildingOwner[idx] = ownerCode;
+        buildingOwner[idx] = teamCode;
       }
     }
   }
 
-  // 7. Mondkrater (rein visuell, punktsymmetrisch)
   const craters: MoonCrater[] = [];
   const worldW = cols * tileSize;
   const worldH = rows * tileSize;
-  for (let i = 0; i < 48; i++) {
-    const x = rng() * worldW;
-    const y = rng() * (worldH * 0.5);
-    const radius = 38 + rng() * 115;
-    craters.push({ x, y, radius });
-    craters.push({ x: worldW - x, y: worldH - y, radius });
+  if (mode === '2v2') {
+    for (let i = 0; i < 24; i++) {
+      const x = rng() * (worldW * 0.5);
+      const y = rng() * (worldH * 0.5);
+      const radius = 38 + rng() * 115;
+      craters.push(
+        { x, y, radius },
+        { x: worldW - x, y, radius },
+        { x, y: worldH - y, radius },
+        { x: worldW - x, y: worldH - y, radius }
+      );
+    }
+  } else {
+    for (let i = 0; i < 48; i++) {
+      const x = rng() * worldW;
+      const y = rng() * (worldH * 0.5);
+      const radius = 38 + rng() * 115;
+      craters.push({ x, y, radius }, { x: worldW - x, y: worldH - y, radius });
+    }
   }
 
   return {
@@ -298,78 +284,19 @@ export function generateGameMap(): GameMapData {
 function generateTerrainPatches(
   terrainVariant: Uint8Array,
   cols: number,
-  rows: number
+  rows: number,
+  mode: MatchMode
 ): void {
+  const halfX = (cols - 1) * 0.5;
+  const halfY = (rows - 1) * 0.5;
   for (let ty = 0; ty < rows; ty++) {
     for (let tx = 0; tx < cols; tx++) {
-      // Punkt-symmetrisches, glattes 2D-Muster für ruhige Wiesen- & Ackerflächen
-      const dx = tx - (cols - 1) * 0.5;
-      const dy = ty - (rows - 1) * 0.5;
+      const dx = mode === '2v2' ? Math.abs(tx - halfX) : tx - halfX;
+      const dy = mode === '2v2' ? Math.abs(ty - halfY) : ty - halfY;
       const waveA = Math.sin(dx * 0.085 + dy * 0.045) * Math.cos(dy * 0.075 - dx * 0.03);
       const waveB = Math.cos(dx * 0.16 - dy * 0.12) * 0.45;
       const v = waveA + waveB;
-      let variant = 0;
-      if (v > 0.55) {
-        variant = 2; // gedämpfte Acker-/Erdfläche
-      } else if (v < -0.25) {
-        variant = 1; // dunkleres Wald-/Wiesengrün
-      }
-      terrainVariant[ty * cols + tx] = variant;
-    }
-  }
-}
-
-function stampSymmetricMountains(
-  blocked: Uint8Array,
-  mountainLevel: Uint8Array,
-  cols: number,
-  rows: number,
-  seeds: MountainSeed[],
-  freeZones: GridAABB[]
-): void {
-  const isProtected = (tx: number, ty: number): boolean => {
-    // 4 Felder Kartenrand immer passierbar halten (für Flankenwege)
-    if (tx < 4 || tx >= cols - 4 || ty < 4 || ty >= rows - 4) return true;
-    for (let i = 0; i < freeZones.length; i++) {
-      if (isTileInAABB(tx, ty, freeZones[i])) return true;
-    }
-    return false;
-  };
-
-  for (let ty = 0; ty < rows; ty++) {
-    for (let tx = 0; tx < cols; tx++) {
-      const mx = cols - 1 - tx;
-      const my = rows - 1 - ty;
-      if (isProtected(tx, ty) || isProtected(mx, my)) continue;
-
-      let bestVal = 0;
-      for (let s = 0; s < seeds.length; s++) {
-        const seed = seeds[s];
-        const cosA = Math.cos(seed.angle);
-        const sinA = Math.sin(seed.angle);
-        const dx = tx - seed.cx;
-        const dy = ty - seed.cy;
-        const lx = (dx * cosA + dy * sinA) / seed.rx;
-        const ly = (-dx * sinA + dy * cosA) / seed.ry;
-        // Organische Felskanten-Modulation
-        const jitter =
-          0.16 * Math.sin(tx * 0.55 + ty * 0.35) + 0.1 * Math.cos(tx * 0.3 - ty * 0.65);
-        const d = Math.hypot(lx, ly) + jitter;
-        if (d < 1.0) {
-          const strength = 1.0 - d;
-          if (strength > bestVal) bestVal = strength;
-        }
-      }
-
-      if (bestVal > 0.08) {
-        const level = bestVal > 0.56 ? 3 : bestVal > 0.3 ? 2 : 1;
-        const idx = ty * cols + tx;
-        const mirrorIdx = my * cols + mx;
-        blocked[idx] = 1;
-        blocked[mirrorIdx] = 1;
-        if (level > mountainLevel[idx]) mountainLevel[idx] = level;
-        if (level > mountainLevel[mirrorIdx]) mountainLevel[mirrorIdx] = level;
-      }
+      terrainVariant[ty * cols + tx] = v > 0.55 ? 2 : v < -0.25 ? 1 : 0;
     }
   }
 }

@@ -7,9 +7,10 @@ import {
   type BuildingTypeId
 } from '../config';
 import { TEAM_COLOR_PRESETS, type TeamColorPreset } from '../config/themes';
-import { countEarthRadars, isBuildingAllowedInRadarOutpost } from '../map/zones';
+import { countEarthRadars, countMoonMiners, isBuildingAllowedInRadarOutpost } from '../map/zones';
 import { renderBuildingMenuIconUrl } from '../render/buildingSprites';
 import { checkTechRequirements } from '../simulation/buildingPlacement';
+import { getPlanetMetal } from '../simulation/economy';
 import type {
   BuildingEntity,
   PlacementPreviewState,
@@ -178,8 +179,11 @@ export class BuildMenuController {
       .join(',');
     const earthRadarCount = planet === 'earth' ? countEarthRadars('player', buildings) : 0;
     const maxEarthRadars = BUILDINGS_CONFIG.buildingRules.maxEarthRadarsPerPlayer ?? 3;
-    const metalBucket = Math.floor(economy.metal / 10);
-    const key = `${planet}|${completedTypes}|r${earthRadarCount}|${metalBucket}|${activeType ?? 'none'}`;
+    const moonMinerCount = planet === 'moon' ? countMoonMiners('player', buildings) : 0;
+    const maxMoonMiners = BUILDINGS_CONFIG.buildingRules.maxMoonMinersPerPlayer ?? 2;
+    const planetMetal = getPlanetMetal(economy, planet);
+    const metalBucket = Math.floor(planetMetal / 10);
+    const key = `${planet}|${completedTypes}|r${earthRadarCount}|m${moonMinerCount}|${metalBucket}|${activeType ?? 'none'}`;
 
     if (key !== this.lastSyncKey) {
       this.lastSyncKey = key;
@@ -188,13 +192,17 @@ export class BuildMenuController {
         const tech = checkTechRequirements('player', item.type, buildings, planet);
         const radarCapped =
           planet === 'earth' && item.type === 'radar' && earthRadarCount >= maxEarthRadars;
-        const unlocked = tech.unlocked && !radarCapped;
-        const affordable = economy.metal >= (def.cost ?? 0);
+        const moonMinerCapped =
+          planet === 'moon' && item.type === 'moon_miner' && moonMinerCount >= maxMoonMiners;
+        const unlocked = tech.unlocked && !radarCapped && !moonMinerCapped;
+        const affordable = planetMetal >= (def.cost ?? 0);
 
         item.nameEl.textContent =
           planet === 'earth' && item.type === 'radar'
             ? `${BUILDING_SHORT_NAMES.radar} (${earthRadarCount}/${maxEarthRadars})`
-            : BUILDING_SHORT_NAMES[item.type];
+            : planet === 'moon' && item.type === 'moon_miner'
+              ? `${BUILDING_SHORT_NAMES.moon_miner} (${moonMinerCount}/${maxMoonMiners})`
+              : BUILDING_SHORT_NAMES[item.type];
 
         item.button.classList.toggle('active', activeType === item.type);
         item.button.classList.toggle('locked', !unlocked);
@@ -207,6 +215,9 @@ export class BuildMenuController {
           item.lockEl.classList.remove('hidden');
         } else if (radarCapped) {
           item.lockEl.textContent = `Limit: ${earthRadarCount}/${maxEarthRadars} auf Erde`;
+          item.lockEl.classList.remove('hidden');
+        } else if (moonMinerCapped) {
+          item.lockEl.textContent = `Limit: ${moonMinerCount}/${maxMoonMiners} auf Mond`;
           item.lockEl.classList.remove('hidden');
         } else {
           item.lockEl.classList.add('hidden');

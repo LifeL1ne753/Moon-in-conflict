@@ -1,4 +1,10 @@
-import { TACTICAL_COLORS, type PlanetTheme, type TeamColorPreset } from '../config/themes';
+import {
+  resolveOwnerColor,
+  TACTICAL_COLORS,
+  type OwnerColorMap,
+  type PlanetTheme,
+  type TeamColorPreset
+} from '../config/themes';
 import type { MapZone } from '../types/game';
 
 /**
@@ -14,7 +20,8 @@ export class ZoneRenderer {
     theme: PlanetTheme,
     playerColor: TeamColorPreset,
     opponentColor: TeamColorPreset,
-    zoom: number
+    zoom: number,
+    ownerColors?: OwnerColorMap
   ): void {
     this.ensureNoBuildPattern(ctx);
 
@@ -25,7 +32,7 @@ export class ZoneRenderer {
 
     ctx.save();
     if (zone.kind === 'hq_build') {
-      const color = zone.owner === 'player' ? playerColor : opponentColor;
+      const color = resolveOwnerColor(zone.owner, ownerColors, playerColor, opponentColor);
       const [r, g, b] = color.rgb;
       ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${theme.isLightTerrain ? 0.08 : 0.07})`;
       ctx.fillRect(x, y, w, h);
@@ -40,13 +47,17 @@ export class ZoneRenderer {
       const hqLabel = isMoonOutpost
         ? zone.owner === 'player'
           ? 'MOND-AUSSENPOSTEN 41×41'
-          : 'GEGNER MOND-AUSSENPOSTEN 41×41'
+          : zone.owner === 'ally'
+            ? 'VERBÜNDETER MOND-AUSSENPOSTEN 41×41'
+            : 'GEGNER MOND-AUSSENPOSTEN 41×41'
         : zone.owner === 'player'
           ? 'EIGENE HQ-ZONE 41×41'
-          : 'GEGNER HQ-ZONE 41×41';
+          : zone.owner === 'ally'
+            ? 'VERBÜNDETE HQ-ZONE 41×41'
+            : 'GEGNER HQ-ZONE 41×41';
       this.drawZoneTag(ctx, x + 8, y + 8, hqLabel, color.primary, color.highlight);
     } else if (zone.kind === 'radar_outpost') {
-      const color = zone.owner === 'player' ? playerColor : opponentColor;
+      const color = resolveOwnerColor(zone.owner, ownerColors, playerColor, opponentColor);
       const [r, g, b] = color.rgb;
       ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${zone.pending ? 0.04 : 0.09})`;
       ctx.fillRect(x, y, w, h);

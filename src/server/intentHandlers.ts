@@ -15,12 +15,13 @@ import {
 } from '../simulation/buildings';
 import { issueManualAttackOrder } from '../simulation/combat';
 import { isBuildingVisibleTo, isUnitVisibleTo } from '../simulation/fogOfWar';
-import { hasNoEarthHq, type PlanetWorldState } from '../simulation/matchState';
+import { getRevealedEnemyMoonOwners, type PlanetWorldState } from '../simulation/matchState';
 import {
   launchOrbitalMission,
   loadMoonHqKitOntoTransporter,
   startMoonHqDeployment
 } from '../simulation/orbital';
+import { areEnemies, getTeamOfOwner } from '../simulation/teams';
 import {
   issueBoardOrder,
   issueUnloadAtOrder,
@@ -29,6 +30,7 @@ import {
 } from '../simulation/transport';
 import { issueMoveOrder } from '../simulation/units';
 import type {
+  MatchMode,
   OrbitalTransitMission,
   OwnerId,
   PlanetId,
@@ -36,13 +38,16 @@ import type {
 } from '../types/game';
 import {
   handleBuildWallChainIntent,
+  handleLoadMetalOrbitalIntent,
   handleSendHe3Intent,
+  handleSendTeamSupplyIntent,
   handleToggleAutoHe3Intent
 } from './intentExtendedHandlers';
 
 const MAX_INTENT_UNIT_IDS = 120;
 
 export interface IntentExecutionHost {
+  matchMode: MatchMode;
   planets: Record<PlanetId, PlanetWorldState>;
   economies: Record<OwnerId, PlayerEconomy>;
   orbitalMissions: OrbitalTransitMission[];
@@ -67,7 +72,6 @@ export function executeAuthoritativeIntent(
 ): IntentValidationOutcome {
   const world = host.planets[planet];
   const economy = host.economies[owner];
-  const enemy: OwnerId = owner === 'player' ? 'opponent' : 'player';
 
   switch (intent.type) {
     case 'MOVE': {
@@ -87,7 +91,7 @@ export function executeAuthoritativeIntent(
 
       if (intent.targetUnitId !== undefined) {
         const target = world.units.find(
-          (u) => u.id === intent.targetUnitId && u.owner === enemy && u.hp > 0
+          (u) => u.id === intent.targetUnitId && areEnemies(owner, u.owner) && u.hp > 0
         );
         if (!target) return { ok: false, reason: 'Ziel-Einheit nicht mehr vorhanden' };
         if (!isUnitVisibleTo(target, world.fog[owner], world.map)) {
@@ -101,11 +105,15 @@ export function executeAuthoritativeIntent(
 
       if (intent.targetBuildingId !== undefined) {
         const target = world.buildings.find(
-          (b) => b.id === intent.targetBuildingId && b.owner === enemy && b.hp > 0
+          (b) => b.id === intent.targetBuildingId && areEnemies(owner, b.owner) && b.hp > 0
         );
         if (!target) return { ok: false, reason: 'Ziel-Gebäude nicht mehr vorhanden' };
-        const revealMoonHq = hasNoEarthHq(enemy, host.planets.earth.buildings);
-        if (!isBuildingVisibleTo(target, world.fog[owner], world.map, revealMoonHq)) {
+        const revealedMoonOwners = getRevealedEnemyMoonOwners(
+          getTeamOfOwner(owner),
+          host.matchMode,
+          host.planets.earth.buildings
+        );
+        if (!isBuildingVisibleTo(target, world.fog[owner], world.map, revealedMoonOwners)) {
           return { ok: false, reason: 'Ziel-Gebäude liegt im Nebel des Krieges' };
         }
         const res = issueManualAttackOrder(owned, { kind: 'building', building: target });
@@ -273,6 +281,9 @@ export function executeAuthoritativeIntent(
       return res.ok ? { ok: true } : { ok: false, reason: res.reason };
     }
 
+    case 'LOAD_METAL_ORBITAL':
+      return handleLoadMetalOrbitalIntent(host, owner, economy, intent);
+
     case 'DEPLOY_MOON_HQ': {
       const t = host.planets.moon.units.find((u) => u.id === intent.transportId && u.owner === owner);
       if (!t) return { ok: false, reason: 'Orbital-Transporter nicht auf dem Mond gefunden' };
@@ -299,6 +310,9 @@ export function executeAuthoritativeIntent(
 
     case 'SEND_HE3':
       return handleSendHe3Intent(host, owner, economy, intent, nowMs);
+
+    case 'SEND_TEAM_SUPPLY':
+      return handleSendTeamSupplyIntent(host, owner, planet, intent);
 
     default:
       return { ok: false, reason: 'Unbekanntes Kommando' };

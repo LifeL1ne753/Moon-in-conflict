@@ -1,5 +1,7 @@
 import { BUILDING_DISPLAY_NAMES } from '../config';
 import type {
+  CombatAlarmEvent,
+  MatchMode,
   MatchResult,
   MatchStats,
   OrbitalTransitMission,
@@ -15,10 +17,13 @@ import { updateEconomy } from './economy';
 import { cleanupHarvesterFromDeposits, spawnHarvesterForRefinery, updateHarvesters } from './harvester';
 import { evaluateMatchResult, type PlanetWorldState } from './matchState';
 import { updateOrbitalAndHe3 } from './orbital';
+import { getActiveOwners, isLocalTeamOwner } from './teams';
+import { formatSupplyCargoLabel, updateTeamSupplyTransporters } from './teamSupply';
 import { updateTransports } from './transport';
 import { rerouteUnitsForRevealedObstacles, updateUnits } from './units';
 
 export interface SessionStepContext {
+  matchMode?: MatchMode;
   planets: Record<PlanetId, PlanetWorldState>;
   economies: Record<OwnerId, PlayerEconomy>;
   orbitalMissions: OrbitalTransitMission[];
@@ -34,6 +39,7 @@ export interface SessionStepContext {
   notify: (message: string, variant?: 'info' | 'danger') => void;
   notifyOwner?: (owner: OwnerId, message: string, variant?: 'info' | 'danger') => void;
   onPlanetAlert?: (owner: OwnerId, alert: PlanetAlert) => void;
+  onCombatAlarm?: (event: CombatAlarmEvent) => void;
 }
 
 /**
@@ -64,8 +70,10 @@ export function runSessionStep(
     }
   };
 
-  updateEconomy(ctx.economies.player, earth.buildings, moon.buildings, dtSec, simTimeSec);
-  updateEconomy(ctx.economies.opponent, earth.buildings, moon.buildings, dtSec, simTimeSec);
+  const mode: MatchMode = ctx.matchMode ?? '1v1';
+  for (const owner of getActiveOwners(mode)) {
+    updateEconomy(ctx.economies[owner], earth.buildings, moon.buildings, dtSec, simTimeSec);
+  }
 
   for (const world of [earth, moon]) {
     updateBuildings(dtSec, world.map, world.buildings, world.units, ctx.economies, world.pathfinder, {
@@ -118,11 +126,25 @@ export function runSessionStep(
     ctx.economies,
     ctx.orbitalMissions,
     {
-      onTransitArrived: (unit, toPlanet, he3Delivered) => {
-        const extra = he3Delivered > 0 ? ` (+${he3Delivered} ³He)` : '';
+      onTransitArrived: (unit, toPlanet, he3Delivered, metalDelivered) => {
+        const extras: string[] = [];
+        if (he3Delivered > 0) extras.push(`+${he3Delivered} ³He`);
+        if (metalDelivered > 0) {
+          extras.push(`+${metalDelivered} Mond-Metall`);
+          moon.floatingTexts.push({
+            x: unit.x,
+            y: unit.y - 16,
+            text: `+${metalDelivered} M`,
+            color: unit.owner === 'player' ? '#FDE68A' : '#FCA5A5',
+            createdAt: nowMs,
+            durationMs: 1800,
+            owner: unit.owner
+          });
+        }
+        const suffix = extras.length > 0 ? ` (${extras.join(' · ')})` : '';
         emitNotify(
           unit.owner,
-          `Orbital-Transporter auf ${toPlanet === 'moon' ? 'Mond' : 'Erde'} gelandet${extra}`,
+          `Orbital-Transporter auf ${toPlanet === 'moon' ? 'Mond' : 'Erde'} gelandet${suffix}`,
           'info'
         );
         emitAlert(unit.owner, {
@@ -133,8 +155,24 @@ export function runSessionStep(
           createdAtMs: nowMs
         });
       },
-      onMoonHqDeployed: (outpost) => {
-        emitNotify(outpost.owner, 'Mond-Außenposten entfaltet! 41×41 Mond-Bauzone aktiv', 'info');
+      onMoonHqDeployed: (outpost, _transporter, startMetalMoon) => {
+        const c = getBuildingCenterPx(outpost, moon.map.tileSize);
+        if (startMetalMoon > 0) {
+          moon.floatingTexts.push({
+            x: c.x,
+            y: outpost.footprint.minY * moon.map.tileSize - 8,
+            text: `+${startMetalMoon} M`,
+            color: outpost.owner === 'player' ? '#FDE68A' : '#FCA5A5',
+            createdAt: nowMs,
+            durationMs: 2000,
+            owner: outpost.owner
+          });
+        }
+        emitNotify(
+          outpost.owner,
+          `Mond-Außenposten entfaltet! +${startMetalMoon} Mond-Metall · 41×41 Mond-Bauzone aktiv`,
+          'info'
+        );
       },
       onHe3CatapultLaunched: (ext, amount) => {
         const c = getBuildingCenterPx(ext, moon.map.tileSize);
@@ -176,6 +214,19 @@ export function runSessionStep(
     });
     world.separator.separate(world.units, world.map, dtSec);
     updateTransports(world.units, world.map, world.pathfinder);
+    updateTeamSupplyTransporters(world, earth.buildings, moon.buildings, ctx.economies, nowMs, {
+      onSupplyDelivered: (supply, planet, actualRecipient) => {
+        const label = formatSupplyCargoLabel(supply.cargoKind, supply.amount);
+        const pTag = planet === 'earth' ? 'Erde' : 'Mond';
+        if (actualRecipient === supply.senderOwner) {
+          emitNotify(supply.senderOwner, `Team-Lieferung zurückgekehrt (${label} · ${pTag})`, 'info');
+        } else {
+          emitNotify(actualRecipient, `Team-Lieferung eingetroffen: ${label} (${pTag})`, 'info');
+          emitNotify(supply.senderOwner, `Team-Lieferung zugestellt: ${label} (${pTag})`, 'info');
+        }
+      },
+      onEconomyDirty: (owner) => ctx.syncEconomy(owner)
+    });
 
     updatePlanetCombat(
       dtSec,
@@ -196,6 +247,18 @@ export function runSessionStep(
           if (u.type === 'ore_harvester') {
             cleanupHarvesterFromDeposits(u.id, world.map);
             emitNotify(u.owner, 'Erzsammler zerstört – Raffinerie prüft Auto-Respawn', 'danger');
+          } else if (u.type === 'team_supply_transporter' && u.supply) {
+            const label = formatSupplyCargoLabel(u.supply.cargoKind, u.supply.amount);
+            emitNotify(
+              u.supply.senderOwner,
+              `Team-Versorgungstransporter abgeschossen! (${label} verloren)`,
+              'danger'
+            );
+            emitNotify(
+              u.supply.recipientOwner,
+              `Verbündeter Versorgungstransporter abgefangen! (${label} verloren)`,
+              'danger'
+            );
           }
         },
         onBuildingDestroyed: (b, killer) => {
@@ -207,6 +270,9 @@ export function runSessionStep(
         },
         onPlanetUnderAttack: (planet, victimOwner, x, y) => {
           emitAlert(victimOwner, { planet, x, y, kind: 'attack', createdAtMs: nowMs });
+          if (isLocalTeamOwner(victimOwner) && victimOwner === 'player') {
+            ctx.onCombatAlarm?.({ planet, x, y, atMs: nowMs });
+          }
         },
         onEconomyDirty: (owner) => ctx.syncEconomy(owner)
       }
@@ -215,7 +281,7 @@ export function runSessionStep(
     pruneTimedEffects(world, nowMs);
   }
 
-  return evaluateMatchResult(earth.buildings, moon.buildings, ctx.stats);
+  return evaluateMatchResult(earth.buildings, moon.buildings, ctx.stats, mode);
 }
 
 function pruneTimedEffects(world: PlanetWorldState, nowMs: number): void {

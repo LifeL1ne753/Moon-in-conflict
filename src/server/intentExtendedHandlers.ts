@@ -1,8 +1,14 @@
 import { getBuildingDefinition } from '../config';
 import type { PlayerIntent } from '../network/protocol';
 import { getBuildingCenterPx } from '../simulation/combat';
-import { deliverHe3ToEarth } from '../simulation/economy';
-import { loadHe3FromMoonExtractors, toggleAutoHe3Transport } from '../simulation/orbital';
+import { deliverHe3ToEarth, syncMoonHe3Stock } from '../simulation/economy';
+import {
+  loadHe3FromMoonExtractors,
+  loadMetalOntoOrbitalTransporter,
+  toggleAutoHe3Transport
+} from '../simulation/orbital';
+import { getTeammateOwner } from '../simulation/teams';
+import { dispatchTeamSupply, formatSupplyCargoLabel } from '../simulation/teamSupply';
 import { placeWallChain } from '../simulation/wallChainPlacement';
 import type { OwnerId, PlanetId, PlayerEconomy } from '../types/game';
 import type { IntentExecutionHost, IntentValidationOutcome } from './intentHandlers';
@@ -63,6 +69,19 @@ export function handleToggleAutoHe3Intent(
   return res.ok ? { ok: true } : { ok: false, reason: res.reason };
 }
 
+export function handleLoadMetalOrbitalIntent(
+  host: IntentExecutionHost,
+  owner: OwnerId,
+  economy: PlayerEconomy,
+  intent: Extract<PlayerIntent, { type: 'LOAD_METAL_ORBITAL' }>
+): IntentValidationOutcome {
+  const t = host.planets.earth.units.find((u) => u.id === intent.transportId && u.owner === owner);
+  if (!t) return { ok: false, reason: 'Orbital-Transporter nicht auf der Erde gefunden' };
+  const res = loadMetalOntoOrbitalTransporter(t, economy);
+  if (res.ok) host.notifyOwner(owner, res.reason, 'info');
+  return res.ok ? { ok: true } : { ok: false, reason: res.reason };
+}
+
 export function handleSendHe3Intent(
   host: IntentExecutionHost,
   owner: OwnerId,
@@ -74,7 +93,10 @@ export function handleSendHe3Intent(
     const t = host.planets.moon.units.find((u) => u.id === intent.transportId && u.owner === owner);
     if (!t) return { ok: false, reason: 'Orbital-Transporter nicht auf dem Mond gefunden' };
     const res = loadHe3FromMoonExtractors(t, host.planets.moon.buildings);
-    if (res.ok) host.notifyOwner(owner, res.reason, 'info');
+    if (res.ok) {
+      syncMoonHe3Stock(economy, host.planets.moon.buildings);
+      host.notifyOwner(owner, res.reason, 'info');
+    }
     return res.ok ? { ok: true } : { ok: false, reason: res.reason };
   }
   if (intent.buildingId !== undefined) {
@@ -108,4 +130,38 @@ export function handleSendHe3Intent(
     return { ok: true };
   }
   return { ok: false, reason: 'Kein ³He-Transporter oder Extraktor angegeben' };
+}
+
+export function handleSendTeamSupplyIntent(
+  host: IntentExecutionHost,
+  owner: OwnerId,
+  planet: PlanetId,
+  intent: Extract<PlayerIntent, { type: 'SEND_TEAM_SUPPLY' }>
+): IntentValidationOutcome {
+  const res = dispatchTeamSupply(
+    owner,
+    planet,
+    intent.cargoKind,
+    intent.amount,
+    host.matchMode,
+    host.planets.earth,
+    host.planets.moon,
+    host.economies
+  );
+  if (!res.ok) {
+    return { ok: false, reason: res.reason };
+  }
+  host.notifyOwner(owner, res.reason, 'info');
+  const teammate = getTeammateOwner(owner, host.matchMode);
+  if (teammate) {
+    const label = formatSupplyCargoLabel(intent.cargoKind, res.unit?.supply?.amount ?? intent.amount);
+    const pTag = planet === 'earth' ? 'Erde' : 'Mond';
+    host.notifyOwner(
+      teammate,
+      `Verbündeter Versorgungstransporter gestartet (${label} · ${pTag})`,
+      'info'
+    );
+  }
+  host.refreshAllFog();
+  return { ok: true };
 }

@@ -2,13 +2,16 @@ import type { Camera2D } from '../camera/camera';
 import { getUnitDefinition } from '../config';
 import {
   getPlanetTheme,
+  resolveOwnerColor,
   TACTICAL_COLORS,
   type EarthContinentId,
+  type OwnerColorMap,
   type PlanetTheme,
   type TeamColorPreset
 } from '../config/themes';
 import { getUnitVisualRadius } from '../input/hitTesting';
 import { isUnitVisibleTo } from '../simulation/fogOfWar';
+import { isEnemyTeamOwner } from '../simulation/teams';
 import { getTransportCapacityInfo } from '../simulation/transport';
 import type {
   FogOfWarState,
@@ -26,6 +29,7 @@ export interface UnitRenderOptions {
   playerFog: FogOfWarState;
   playerColor: TeamColorPreset;
   opponentColor: TeamColorPreset;
+  ownerColors?: OwnerColorMap;
   timeSec: number;
   nowMs: number;
 }
@@ -61,7 +65,7 @@ export class UnitRenderer {
     for (let i = 0; i < units.length; i++) {
       const unit = units[i];
       if (
-        unit.owner === 'opponent' &&
+        isEnemyTeamOwner(unit.owner) &&
         !isUnitVisibleTo(unit, options.playerFog, options.map)
       ) {
         continue;
@@ -92,13 +96,23 @@ export class UnitRenderer {
     // 5. Bodeneinheiten zuerst, dann VTOL-Lufteinheiten darüber
     for (let i = 0; i < groundUnits.length; i++) {
       const unit = groundUnits[i];
-      const color = unit.owner === 'player' ? options.playerColor : options.opponentColor;
+      const color = resolveOwnerColor(
+        unit.owner,
+        options.ownerColors,
+        options.playerColor,
+        options.opponentColor
+      );
       this.drawUnit(ctx, unit, theme, color, options.timeSec, options.nowMs, false);
     }
 
     for (let i = 0; i < airUnits.length; i++) {
       const unit = airUnits[i];
-      const color = unit.owner === 'player' ? options.playerColor : options.opponentColor;
+      const color = resolveOwnerColor(
+        unit.owner,
+        options.ownerColors,
+        options.playerColor,
+        options.opponentColor
+      );
       this.drawUnit(ctx, unit, theme, color, options.timeSec, options.nowMs, true);
     }
   }
@@ -297,32 +311,40 @@ export class UnitRenderer {
       ctx.fill();
     }
 
-    // Fracht-Badge für Transporter (Dropship / Buggy / Orbital-Transporter)
-    const cap = getTransportCapacityInfo(unit);
-    if (cap.isTransport) {
-      let badgeText = '';
-      if (unit.orbital?.hasMoonHqKit) {
-        badgeText =
-          unit.orbital.deployingHqSec !== null
-            ? `AP ${Math.ceil(unit.orbital.deployingHqSec)}s`
-            : 'AP-KIT';
-      } else if ((unit.orbital?.he3Cargo ?? 0) > 0) {
-        badgeText = `${unit.orbital!.he3Cargo} ³He`;
-      } else if (cap.usedSlots > 0) {
-        badgeText = `${cap.usedSlots}/${cap.maxSlots}`;
+    // Fracht-Badge für Transporter & 2v2 Team-Versorgungstransporter
+    let badgeText = '';
+    if (unit.type === 'team_supply_transporter' && unit.supply) {
+      if (unit.supply.cargoKind === 'metal') badgeText = `${unit.supply.amount} M`;
+      else if (unit.supply.cargoKind === 'he3') badgeText = `${unit.supply.amount} ³He`;
+      else badgeText = `⚡+${unit.supply.amount}`;
+    } else {
+      const cap = getTransportCapacityInfo(unit);
+      if (cap.isTransport) {
+        if (unit.orbital?.hasMoonHqKit) {
+          badgeText =
+            unit.orbital.deployingHqSec !== null
+              ? `AP ${Math.ceil(unit.orbital.deployingHqSec)}s`
+              : 'AP-KIT';
+        } else if ((unit.orbital?.metalCargo ?? 0) > 0) {
+          badgeText = `${unit.orbital!.metalCargo} M`;
+        } else if ((unit.orbital?.he3Cargo ?? 0) > 0) {
+          badgeText = `${unit.orbital!.he3Cargo} ³He`;
+        } else if (cap.usedSlots > 0) {
+          badgeText = `${cap.usedSlots}/${cap.maxSlots}`;
+        }
       }
-      if (badgeText) {
-        ctx.fillStyle = 'rgba(11, 15, 23, 0.88)';
-        ctx.fillRect(unit.x - 22, unit.y + radius + 3, 44, 13);
-        ctx.strokeStyle = color.highlight;
-        ctx.lineWidth = 1.1;
-        ctx.strokeRect(unit.x - 22, unit.y + radius + 3, 44, 13);
-        ctx.fillStyle = '#F8FAFC';
-        ctx.font = '700 9px ui-monospace, monospace';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(badgeText, unit.x, unit.y + radius + 9.5);
-      }
+    }
+    if (badgeText) {
+      ctx.fillStyle = 'rgba(11, 15, 23, 0.88)';
+      ctx.fillRect(unit.x - 24, unit.y + radius + 3, 48, 13);
+      ctx.strokeStyle = color.highlight;
+      ctx.lineWidth = 1.1;
+      ctx.strokeRect(unit.x - 24, unit.y + radius + 3, 48, 13);
+      ctx.fillStyle = '#F8FAFC';
+      ctx.font = '700 9px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(badgeText, unit.x, unit.y + radius + 9.5);
     }
 
     // Kompakter Lebensbalken (bei beschädigter oder ausgewählter Einheit)

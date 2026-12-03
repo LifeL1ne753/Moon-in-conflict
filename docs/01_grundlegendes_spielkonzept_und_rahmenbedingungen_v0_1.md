@@ -1,6 +1,6 @@
 # Moon in Conflict – 01: Grundlegendes Spielkonzept & Rahmenbedingungen (V0_1)
 
-> **Dokumenten-Status:** Vollständig abgeglichene und logikgeprüfte Gesamtfassung `V0_1` (Spielfeld `$200 \times 150$`, HQ-Bauquadrat `$41 \times 41$`, Radar-Außenposten `$12 \times 12$`, Zentrums-Sperrzone `$20 \times 20$`, 3-Stufen-Erzsammler, 2-Stufen-Fog-of-War, getrennte Planeten-Stromnetze, `1v1` & `1vComputer`)
+> **Dokumenten-Status:** Abgeglichene Gesamtfassung `V0_1` + **Version 2 (V2A + V2B)** (Spielfeld `$200 \times 150$`, HQ-Bauquadrat `$41 \times 41$`, Radar-Außenposten `$12 \times 12$`, Zentrums-Sperrzone `$20 \times 20$`, getrennte Planeten-Ressourcen & -Stromnetze, `1vComputer`, `1v1` & **`2v2`-Teammodus** mit geteilter Team-Sicht & HQ-zu-HQ-Versorgungstransportern)
 > **Zugehörige Dokumente der V0_1-Suite:**
 > * `01_Spielkonzept_und_Rahmenbedingungen_V0_1.md` *(dieses Dokument)*
 > * `02_Truppenauflistung_und_Werte_V0_1.md`
@@ -45,25 +45,25 @@ Da die **irdischen** Energieressourcen nahezu erschöpft sind, entbrennt ein glo
 
 ## 3. Spielmodus, Lobby & Siegbedingungen
 
-### 3.1 Match-Struktur & Lobby
+### 3.1 Match-Struktur & Lobby (Stand V2A + V2B)
 * **Matchbasiertes RTS:** Klassische Einzelpartien (Ziel-Spieldauer ca. `$15\text{–}30$` Minuten), keine persistente Langzeitwelt.
-* **Spielmodi in V1:**
-  * **`1v1` (Online-Multiplayer):** Ein Spieler erstellt als **Sitzungshost** ein Match und teilt einen Raum-Code oder Einladungslink (keine Registrierungspflicht).
-  * **`1vComputer` (Test- & Übungsmodus):** Sofortiger Einzelspieler-Start gegen einen einfachen, skriptgesteuerten Computer-Gegner, um Basisbau, Erzsammler, Radar-Außenposten, Kampf und Balancing jederzeit allein zu testen.
-* **Spätere Version (`V2+`) – `2v2` Team-Modus:** Erweiterung auf 4 Spieler in zwei Teams, wobei Teammitglieder stets auf derselben Kartenseite starten (**Team Links** gegen **Team Rechts**).
-* **Kontinent-Auswahl durch den Host:** Zu Beginn wählt der Sitzungshost (bzw. im `1vComputer` der Spieler) den Erdkontinent aus, auf dem das Match stattfindet (in V1: *Europa*).
-* **Spielerfarben:** Jeder Spieler (und im `1vComputer` der Bot) erhält eine eindeutige Farbe aus **4 festen Farb-Presets** (*Taktik-Cyan*, *Signal-Karmesin*, *Solar-Amber*, *Plasma-Violett*). Jede Farbe kann pro Match **nur einmal** vergeben werden.
-* **Startbedingungen:** Alle Teilnehmer starten in festgelegten, punktsymmetrischen Eck-Startzonen (`$30$` Felder Abstand zur Kartenbegrenzung) mit identischen Startressourcen (`$1.000$` Metall) und identischem Abstand zur garantierten Stufe-1-Startquelle.
+* **Spielmodi:**
+  * **`1vComputer` (Lokal):** Sofortiger Einzelspieler-Start gegen den Computer-Gegner (`180°`-Punktsymmetrie).
+  * **`1v1` (Online-Multiplayer):** 2 Spieler über Raum-Code/Einladungslink auf dem autoritativen WebSocket-Server (`180°`-Punktsymmetrie).
+  * **`2v2` Team-Modus (V2B, Online-Multiplayer):** 4 Spieler in zwei Teams (**Team Links** vs. **Team Rechts**, max. `2` Spieler pro Team) auf einer **4-Quadranten-symmetrischen** Karte. Teammitglieder teilen ihre Fog-of-War-Sicht in Echtzeit, behalten aber eigene Metall-/³He-Konten und Energiebilanzen und können sich über das **Team-Menü** Ressourcen (Metall, `³He`, Energie-Kondensator-Schub) per angreifbarem HQ-zu-HQ-Versorgungstransporter zusenden.
+* **Kontinent-Auswahl durch den Host (V2A):** 4 visuell wählbare Erdkontinente (*Europa*, *Nordamerika*, *Arktis*, *Wüste*) bei identischer Spielbalance.
+* **Spielerfarben:** Jeder Spieler erhält eine exklusive Farbe aus **4 festen Farb-Presets** (*Taktik-Cyan*, *Signal-Karmesin*, *Solar-Amber*, *Plasma-Violett*) – jede Farbe ist pro Match nur **einmal** wählbar.
+* **Startbedingungen:** Alle Teilnehmer starten mit `$30$` Feldern Randabstand, `$1.000$` Erd-Metall und identischem Laufweg zu ihrer nahen Startquelle (im `2v2` zusätzlich eine mittelnahe Quadrantenquelle mit gleichem Ertrag).
 
 ### 3.2 Siegbedingung
-* Ein Spieler (bzw. ein Team ab `2v2`) gewinnt das Match, sobald **alle Hauptquartiere, Mond-Außenposten und Produktionsgebäude** der Gegenseite zerstört wurden.
-* **Auf der Erde:** Auf der Erde kann **kein zweites HQ** gebaut werden.
-* **Mit aktivem Mond-Schauplatz:** Auf dem Mond existiert pro Spieler maximal **1 Mond-Außenposten (`moon_outpost`) gleichzeitig**. Wird das Erd-HQ eines Spielers zerstört, während er noch einen Mond-Außenposten besitzt, wird dieser gegnerische Mond-Außenposten automatisch auf der Karte/Minimap aufgedeckt, damit Partien sich nicht unnötig in die Länge ziehen.
+* Ein Spieler bzw. im **`2v2` ein Team** gewinnt das Match, sobald **alle Hauptquartiere (`hq`), Mond-Außenposten (`moon_outpost`) und Produktionsgebäude** der gesamten Gegenseite zerstört wurden.
+* **Auf der Erde:** Auf der Erde kann **kein zweites HQ** gebaut werden. Beide HQs (`hq` & `moon_outpost`) verfügen über integrierte Boden-/Luft-Geschütztürme (V2A).
+* **Mond-Schauplatz:** Maximal **1 Mond-Außenposten (`moon_outpost`) gleichzeitig** pro Spieler (`+250` Start-Mond-Metall, max. `2` Mond-Erzschürfer `moon_miner`). Verliert ein Gegner sein Erd-HQ, wird dessen Mond-Außenposten automatisch aufgedeckt.
 
-### 3.3 Disconnect-Regelung (Mobilfunk-Schutz)
-* **Reconnect-Fenster:** Verliert ein Spieler im Online-Match die Verbindung, wird das Match für bis zu **2 Minuten pausiert**, damit ein direkter Reconnect möglich ist.
-* **Im `1v1`-Modus (V1):** Kehrt der Spieler nach Ablauf des 2-Minuten-Fensters nicht zurück, **gewinnt automatisch der Gegenspieler**.
-* **Vorgemerkt für `2v2` (`V2+`):** Kehrt ein Spieler nach Ablauf der Pause nicht zurück, geht die vollständige Kontrolle über **alle seine Gebäude, Einheiten und Ressourcen** an seinen Teamkollegen über, bis er sich wieder verbindet.
+### 3.3 Disconnect-Regelung (`30 s` Kulanzzeit – V2B)
+* **Reconnect-Fenster:** Verliert ein Spieler im Online-Match die Verbindung, wird das Match für bis zu **`30 s`** pausiert, damit ein direkter Reconnect per Sitzungs-Token möglich ist.
+* **Im `1v1`-Modus:** Kehrt der Spieler nach Ablauf der `30 s`-Kulanzzeit nicht zurück, **gewinnt automatisch der Gegenspieler**.
+* **Im `2v2`-Modus (V2B):** Kehrt ein Spieler nach Ablauf der `30 s`-Kulanzzeit nicht zurück, gehen **alle seine Einheiten, Gebäude und Ressourcen** automatisch an seinen verbundenen Teamkollegen über, bis er sich wieder verbindet (fällt ein ganzes Team aus, gewinnt das andere Team).
 
 ---
 

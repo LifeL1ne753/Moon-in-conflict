@@ -2,11 +2,23 @@ import './ui/styles.css';
 import './ui/hudDock.css';
 import './ui/buildMenu.css';
 import './ui/overlays.css';
+import './ui/combatAlarm.css';
 import './ui/lobby.css';
 import './ui/lobbyRoom.css';
 
 import { Camera2D } from './camera/camera';
-import { getOpponentColor, TEAM_COLOR_PRESETS, type EarthContinentId } from './config/themes';
+import {
+  getEnemyJumpTarget,
+  getOwnHqJumpTarget,
+  getStartCameraViews
+} from './camera/cameraViews';
+import {
+  createOwnerColorMap,
+  getOpponentColor,
+  TEAM_COLOR_PRESETS,
+  type EarthContinentId,
+  type OwnerColorMap
+} from './config/themes';
 import { InputController } from './input/inputController';
 import type { PauseStatePayload } from './network/protocol';
 import { RemoteGameSession } from './network/remoteSession';
@@ -16,34 +28,10 @@ import { OrbitView3D } from './render/orbitView3d';
 import { GameSession } from './simulation/gameSession';
 import { hasMoonOutpostOrDeploying } from './simulation/orbital';
 import type { ISimulationSession } from './simulation/sessionInterface';
-import type { OwnerId, PlanetId, TeamColorId } from './types/game';
+import type { MatchMode, OwnerId, PlanetId, TeamColorId } from './types/game';
 import { BuildMenuController } from './ui/buildMenu';
 import { HudController } from './ui/hud';
 import { LobbyController } from './ui/lobbyController';
-
-interface SavedCameraView {
-  x: number;
-  y: number;
-  zoom: number;
-}
-
-function getStartCameraViews(
-  session: ISimulationSession,
-  localSlot: OwnerId
-): Record<PlanetId, SavedCameraView> {
-  const earthMap = session.planets.earth.map;
-  const ts = earthMap.tileSize;
-  const ownHq = earthMap.hqs.find((h) => h.owner === 'player');
-  const isNE = localSlot === 'opponent';
-  return {
-    earth: {
-      x: ownHq ? (ownHq.centerTile.tx + (isNE ? -6 : 6)) * ts : (isNE ? 163 : 36) * ts,
-      y: ownHq ? (ownHq.centerTile.ty + (isNE ? 2 : -2)) * ts : (isNE ? 32 : 117) * ts,
-      zoom: 0.85
-    },
-    moon: { x: (isNE ? 165 : 34) * ts, y: (isNE ? 34 : 116) * ts, zoom: 0.78 }
-  };
-}
 
 function bootstrap(): void {
   const gameCanvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -56,8 +44,13 @@ function bootstrap(): void {
   let session: ISimulationSession = new GameSession((msg, v) => hud.showToast(msg, v));
   let remoteSession: RemoteGameSession | null = null;
   let activeContinent: EarthContinentId = 'europa';
+  let activeMode: MatchMode = '1v1';
   let playerColorId: TeamColorId = 'cyan';
   let opponentColorId: TeamColorId = getOpponentColor('cyan').id;
+  let ownerColors: OwnerColorMap = createOwnerColorMap(
+    TEAM_COLOR_PRESETS[playerColorId],
+    TEAM_COLOR_PRESETS[opponentColorId]
+  );
   let localSlot: OwnerId = 'player';
   let showGrid = true;
   let inMatch = false;
@@ -112,8 +105,13 @@ function bootstrap(): void {
     wsClient.leaveRoomOrMatch();
     remoteSession = null;
     localSlot = 'player';
+    activeMode = '1v1';
     playerColorId = color;
     opponentColorId = getOpponentColor(color).id;
+    ownerColors = createOwnerColorMap(
+      TEAM_COLOR_PRESETS[playerColorId],
+      TEAM_COLOR_PRESETS[opponentColorId]
+    );
     activeContinent = continent;
     pauseState = null;
     inMatch = true;
@@ -122,9 +120,10 @@ function bootstrap(): void {
     resetCameraToSession('player');
     hud.setTeamColor(playerColorId);
     buildMenu.setTeamColor(TEAM_COLOR_PRESETS[playerColorId]);
-    hud.setMatchContext(false, null, activeContinent);
+    hud.setMatchContext(false, null, activeContinent, '1v1');
     hud.syncPauseState(null, false);
     hud.syncMatchResult(null, 0);
+    hud.resetCombatAlarm();
     lobby.hide();
     syncSelectionHud();
     hud.showToast('1vComputer-Gefecht gestartet', 'info');
@@ -136,8 +135,10 @@ function bootstrap(): void {
     inMatch = false;
     pauseState = null;
     orbitView.close();
+    hud.closeTeamMenu();
     hud.syncPauseState(null, false);
     hud.syncMatchResult(null, 0);
+    hud.resetCombatAlarm();
     lobby.showMainMenu();
   };
 
@@ -156,12 +157,19 @@ function bootstrap(): void {
     onLobbyUpdate: (lobbyState) => lobby.updateLobby(lobbyState),
     onMatchStarted: (payload) => {
       localSlot = payload.slot;
+      activeMode = payload.mode ?? '1v1';
       activeContinent = payload.continent;
       playerColorId = payload.playerColor;
       opponentColorId = payload.opponentColor;
+      ownerColors = {
+        player: TEAM_COLOR_PRESETS[payload.ownerColors?.player ?? payload.playerColor],
+        ally: TEAM_COLOR_PRESETS[payload.ownerColors?.ally ?? payload.playerColor],
+        opponent: TEAM_COLOR_PRESETS[payload.ownerColors?.opponent ?? payload.opponentColor],
+        opponent2: TEAM_COLOR_PRESETS[payload.ownerColors?.opponent2 ?? payload.opponentColor]
+      };
       pauseState = null;
 
-      remoteSession = new RemoteGameSession(payload.slot, wsClient, (msg, v) =>
+      remoteSession = new RemoteGameSession(payload.slot, activeMode, wsClient, (msg, v) =>
         hud.showToast(msg, v)
       );
       remoteSession.applySnapshot(payload.snapshot, performance.now());
@@ -171,9 +179,17 @@ function bootstrap(): void {
       resetCameraToSession(payload.slot);
       hud.setTeamColor(playerColorId);
       buildMenu.setTeamColor(TEAM_COLOR_PRESETS[playerColorId]);
-      hud.setMatchContext(true, payload.roomCode, activeContinent);
+      hud.setMatchContext(
+        true,
+        payload.roomCode,
+        activeContinent,
+        activeMode,
+        payload.teammateName ?? null,
+        activeMode === '2v2' ? ownerColors.ally : null
+      );
       hud.syncPauseState(null, false);
       hud.syncMatchResult(session.matchResult, session.economies.player.he3TotalHarvested);
+      hud.resetCombatAlarm();
       lobby.hide();
       syncSelectionHud();
     },
@@ -193,9 +209,9 @@ function bootstrap(): void {
 
   lobby = new LobbyController({
     onStartLocalMatch: (color, continent) => startLocalMatch(color, continent),
-    onCreateOnlineRoom: (wsUrl, name, color, continent) => {
+    onCreateOnlineRoom: (mode, wsUrl, name, color, continent) => {
       wsClient.setServerUrl(wsUrl);
-      wsClient.createRoom(name, color, continent);
+      wsClient.createRoom(mode, name, color, continent);
     },
     onJoinOnlineRoom: (wsUrl, code, name) => {
       wsClient.setServerUrl(wsUrl);
@@ -203,6 +219,7 @@ function bootstrap(): void {
     },
     onReconnectStored: (info) => wsClient.reconnectWithStored(info),
     onSelectOnlineColor: (color) => wsClient.selectColor(color),
+    onSelectOnlineTeam: (team) => wsClient.selectTeam(team),
     onSelectOnlineContinent: (continent) => wsClient.selectContinent(continent),
     onToggleReady: (ready) => wsClient.setReady(ready),
     onHostStartMatch: () => wsClient.startMatch(),
@@ -219,11 +236,20 @@ function bootstrap(): void {
   });
 
   const buildMenu = new BuildMenuController({
-    onSelectBuildingToPlace: (type) => { session.startPlacement(type, { x: camera.x, y: camera.y }); syncSelectionHud(); },
+    onSelectBuildingToPlace: (type) => {
+      session.startPlacement(type, { x: camera.x, y: camera.y });
+      syncSelectionHud();
+    },
     onToggleWallBend: () => session.toggleWallBendMode(),
     onResetWallStart: () => session.resetWallStart(),
-    onConfirmPlacement: () => { session.confirmPlacement(); syncSelectionHud(); },
-    onCancelPlacement: () => { session.cancelPlacement(); syncSelectionHud(); }
+    onConfirmPlacement: () => {
+      session.confirmPlacement();
+      syncSelectionHud();
+    },
+    onCancelPlacement: () => {
+      session.cancelPlacement();
+      syncSelectionHud();
+    }
   });
 
   hud = new HudController({
@@ -231,15 +257,33 @@ function bootstrap(): void {
       if (session.isOnline) return;
       playerColorId = color;
       opponentColorId = getOpponentColor(color).id;
+      ownerColors = createOwnerColorMap(
+        TEAM_COLOR_PRESETS[playerColorId],
+        TEAM_COLOR_PRESETS[opponentColorId]
+      );
       hud.setTeamColor(color);
       buildMenu.setTeamColor(TEAM_COLOR_PRESETS[color]);
     },
     onSwitchPlanet: (planet) => switchPlanetView(planet),
+    onSendTeamSupply: (cargoKind, amount) => session.sendTeamSupply?.(cargoKind, amount),
+    onJumpToCombat: (planet, x, y) => {
+      const switched = session.activePlanet !== planet;
+      if (switched) switchPlanetView(planet);
+      camera.jumpToWorld(x, y, switched);
+    },
+    onFilterUnitType: (type) => {
+      const matching = session.getSelectedUnits().filter((u) => u.type === type);
+      if (matching.length > 0) {
+        session.selectUnits(matching);
+        syncSelectionHud();
+      }
+    },
     onOpenOrbitView: () =>
       void orbitView.open(
         session,
         TEAM_COLOR_PRESETS[playerColorId],
-        TEAM_COLOR_PRESETS[opponentColorId]
+        TEAM_COLOR_PRESETS[opponentColorId],
+        ownerColors
       ),
     onToggleGrid: () => {
       showGrid = !showGrid;
@@ -248,31 +292,18 @@ function bootstrap(): void {
     onZoomIn: () => camera.zoomByStep(1),
     onZoomOut: () => camera.zoomByStep(-1),
     onJumpHq: () => {
-      const world = session.getActiveWorld();
-      const ownHq = world.buildings.find(
-        (b) => b.owner === 'player' && (b.type === 'hq' || b.type === 'moon_outpost')
-      );
-      const isNE = localSlot === 'opponent';
-      const tx = ownHq ? ownHq.footprint.minX + 1.5 : isNE ? 169.5 : 30.5;
-      const ty = ownHq ? ownHq.footprint.minY + 1.5 : isNE ? 30.5 : 119.5;
-      camera.jumpToWorld(tx * world.map.tileSize, ty * world.map.tileSize);
+      const p = getOwnHqJumpTarget(session, localSlot);
+      camera.jumpToWorld(p.x, p.y);
     },
     onJumpCenter: () => {
       const { map } = session.getActiveWorld();
       camera.jumpToWorld(map.worldWidth * 0.5, map.worldHeight * 0.5);
     },
     onJumpEnemyHq: () => {
-      const { map } = session.getActiveWorld();
-      const isNE = localSlot === 'opponent';
-      camera.jumpToWorld(
-        (isNE ? 30.5 : 169.5) * map.tileSize,
-        (isNE ? 119.5 : 30.5) * map.tileSize
-      );
+      const p = getEnemyJumpTarget(session, localSlot, activeMode);
+      camera.jumpToWorld(p.x, p.y);
     },
-    onDeselect: () => {
-      session.deselectAll();
-      syncSelectionHud();
-    },
+    onDeselect: () => { session.deselectAll(); syncSelectionHud(); },
     onLassoHoldChange: (held) => input?.setTouchLassoHeld(held),
     onEnqueueUnit: (id, t) => { session.enqueueUnit(id, t); syncSelectionHud(); },
     onCancelQueueItem: (id, idx) => { session.cancelQueue(id, idx); syncSelectionHud(); },
@@ -281,6 +312,7 @@ function bootstrap(): void {
     onLoadNearbyTransport: (id) => { session.loadNearbyForTransport(id); syncSelectionHud(); },
     onUnloadTransport: (id) => { session.unloadTransport(id); syncSelectionHud(); },
     onLoadMoonHqKit: (id) => { session.loadMoonHqKit(id); syncSelectionHud(); },
+    onLoadMetalOrbital: (id) => { session.loadMetalIntoOrbital(id); syncSelectionHud(); },
     onLoadHe3Orbital: (id) => { session.loadHe3IntoOrbital(id); syncSelectionHud(); },
     onLaunchOrbital: (id) => { session.launchOrbital(id); syncSelectionHud(); },
     onToggleAutoHe3: (id) => { session.toggleAutoHe3Transport(id); syncSelectionHud(); },
@@ -288,12 +320,12 @@ function bootstrap(): void {
     onRestartMatch: () => startLocalMatch(playerColorId, activeContinent),
     onBackToMenu: () => returnToMainMenu(),
     onLeaveMatch: () => {
-      if (
-        session.isOnline &&
-        !session.matchResult &&
-        !window.confirm('1v1-Match wirklich verlassen? Der Gegner gewinnt dadurch automatisch.')
-      ) {
-        return;
+      if (session.isOnline && !session.matchResult) {
+        const prompt =
+          activeMode === '2v2'
+            ? '2v2-Match wirklich verlassen? Dein Teamkollege übernimmt deine Einheiten, Gebäude und Ressourcen.'
+            : '1v1-Match wirklich verlassen? Der Gegner gewinnt dadurch automatisch.';
+        if (!window.confirm(prompt)) return;
       }
       returnToMainMenu();
     },
@@ -303,7 +335,7 @@ function bootstrap(): void {
   hud.setTeamColor(playerColorId);
   buildMenu.setTeamColor(TEAM_COLOR_PRESETS[playerColorId]);
   hud.setGridVisible(showGrid);
-  hud.setMatchContext(false, null, activeContinent);
+  hud.setMatchContext(false, null, activeContinent, '1v1');
   lobby.showMainMenu();
   syncSelectionHud();
 
@@ -365,6 +397,7 @@ function bootstrap(): void {
         showGrid,
         playerColor: TEAM_COLOR_PRESETS[playerColorId],
         opponentColor: TEAM_COLOR_PRESETS[opponentColorId],
+        ownerColors,
         timeSec: nowMs * 0.001,
         nowMs,
         selectionOverlay: input.getSelectionOverlay()
@@ -374,6 +407,18 @@ function bootstrap(): void {
     hud.setZoomPercent(camera.zoom);
     hud.syncPlanetBar(session.activePlanet, session.planetAlerts, session.orbitalMissions);
     hud.updateEconomy(session.economies.player, session.activePlanet);
+    if (inMatch && activeMode === '2v2') {
+      hud.syncTeamMenu(
+        session.activePlanet,
+        session.economies.player,
+        world.buildings,
+        world.units,
+        remoteSession?.delegatedTeammateActive ?? false
+      );
+    }
+    if (inMatch) {
+      hud.syncCombatAlarm(session.consumeCombatAlarmEvents(), session.activePlanet, camera, nowMs);
+    }
     hud.syncMatchResult(session.matchResult, session.economies.player.he3TotalHarvested);
     buildMenu.sync(world.planet, world.buildings, session.economies.player, session.getPlacementPreview());
 

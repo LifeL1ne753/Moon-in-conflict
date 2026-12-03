@@ -60,6 +60,7 @@ export function createUnit(
         ? {
             hasMoonHqKit: false,
             he3Cargo: 0,
+            metalCargo: 0,
             deployingHqSec: null,
             deployTargetTopLeft: null,
             autoHe3Transport: false,

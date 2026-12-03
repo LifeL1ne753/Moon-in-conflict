@@ -1,8 +1,9 @@
 import { getBuildingDefinition, type BuildingTypeId } from '../config';
 import { getBuildingCenterPx } from '../simulation/combat';
 import type { PlanetWorldState } from '../simulation/matchState';
+import { getTeamCode } from '../simulation/teams';
 import { updateUnits } from '../simulation/units';
-import type { PlanetAlert, PlanetId, TileCoord, Vec2 } from '../types/game';
+import type { CombatAlarmEvent, PlanetAlert, PlanetId, TileCoord, Vec2 } from '../types/game';
 import { decodeFogRle, type FilteredPlanetSnapshot } from './protocol';
 
 export interface PlanetSnapshotApplyState {
@@ -12,6 +13,7 @@ export interface PlanetSnapshotApplyState {
   unloadModeTransportId: number | null;
   lastKnownDamageMs: Record<PlanetId, number>;
   planetAlerts: Record<PlanetId, PlanetAlert | null>;
+  combatAlarms: CombatAlarmEvent[];
 }
 
 /**
@@ -48,7 +50,7 @@ export function applyPlanetSnapshotToWorld(
   for (const b of snap.buildings) {
     b.lastDamagedAtMs = b.lastDamagedAtMs + timeDeltaMs;
     if (b.status === 'completed') {
-      const ownerCode = b.owner === 'player' ? 1 : 2;
+      const ownerCode = getTeamCode(b.owner);
       for (let ty = b.footprint.minY; ty <= b.footprint.maxY; ty++) {
         for (let tx = b.footprint.minX; tx <= b.footprint.maxX; tx++) {
           if (tx >= 0 && tx < world.map.cols && ty >= 0 && ty < world.map.rows) {
@@ -107,6 +109,14 @@ export function applyPlanetSnapshotToWorld(
 
   if (alertPos && newestDamageAt > state.lastKnownDamageMs[world.planet]) {
     state.lastKnownDamageMs[world.planet] = newestDamageAt;
+    if (state.combatAlarms.length < 32) {
+      state.combatAlarms.push({
+        planet: world.planet,
+        x: alertPos.x,
+        y: alertPos.y,
+        atMs: clientNowMs
+      });
+    }
     if (world.planet !== state.activePlanet) {
       state.planetAlerts[world.planet] = {
         planet: world.planet,

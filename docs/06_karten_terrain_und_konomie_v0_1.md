@@ -1,6 +1,6 @@
 # Moon in Conflict – 06: Kartenstruktur, Terrain-Generierung & Ökonomie (V0_1)
 
-> **Dokumenten-Status:** Vollständig abgeglichene und mathematisch verifizierte Fassung `V0_1` (Kartengröße `$200 \times 150$`, `$41 \times 41$` HQ-Zone, `$12 \times 12$` Radar-Außenposten, `$20 \times 20$` Zentrums-Sperrzone, strikte Nicht-Überschneidung, 3-Stufen-Erzsammler, 2-Stufen-Fog-of-War, getrennte Planeten-Stromnetze)
+> **Dokumenten-Status:** Abgeglichene Fassung `V0_1` + **Version 2 (V2A + V2B)** (Kartengröße `$200 \times 150$`, `$41 \times 41$` HQ-Zone, `$12 \times 12$` Radar-Außenposten, `$20 \times 20$` Zentrums-Sperrzone, strikte Nicht-Überschneidung, `180°`-Punktsymmetrie für `1v1` & **4-Quadranten-Symmetrie für `2v2`**, getrennte Planeten-Konten & -Stromnetze, geteilte Team-Sicht & Team-Versorgung)
 
 ---
 
@@ -46,16 +46,17 @@ Liegt eine `$12 \times 12$` Radar-Außenposten-Zone bündig westlich an der `$20
 
 ---
 
-## 3. Terrain-Generierung, Symmetrie & 2-Stufen-Fog-of-War
+## 3. Terrain-Generierung, Symmetrie & Geteilte Team-Sicht (V2B)
 
-* **Strikte `$180^\circ$`-Punktsymmetrie:** Alle unpassierbaren Bergketten, Stufe-1-Startquellen und Stufe-2-Mittelquellen werden exakt punktsymmetrisch zum Kartenmittelpunkt `(100,0; 75,0)` gespiegelt (`x' = 199 - x`, `y' = 149 - y`), damit beide Spieler identische Laufwege und Einkommensraten haben.
-* **Unpassierbare Berge & Mehrwege-Pflicht:**
-  * Bodentruppen und Erzsammler umfahren Berge per A*; alle 4 VTOL-Lufteinheiten überfliegen Berge direkt.
-  * Zwischen den Startbasen bleiben garantiert **mindestens 3 breite Bodenkorridore** frei (Nord-Pass, Zentral-Korridor, Süd-Flanke).
-  * **Garantierte bergfreie Flächen:** Alle `$41 \times 41$` HQ-Bauzonen, das Umfeld aller Stufe-1- und Stufe-2-Erzquellen sowie ein mindestens **`$12$` Felder tiefer bergfreier Gürtel an allen 4 Außenkanten der `$20 \times 20$` Zentrums-Sperrzone** (damit Radar-Außenposten dort zuverlässig platziert werden können).
-* **2-Stufen-Fog-of-War:**
-  * **Stufe 1 (Terrain-Schleier):** Das gesamte Terrain (Berge, Erzquellen, Zentrums-Sperrzone) ist ab Matchbeginn abgedunkelt sichtbar – keine Orientierungslosigkeit auf kleinen Smartphone-Bildschirmen.
-  * **Stufe 2 (Aktive Aufklärung):** Gegnerische Einheiten und Gebäude sind **nur** innerhalb der Sichtkreise eigener Gebäude, Kampfeinheiten und **Erzsammler (`$6$` Felder Sicht)** sichtbar.
+* **`1v1` / `1vComputer` – Strikte `$180^\circ$`-Punktsymmetrie:** Alle Bergketten, Stufe-1-Startquellen und Stufe-2-Mittelquellen werden exakt punktsymmetrisch zum Kartenmittelpunkt `(100,0; 75,0)` gespiegelt (`x' = 199 - x`, `y' = 149 - y`).
+* **`2v2` (V2B) – Strikte 4-Quadranten-Symmetrie (Erde & Mond):**
+  * Alle 4 Start-HQs (`Team Links`: `(30, 119)` & `(30, 30)`; `Team Rechts`: `(169, 30)` & `(169, 119)`), Außenquellen und Hindernisse werden exakt an X- und Y-Achse in alle 4 Quadranten gespiegelt.
+  * Jeder der 4 Spieler erhält genau **1 nahe Quelle** im `$40$`-Felder-Radius um sein HQ (`30,0` Felder Abstand auf der Erde) sowie **1 mittelnahe Quadrantenquelle** mit **identischem Ertrag** (`180` Metall / `4 s` auf der Erde; `2×2` `³He`-Adern auf dem Mond) bei identischem Laufweg-Balancing.
+  * Die **Zentrumsquelle** (`400` Metall / `10 s` inkl. `$20 \times 20$`-Sperrzone auf der Erde bzw. zentrale `³He`-Ader auf dem Mond) bleibt als einzige hochergiebige Quelle in der Mitte umkämpft.
+  * **Berge & Kraterwälle (`2v2`):** Ein `25` Felder breiter, bergfreier Verbündeten-Korridor verbindet die beiden HQs jeder Teamseite direkt miteinander; alle 8 Außenquellen bleiben frei erreichbar und `4` breite Durchgänge führen zur umkämpften Kartenmitte.
+* **2-Stufen-Fog-of-War & geteilte Team-Sicht (`2v2`):**
+  * Terrain, Berge, Erzquellen und Sperrzonen bleiben nach Erkundung abgedunkelt lesbar; Gegner sind nur in aktiver Sicht sichtbar.
+  * Im **`2v2`** teilen verbündete Spieler desselben Teams ihr gesamtes `fogState` auf Erde und Mond in Echtzeit und sehen alle Einheiten, Gebäude und Aufklärungsdaten ihres Teamkollegen.
 
 ---
 
@@ -139,7 +140,7 @@ Alle Metall-Erzquellen auf der Erde sind **`$2 \times 2$` Rasterfelder** groß (
         "teamLeft": [{ "slot": 1, "corner": "bottom_left", "hqCenter": [30, 119] }],
         "teamRight": [{ "slot": 2, "corner": "top_right", "hqCenter": [169, 30] }]
       },
-      "2v2_future": {
+      "2v2": {
         "teamLeft": [
           { "slot": 1, "corner": "bottom_left", "hqCenter": [30, 119] },
           { "slot": 2, "corner": "top_left", "hqCenter": [30, 30] }
@@ -152,9 +153,12 @@ Alle Metall-Erzquellen auf der Erde sind **`$2 \times 2$` Rasterfelder** groß (
     }
   },
   "economy": {
-    "metalScope": "global",
+    "metalScope": "per_planet",
+    "he3Scope": "per_planet",
     "energyScope": "per_planet",
     "startMetal": 1000,
+    "startMetalMoon": 0,
+    "moonOutpostStartMetal": 250,
     "startHe3": 0,
     "lowPowerPenaltyMult": 0.5,
     "lowPowerTurretFireRateMult": 0.25,
@@ -166,8 +170,8 @@ Alle Metall-Erzquellen auf der Erde sind **`$2 \times 2$` Rasterfelder** groß (
       "maxAssignedHarvestersPerDeposit": 3,
       "queueIfOccupied": true,
       "tiers": {
-        "tier1_start": { "countPerPlayer": 1, "distanceFromHqRange": [28, 32], "guaranteedWithinRadiusFromHq": 40, "outsideHqBuildZone": true, "payloadMetal": 120, "harvestTimeSec": 4 },
-        "tier2_mid": { "countPerPlayer": 1, "payloadMetal": 170, "harvestTimeSec": 6 },
+        "tier1_start": { "countPerPlayer": 1, "distanceFromHqRange": [28, 32], "guaranteedWithinRadiusFromHq": 40, "outsideHqBuildZone": true, "payloadMetal": 180, "harvestTimeSec": 4 },
+        "tier2_mid": { "countPerPlayer": 1, "payloadMetal": 180, "harvestTimeSec": 4 },
         "tier3_center": { "countGlobal": 1, "tiles": [[99, 74], [100, 74], [99, 75], [100, 75]], "payloadMetal": 400, "harvestTimeSec": 10 }
       }
     },

@@ -43,7 +43,7 @@
         "teamLeft": [{ "slot": 1, "corner": "bottom_left", "hqCenter": [30, 119] }],
         "teamRight": [{ "slot": 2, "corner": "top_right", "hqCenter": [169, 30] }]
       },
-      "2v2_future": {
+      "2v2": {
         "teamLeft": [
           { "slot": 1, "corner": "bottom_left", "hqCenter": [30, 119] },
           { "slot": 2, "corner": "top_left", "hqCenter": [30, 30] }
@@ -56,9 +56,12 @@
     }
   },
   "economy": {
-    "metalScope": "global",
+    "metalScope": "per_planet",
+    "he3Scope": "per_planet",
     "energyScope": "per_planet",
     "startMetal": 1000,
+    "startMetalMoon": 0,
+    "moonOutpostStartMetal": 250,
     "startHe3": 0,
     "lowPowerPenaltyMult": 0.5,
     "lowPowerTurretFireRateMult": 0.25,
@@ -70,8 +73,8 @@
       "maxAssignedHarvestersPerDeposit": 3,
       "queueIfOccupied": true,
       "tiers": {
-        "tier1_start": { "countPerPlayer": 1, "distanceFromHqRange": [28, 32], "guaranteedWithinRadiusFromHq": 40, "outsideHqBuildZone": true, "payloadMetal": 120, "harvestTimeSec": 4 },
-        "tier2_mid": { "countPerPlayer": 1, "payloadMetal": 170, "harvestTimeSec": 6 },
+        "tier1_start": { "countPerPlayer": 1, "distanceFromHqRange": [28, 32], "guaranteedWithinRadiusFromHq": 40, "outsideHqBuildZone": true, "payloadMetal": 180, "harvestTimeSec": 4 },
+        "tier2_mid": { "countPerPlayer": 1, "payloadMetal": 180, "harvestTimeSec": 4 },
         "tier3_center": { "countGlobal": 1, "tiles": [[99, 74], [100, 74], [99, 75], [100, 75]], "payloadMetal": 400, "harvestTimeSec": 10 }
       }
     },

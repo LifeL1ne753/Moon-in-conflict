@@ -14,6 +14,7 @@ import type {
   WeaponTypeId
 } from '../types/game';
 import { isBuildingVisibleTo, isUnitVisibleTo } from './fogOfWar';
+import { areEnemies } from './teams';
 import { findNearestPassableWorldPoint } from './units';
 
 export {
@@ -54,7 +55,9 @@ export function resolveManualTarget(
   map: GameMapData
 ): CombatTarget | null {
   if (unit.manualTargetUnitId !== null) {
-    const target = units.find((u) => u.id === unit.manualTargetUnitId && u.hp > 0);
+    const target = units.find(
+      (u) => u.id === unit.manualTargetUnitId && u.hp > 0 && areEnemies(unit.owner, u.owner)
+    );
     if (!target || !isUnitVisibleTo(target, ownerFog, map)) {
       unit.manualTargetUnitId = null;
       return null;
@@ -75,7 +78,9 @@ export function resolveManualTarget(
   }
 
   if (unit.manualTargetBuildingId !== null) {
-    const target = buildings.find((b) => b.id === unit.manualTargetBuildingId && b.hp > 0);
+    const target = buildings.find(
+      (b) => b.id === unit.manualTargetBuildingId && b.hp > 0 && areEnemies(unit.owner, b.owner)
+    );
     if (!target || !isBuildingVisibleTo(target, ownerFog, map, false)) {
       unit.manualTargetBuildingId = null;
       return null;
@@ -110,18 +115,20 @@ export function findBestAutoTarget(
   fromY: number,
   rangePx: number,
   weapon: WeaponTypeId,
-  enemyOwner: OwnerId,
+  attackerOwner: OwnerId,
   units: UnitEntity[],
   buildings: BuildingEntity[],
   ts: number,
   ownerFog: FogOfWarState,
-  map: GameMapData
+  map: GameMapData,
+  airOnly = false
 ): CombatTarget | null {
   let best: CombatTarget | null = null;
 
   for (const u of units) {
-    if (u.owner !== enemyOwner || u.hp <= 0) continue;
+    if (!areEnemies(attackerOwner, u.owner) || u.hp <= 0) continue;
     const def = getUnitDefinition(u.type);
+    if (airOnly && def.domain !== 'air') continue;
     if (getDamageMultiplier(weapon, def.armor) <= 0) continue;
 
     const dist = Math.hypot(u.x - fromX, u.y - fromY);
@@ -134,9 +141,9 @@ export function findBestAutoTarget(
     }
   }
 
-  if (getDamageMultiplier(weapon, 'structure') > 0) {
+  if (!airOnly && getDamageMultiplier(weapon, 'structure') > 0) {
     for (const b of buildings) {
-      if (b.owner !== enemyOwner || b.hp <= 0) continue;
+      if (!areEnemies(attackerOwner, b.owner) || b.hp <= 0) continue;
       const bDef = getBuildingDefinition(b.type);
       const center = getBuildingCenterPx(b, ts);
       const radiusPad = Math.max(b.widthTiles, b.heightTiles) * ts * 0.45;
@@ -144,7 +151,8 @@ export function findBestAutoTarget(
       if (dist > rangePx + radiusPad) continue;
       if (!isBuildingVisibleTo(b, ownerFog, map, false)) continue;
 
-      const isArmedTurret = b.status === 'completed' && (bDef.dps ?? 0) > 0;
+      const isArmedTurret =
+        b.status === 'completed' && ((bDef.dps ?? 0) > 0 || (bDef.aaDps ?? 0) > 0);
       const priority = isArmedTurret ? 1 : 3;
       if (!best || priority < best.priority || (priority === best.priority && dist < best.distPx)) {
         best = { kind: 'building', building: b, x: center.x, y: center.y, distPx: dist, priority };
@@ -165,7 +173,7 @@ export function findBlockingEnemyWallOnLine(
   fromX: number,
   fromY: number,
   target: CombatTarget,
-  enemyOwner: OwnerId,
+  attackerOwner: OwnerId,
   buildings: BuildingEntity[],
   ts: number
 ): CombatTarget | null {
@@ -184,7 +192,7 @@ export function findBlockingEnemyWallOnLine(
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
     if (
-      b.owner !== enemyOwner ||
+      !areEnemies(attackerOwner, b.owner) ||
       b.type !== 'wall' ||
       b.status !== 'completed' ||
       b.hp <= 0 ||

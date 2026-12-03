@@ -27,6 +27,7 @@ export interface UnitDefinition {
   orbitTransitSec?: number;
   cargoUnits?: number;
   cargoHe3?: number;
+  cargoMetal?: number;
   moonHqKitCost?: number;
   moonHqDeploySec?: number;
   consumeOnMoonHqDeploy?: boolean;
@@ -43,6 +44,7 @@ export interface BuildingDefinition {
   buildableOnEarth?: boolean;
   moonKitCost?: number;
   moonDeploySec?: number;
+  deployStartMetalMoon?: number;
   maxPerPlayerOnMoon?: number;
   maxPerPlayerOnEarth?: number;
   cost?: number;
@@ -71,6 +73,9 @@ export interface BuildingDefinition {
   dps?: number;
   weapon?: WeaponTypeId;
   range?: number;
+  aaDps?: number;
+  aaWeapon?: WeaponTypeId;
+  aaRange?: number;
   he3PerSec?: number;
   catapultIntervalSec?: number;
   catapultPayload?: number;
@@ -96,7 +101,8 @@ export const UNIT_DISPLAY_NAMES: Record<UnitTypeId, string> = {
   interceptor: 'Abfangjäger',
   tactical_dropship: 'Taktischer Transporter',
   orbital_transporter: 'Orbital-Transporter',
-  ore_harvester: 'Erzsammler'
+  ore_harvester: 'Erzsammler',
+  team_supply_transporter: 'Team-Versorgungstransporter'
 };
 
 export const UNIT_SHORT_NAMES: Record<UnitTypeId, string> = {
@@ -109,7 +115,8 @@ export const UNIT_SHORT_NAMES: Record<UnitTypeId, string> = {
   interceptor: 'Abfangjäger',
   tactical_dropship: 'Dropship',
   orbital_transporter: 'Orbital-Tr.',
-  ore_harvester: 'Erzsammler'
+  ore_harvester: 'Erzsammler',
+  team_supply_transporter: 'Versorger'
 };
 
 export const UNIT_COUNTER_HINTS: Record<UnitTypeId, string> = {
@@ -122,12 +129,14 @@ export const UNIT_COUNTER_HINTS: Record<UnitTypeId, string> = {
   interceptor: 'VTOL-Schwebe · Reiner Luftüberlegenheitsjäger',
   tactical_dropship: 'VTOL-Transporter · Überfliegt Berge (6 Slots)',
   orbital_transporter: 'Interplanetarer Transporter (Erde ↔ Mond)',
-  ore_harvester: 'Autonomer Sammler (nicht manuell steuerbar)'
+  ore_harvester: 'Autonomer Sammler (nicht manuell steuerbar)',
+  team_supply_transporter: 'Autonomer 2v2 HQ-zu-HQ-Kurier (von Luftabwehr angreifbar)'
 };
 
 export const BUILDING_DISPLAY_NAMES: Record<BuildingTypeId, string> = {
   hq: 'Hauptquartier (HQ)',
   moon_outpost: 'Mond-Außenposten',
+  moon_miner: 'Mond-Erzschürfer',
   reactor: 'Reaktor / Kraftwerk',
   metal_refinery: 'Metall-Raffinerie',
   barracks: 'Kaserne',
@@ -145,6 +154,7 @@ export const BUILDING_DISPLAY_NAMES: Record<BuildingTypeId, string> = {
 export const BUILDING_SHORT_NAMES: Record<BuildingTypeId, string> = {
   hq: 'HQ',
   moon_outpost: 'Mond-Außenp.',
+  moon_miner: 'Erzschürfer',
   reactor: 'Reaktor',
   metal_refinery: 'Raffinerie',
   barracks: 'Kaserne',
@@ -177,6 +187,7 @@ export const EARTH_BUILDABLE_BUILDINGS: BuildingTypeId[] = [
 /** Reihenfolge aller auf dem Mond baubaren Gebäude aus src/config/buildings.json */
 export const MOON_BUILDABLE_BUILDINGS: BuildingTypeId[] = [
   'reactor',
+  'moon_miner',
   'he3_extractor',
   'barracks',
   'wall',

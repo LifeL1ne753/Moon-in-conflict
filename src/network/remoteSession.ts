@@ -11,8 +11,11 @@ import type { ToastNotifier } from '../simulation/gameSession';
 import { createPlanetWorld, type PlanetWorldState } from '../simulation/matchState';
 import { PlacementPlanner } from '../simulation/placementPlanner';
 import type { ISimulationSession } from '../simulation/sessionInterface';
+import { createOwnerRecord, mapOwnerToViewerPerspective } from '../simulation/teams';
 import type {
   BuildingEntity,
+  CombatAlarmEvent,
+  MatchMode,
   MatchResult,
   OrbitalTransitMission,
   OwnerId,
@@ -20,6 +23,7 @@ import type {
   PlanetAlert,
   PlanetId,
   PlayerEconomy,
+  SupplyCargoKind,
   TileCoord,
   UnitEntity,
   Vec2
@@ -43,59 +47,53 @@ export class RemoteGameSession implements ISimulationSession {
   readonly orbitalMissions: OrbitalTransitMission[] = [];
   readonly planetAlerts: Record<PlanetId, PlanetAlert | null> = { earth: null, moon: null };
   readonly isOnline = true;
+  readonly matchMode: MatchMode;
   readonly localSlot: OwnerId;
 
   activePlanet: PlanetId = 'earth';
   selectedBuildingId: number | null = null;
   unloadModeTransportId: number | null = null;
   matchResult: MatchResult | null = null;
+  delegatedTeammateActive = false;
 
   private readonly planner = new PlacementPlanner();
   private readonly wsClient: GameWsClient;
 
-  get placementType(): BuildingTypeId | null {
-    return this.planner.placementType;
-  }
+  get placementType(): BuildingTypeId | null { return this.planner.placementType; }
+  set placementType(val: BuildingTypeId | null) { this.planner.placementType = val; }
+  get placementTile(): TileCoord | null { return this.planner.placementTile; }
+  set placementTile(val: TileCoord | null) { this.planner.placementTile = val; }
 
-  set placementType(val: BuildingTypeId | null) {
-    this.planner.placementType = val;
-  }
-
-  get placementTile(): TileCoord | null {
-    return this.planner.placementTile;
-  }
-
-  set placementTile(val: TileCoord | null) {
-    this.planner.placementTile = val;
-  }
   private readonly notify: ToastNotifier;
   private readonly selectedUnitIds = new Set<number>();
   private revealEnemyMoonHq = false;
   private lastKnownDamageMs: Record<PlanetId, number> = { earth: 0, moon: 0 };
+  private pendingCombatAlarms: CombatAlarmEvent[] = [];
 
-  constructor(localSlot: OwnerId, wsClient: GameWsClient, notify: ToastNotifier) {
+  constructor(
+    localSlot: OwnerId,
+    matchMode: MatchMode,
+    wsClient: GameWsClient,
+    notify: ToastNotifier
+  ) {
     this.localSlot = localSlot;
+    this.matchMode = matchMode;
     this.wsClient = wsClient;
     this.notify = notify;
 
     this.planets = {
-      earth: createPlanetWorld('earth'),
-      moon: createPlanetWorld('moon')
+      earth: createPlanetWorld('earth', matchMode),
+      moon: createPlanetWorld('moon', matchMode)
     };
     this.planets.earth.buildings = [];
     this.planets.moon.buildings = [];
 
-    if (localSlot === 'opponent') {
-      for (const hq of this.planets.earth.map.hqs) {
-        hq.owner = hq.owner === 'player' ? 'opponent' : 'player';
-        hq.buildZone.owner = hq.owner;
-      }
+    for (const hq of this.planets.earth.map.hqs) {
+      hq.owner = mapOwnerToViewerPerspective(hq.owner, localSlot);
+      hq.buildZone.owner = hq.owner;
     }
 
-    this.economies = {
-      player: createPlayerEconomy('player'),
-      opponent: createPlayerEconomy('opponent')
-    };
+    this.economies = createOwnerRecord((o) => createPlayerEconomy(o));
   }
 
   getActiveWorld(): PlanetWorldState {
@@ -342,6 +340,7 @@ export class RemoteGameSession implements ISimulationSession {
   }
 
   loadMoonHqKit(id: number): void { this.wsClient.sendIntent('earth', { type: 'LOAD_MOON_HQ_KIT', transportId: id }); }
+  loadMetalIntoOrbital(id: number): void { this.wsClient.sendIntent('earth', { type: 'LOAD_METAL_ORBITAL', transportId: id }); }
   loadHe3IntoOrbital(id: number): void { this.wsClient.sendIntent('moon', { type: 'SEND_HE3', transportId: id }); }
   launchOrbital(id: number): void { this.wsClient.sendIntent(this.activePlanet, { type: 'LAUNCH_ORBITAL', transportId: id }); }
   toggleAutoHe3Transport(id: number): void { this.wsClient.sendIntent(this.activePlanet, { type: 'TOGGLE_AUTO_HE3', transportId: id }); }
@@ -350,14 +349,32 @@ export class RemoteGameSession implements ISimulationSession {
   cancelQueue(buildingId: number, queueIndex: number): void { this.wsClient.sendIntent(this.activePlanet, { type: 'CANCEL_PRODUCTION', buildingId, queueIndex }); }
   toggleHarvesterRespawn(buildingId: number): void { this.wsClient.sendIntent(this.activePlanet, { type: 'TOGGLE_RESPAWN', buildingId }); }
   toggleSellBuilding(buildingId: number): void { this.wsClient.sendIntent(this.activePlanet, { type: 'SELL_BUILDING', buildingId }); }
+  sendTeamSupply(cargoKind: SupplyCargoKind, amount: number): void {
+    this.wsClient.sendIntent(this.activePlanet, { type: 'SEND_TEAM_SUPPLY', cargoKind, amount });
+  }
+  consumeCombatAlarmEvents(): CombatAlarmEvent[] {
+    if (this.pendingCombatAlarms.length === 0) return [];
+    const out = this.pendingCombatAlarms;
+    this.pendingCombatAlarms = [];
+    return out;
+  }
   isEnemyMoonHqRevealedToPlayer(): boolean { return this.revealEnemyMoonHq; }
 
   applySnapshot(snapshot: FilteredMatchSnapshot, clientNowMs: number): void {
     const timeDeltaMs = clientNowMs - snapshot.serverNowMs;
     this.economies.player = snapshot.playerEconomy;
-    this.economies.opponent.planets.earth.isLowPower = snapshot.opponentLowPower.earth;
-    this.economies.opponent.planets.moon.isLowPower = snapshot.opponentLowPower.moon;
+    if (snapshot.ownerLowPower) {
+      for (const p of ['earth', 'moon'] as const) {
+        this.economies.ally.planets[p].isLowPower = snapshot.ownerLowPower[p].ally;
+        this.economies.opponent.planets[p].isLowPower = snapshot.ownerLowPower[p].opponent;
+        this.economies.opponent2.planets[p].isLowPower = snapshot.ownerLowPower[p].opponent2;
+      }
+    } else {
+      this.economies.opponent.planets.earth.isLowPower = snapshot.opponentLowPower.earth;
+      this.economies.opponent.planets.moon.isLowPower = snapshot.opponentLowPower.moon;
+    }
     this.revealEnemyMoonHq = snapshot.revealEnemyMoonHq;
+    this.delegatedTeammateActive = Boolean(snapshot.delegatedTeammateActive);
     this.matchResult = snapshot.matchResult;
 
     this.orbitalMissions.length = 0;
@@ -369,7 +386,8 @@ export class RemoteGameSession implements ISimulationSession {
       selectedBuildingId: this.selectedBuildingId,
       unloadModeTransportId: this.unloadModeTransportId,
       lastKnownDamageMs: this.lastKnownDamageMs,
-      planetAlerts: this.planetAlerts
+      planetAlerts: this.planetAlerts,
+      combatAlarms: this.pendingCombatAlarms
     };
     applyPlanetSnapshotToWorld(this.planets.earth, snapshot.planets.earth, timeDeltaMs, clientNowMs, state);
     applyPlanetSnapshotToWorld(this.planets.moon, snapshot.planets.moon, timeDeltaMs, clientNowMs, state);

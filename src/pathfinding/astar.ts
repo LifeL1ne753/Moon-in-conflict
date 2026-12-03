@@ -1,3 +1,4 @@
+import { getTeamCode } from '../simulation/teams';
 import type { GameMapData, OwnerId, TileCoord, Vec2 } from '../types/game';
 import { TypedMinHeap } from './minHeap';
 
@@ -27,7 +28,9 @@ export class AStarPathfinder {
   private readonly buildingOwner: Uint8Array;
   private readonly fogByOwner: Record<OwnerId, Uint8Array | null> = {
     player: null,
-    opponent: null
+    ally: null,
+    opponent: null,
+    opponent2: null
   };
 
   private readonly gScore: Float32Array;
@@ -57,23 +60,25 @@ export class AStarPathfinder {
     this.rawPathBuffer = new Int32Array(total);
   }
 
-  /** Bindet die Fog-of-War-Kachelfelder beider Spieler für FoW-korrektes A*-Pathfinding. */
-  setFogSources(playerFogTiles: Uint8Array, opponentFogTiles: Uint8Array): void {
-    this.fogByOwner.player = playerFogTiles;
-    this.fogByOwner.opponent = opponentFogTiles;
+  /** Bindet die Team-Fog-of-War-Kachelfelder beider Teams für FoW-korrektes A*-Pathfinding. */
+  setFogSources(teamLeftFogTiles: Uint8Array, teamRightFogTiles: Uint8Array): void {
+    this.fogByOwner.player = teamLeftFogTiles;
+    this.fogByOwner.ally = teamLeftFogTiles;
+    this.fogByOwner.opponent = teamRightFogTiles;
+    this.fogByOwner.opponent2 = teamRightFogTiles;
   }
 
   /**
    * Prüft, ob ein Rasterfeld für das Pathfinding blockiert ist:
    * - Ohne `owner`: physische Blockierung (Berge + alle Gebäude)
-   * - Mit `owner`: Berge + eigene Gebäude immer; feindliche Gebäude/Mauern nur ab `fog >= 1`
+   * - Mit `owner`: Berge + Gebäude des eigenen Teams immer; feindliche Gebäude/Mauern nur ab `fog >= 1`
    */
   private isIndexBlocked(idx: number, owner?: OwnerId): boolean {
     const b = this.blocked[idx];
     if (b === 0) return false;
     if (b === 1 || !owner) return true;
-    const ownCode = owner === 'player' ? 1 : 2;
-    if (this.buildingOwner[idx] === ownCode) return true;
+    const ownTeamCode = getTeamCode(owner);
+    if (this.buildingOwner[idx] === ownTeamCode) return true;
     const fogTiles = this.fogByOwner[owner];
     if (!fogTiles) return true;
     return fogTiles[idx] >= 1;

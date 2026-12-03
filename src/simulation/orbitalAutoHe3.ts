@@ -47,11 +47,11 @@ export function toggleAutoHe3Transport(
       reason: 'Mond-Außenposten-Kit erst entfalten, bevor Auto-³He aktiviert wird'
     };
   }
-  if (transporter.cargo.length > 0) {
+  if (transporter.cargo.length > 0 || (transporter.orbital.metalCargo ?? 0) > 0) {
     return {
       ok: false,
       enabled: false,
-      reason: 'Truppen-Fracht erst ausladen, bevor Auto-³He aktiviert wird'
+      reason: 'Frachtraum erst entladen, bevor Auto-³He aktiviert wird'
     };
   }
 
@@ -93,6 +93,7 @@ export function updateAutoHe3Transporters(
     if (
       unit.orbital.hasMoonHqKit ||
       unit.cargo.length > 0 ||
+      (unit.orbital.metalCargo ?? 0) > 0 ||
       unit.orbital.deployingHqSec !== null
     ) {
       unit.orbital.autoHe3Transport = false;
@@ -103,7 +104,11 @@ export function updateAutoHe3Transporters(
     let richestExtractor: BuildingEntity | null = null;
     if (freeSpace > 0) {
       for (const b of moonBuildings) {
-        if (b.owner !== unit.owner || b.type !== 'he3_extractor' || b.status !== 'completed') {
+        if (
+          b.owner !== unit.owner ||
+          (b.type !== 'he3_extractor' && b.type !== 'moon_outpost') ||
+          b.status !== 'completed'
+        ) {
           continue;
         }
         if (!richestExtractor || b.storedHe3 > richestExtractor.storedHe3) {
@@ -140,7 +145,7 @@ export function updateAutoHe3Transporters(
     const unit = earthUnits[i];
     if (unit.type !== 'orbital_transporter' || !unit.orbital?.autoHe3Transport) continue;
 
-    if (unit.orbital.hasMoonHqKit || unit.cargo.length > 0) {
+    if (unit.orbital.hasMoonHqKit || unit.cargo.length > 0 || (unit.orbital.metalCargo ?? 0) > 0) {
       unit.orbital.autoHe3Transport = false;
       continue;
     }

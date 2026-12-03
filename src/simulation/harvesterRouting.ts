@@ -183,7 +183,7 @@ export function findNearestOwnRefinery(
   let bestDist = Infinity;
 
   for (const b of buildings) {
-    if (b.owner !== unit.owner || b.type !== 'metal_refinery' || b.status !== 'completed') {
+    if (b.owner !== unit.owner || b.type !== 'metal_refinery' || b.status !== 'completed' || b.hp <= 0) {
       continue;
     }
     const cx = (b.footprint.minX + b.footprint.maxX + 1) * 0.5;
@@ -195,6 +195,30 @@ export function findNearestOwnRefinery(
     }
   }
   return best;
+}
+
+/**
+ * Liefert bevorzugt die zugewiesene Heimat-Raffinerie (`homeRefineryId`) eines Erzsammlers
+ * und fällt automatisch auf die nächste eigene fertige Raffinerie zurück, falls diese zerstört/abgerissen wurde.
+ */
+export function findPreferredReturnRefinery(
+  unit: UnitEntity,
+  buildings: BuildingEntity[],
+  tileSize: number
+): BuildingEntity | undefined {
+  const homeId = unit.harvester?.homeRefineryId;
+  if (homeId !== undefined) {
+    const homeRef = buildings.find(
+      (b) =>
+        b.id === homeId &&
+        b.owner === unit.owner &&
+        b.type === 'metal_refinery' &&
+        b.status === 'completed' &&
+        b.hp > 0
+    );
+    if (homeRef) return homeRef;
+  }
+  return findNearestOwnRefinery(unit, buildings, tileSize);
 }
 
 export function findBestDockTileForDeposit(

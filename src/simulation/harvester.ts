@@ -15,7 +15,7 @@ import {
   findBestDepositForRefinery,
   findBestDockTileForDeposit,
   findNearestDepositToUnit,
-  findNearestOwnRefinery,
+  findPreferredReturnRefinery,
   findQueueWaitTileForDeposit,
   getMaxAssignedHarvestersPerDeposit,
   requestHarvesterPath,
@@ -95,10 +95,7 @@ function stepHarvesterFsm(
   if (h.retryCooldown > 0) h.retryCooldown = Math.max(0, h.retryCooldown - dtSec);
 
   const maxAssigned = getMaxAssignedHarvestersPerDeposit();
-  const homeRef =
-    buildings.find(
-      (b) => b.id === h.homeRefineryId && b.type === 'metal_refinery' && b.status === 'completed'
-    ) ?? findNearestOwnRefinery(unit, buildings, map.tileSize);
+  const homeRef = findPreferredReturnRefinery(unit, buildings, map.tileSize);
 
   switch (h.state) {
     case 'SEEK_ORE': {
@@ -301,7 +298,7 @@ function stepHarvesterFsm(
         h.cargoRatio = 1;
         deposit.occupiedByHarvesterId = null;
         h.state = 'RETURN_TO_REFINERY';
-        h.targetRefineryId = null;
+        h.targetRefineryId = h.homeRefineryId;
         h.retryCooldown = 0;
       }
       return;
@@ -309,21 +306,15 @@ function stepHarvesterFsm(
 
     case 'RETURN_TO_REFINERY': {
       if (h.pathPending) return;
-      let targetRef = buildings.find(
-        (b) =>
-          b.id === h.targetRefineryId &&
-          b.owner === unit.owner &&
-          b.type === 'metal_refinery' &&
-          b.status === 'completed'
-      );
-
+      const targetRef = findPreferredReturnRefinery(unit, buildings, map.tileSize);
       if (!targetRef) {
-        targetRef = findNearestOwnRefinery(unit, buildings, map.tileSize);
-        if (!targetRef) {
-          h.retryCooldown = 1.0;
-          return;
-        }
+        h.targetRefineryId = null;
+        h.retryCooldown = 1.0;
+        return;
+      }
+      if (h.targetRefineryId !== targetRef.id) {
         h.targetRefineryId = targetRef.id;
+        unit.path = [];
       }
 
       const refCx = (targetRef.footprint.minX + targetRef.footprint.maxX + 1) * 0.5 * map.tileSize;

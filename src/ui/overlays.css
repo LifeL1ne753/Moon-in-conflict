@@ -55,6 +55,34 @@
   color: #67e8f9;
 }
 
+.res-other-planet {
+  border-color: rgba(148, 163, 184, 0.34);
+  background: rgba(15, 23, 42, 0.72);
+  cursor: pointer;
+  padding: 4px 8px;
+  gap: 6px;
+  transition: border-color 0.14s, background 0.14s;
+}
+
+.res-other-planet:hover {
+  border-color: var(--team-glow);
+  background: rgba(30, 41, 59, 0.88);
+}
+
+.res-other-val {
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.res-other-metal {
+  color: #fcd34d;
+}
+
+.res-other-he3 {
+  color: #67e8f9;
+}
+
 .he3-boost-badge {
   font-size: 10px;
   font-weight: 800;

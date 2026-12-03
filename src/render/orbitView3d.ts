@@ -1,8 +1,13 @@
 import type * as ThreeNS from 'three';
-import type { TeamColorPreset } from '../config/themes';
+import {
+  resolveOwnerColor,
+  type OwnerColorMap,
+  type TeamColorPreset
+} from '../config/themes';
 import { isBuildingVisibleTo, isUnitVisibleTo } from '../simulation/fogOfWar';
 import type { ISimulationSession } from '../simulation/sessionInterface';
-import type { PlanetId } from '../types/game';
+import { isEnemyTeamOwner } from '../simulation/teams';
+import type { OwnerId, PlanetId } from '../types/game';
 import { buildStarPositions, createEarthTexture, createMoonTexture } from './orbitTextures';
 
 type ThreeModule = typeof ThreeNS;
@@ -51,6 +56,7 @@ export class OrbitView3D {
   private sessionRef: ISimulationSession | null = null;
   private playerColorRef: TeamColorPreset | null = null;
   private opponentColorRef: TeamColorPreset | null = null;
+  private ownerColorsRef: OwnerColorMap | undefined = undefined;
 
   constructor(callbacks: OrbitViewCallbacks) {
     this.callbacks = callbacks;
@@ -66,11 +72,13 @@ export class OrbitView3D {
   async open(
     session: ISimulationSession,
     playerColor: TeamColorPreset,
-    opponentColor: TeamColorPreset
+    opponentColor: TeamColorPreset,
+    ownerColors?: OwnerColorMap
   ): Promise<void> {
     this.sessionRef = session;
     this.playerColorRef = playerColor;
     this.opponentColorRef = opponentColor;
+    this.ownerColorsRef = ownerColors;
 
     this.overlayEl.classList.remove('hidden');
     this.isOpen = true;
@@ -270,8 +278,10 @@ export class OrbitView3D {
 
     const THREE = this.THREE;
     const session = this.sessionRef;
-    const pCol = new THREE.Color(this.playerColorRef.highlight);
-    const eCol = new THREE.Color(this.opponentColorRef.highlight);
+    const colorFor = (owner: OwnerId) =>
+      new THREE.Color(
+        resolveOwnerColor(owner, this.ownerColorsRef, this.playerColorRef!, this.opponentColorRef!).highlight
+      );
 
     const populateGlobe = (planet: PlanetId, group: ThreeNS.Group, radius: number) => {
       group.clear();
@@ -296,21 +306,21 @@ export class OrbitView3D {
       };
 
       for (const b of world.buildings) {
-        if (b.owner === 'opponent' && !isBuildingVisibleTo(b, fog, world.map, revealMoonHq)) continue;
+        if (isEnemyTeamOwner(b.owner) && !isBuildingVisibleTo(b, fog, world.map, revealMoonHq)) continue;
         placeDot(
           (b.footprint.minX + b.widthTiles * 0.5) / world.map.cols,
           (b.footprint.minY + b.heightTiles * 0.5) / world.map.rows,
-          b.owner === 'player' ? pCol : eCol,
+          colorFor(b.owner),
           b.type === 'hq' || b.type === 'moon_outpost' ? 0.095 : 0.052
         );
       }
 
       for (const u of world.units) {
-        if (u.owner === 'opponent' && !isUnitVisibleTo(u, fog, world.map)) continue;
+        if (isEnemyTeamOwner(u.owner) && !isUnitVisibleTo(u, fog, world.map)) continue;
         placeDot(
           u.x / world.map.worldWidth,
           u.y / world.map.worldHeight,
-          u.owner === 'player' ? pCol : eCol,
+          colorFor(u.owner),
           0.036
         );
       }
@@ -330,7 +340,7 @@ export class OrbitView3D {
       const t = m.fromPlanet === 'earth' ? progress : 1 - progress;
       const ship = new THREE.Mesh(
         new THREE.OctahedronGeometry(0.11, 0),
-        new THREE.MeshBasicMaterial({ color: m.unit.owner === 'player' ? pCol : eCol })
+        new THREE.MeshBasicMaterial({ color: colorFor(m.unit.owner) })
       );
       ship.position.copy(curve.getPoint(Math.max(0, Math.min(1, t))));
       this.transitGroup.add(ship);

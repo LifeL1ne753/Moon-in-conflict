@@ -27,7 +27,8 @@ import {
   resolveManualTarget,
   type CombatTarget
 } from './combatTargeting';
-import { fireWeapon, WEAPON_FIRE_INTERVAL } from './combatWeapons';
+import { findBestBuildingTarget, fireWeapon, WEAPON_FIRE_INTERVAL } from './combatWeapons';
+import { getTeamOfOwner } from './teams';
 import { rotateToward } from './units';
 
 export { getBuildingCenterPx } from './combatTargeting';
@@ -102,9 +103,9 @@ export function updatePlanetCombat(
 
   const unitById = new Map<number, UnitEntity>();
   for (let i = 0; i < units.length; i++) unitById.set(units[i].id, units[i]);
-  const distressedByOwner: Record<OwnerId, ReturnType<typeof collectDistressedAllies>> = {
-    player: collectDistressedAllies('player', nowMs, units, buildings, ts),
-    opponent: collectDistressedAllies('opponent', nowMs, units, buildings, ts)
+  const distressedByTeam = {
+    teamLeft: collectDistressedAllies('player', nowMs, units, buildings, ts),
+    teamRight: collectDistressedAllies('opponent', nowMs, units, buildings, ts)
   };
 
   // 1. Einheiten-Kampf, aktive Verteidigung & Mauer-Schussumleitung für Bodentruppen
@@ -119,7 +120,6 @@ export function updatePlanetCombat(
     const isAir = def.domain === 'air';
     const rangePx = def.range * ts;
     const sightPx = def.sight * ts;
-    const enemyOwner: OwnerId = unit.owner === 'player' ? 'opponent' : 'player';
     const ownerFog = fogByOwner[unit.owner];
     const canHitStructure = getDamageMultiplier(def.weapon, 'structure') > 0;
 
@@ -136,7 +136,7 @@ export function updatePlanetCombat(
     if (chosen) {
       const blocker =
         !isAir && canHitStructure
-          ? findBlockingEnemyWallOnLine(unit.x, unit.y, chosen, enemyOwner, buildings, ts)
+          ? findBlockingEnemyWallOnLine(unit.x, unit.y, chosen, unit.owner, buildings, ts)
           : null;
       const targetRadiusPad = chosen.kind === 'building' ? ts * 0.85 : ts * 0.25;
 
@@ -162,8 +162,8 @@ export function updatePlanetCombat(
           rangePx,
           sightPx,
           isAir,
-          enemyOwner,
-          distressedByOwner[unit.owner],
+          unit.owner,
+          distressedByTeam[getTeamOfOwner(unit.owner)],
           units,
           unitById,
           ts,
@@ -179,7 +179,7 @@ export function updatePlanetCombat(
           unit.y,
           rangePx,
           def.weapon,
-          enemyOwner,
+          unit.owner,
           units,
           buildings,
           ts,
@@ -189,7 +189,7 @@ export function updatePlanetCombat(
       }
 
       if (chosen && !isAir && canHitStructure) {
-        const blocker = findBlockingEnemyWallOnLine(unit.x, unit.y, chosen, enemyOwner, buildings, ts);
+        const blocker = findBlockingEnemyWallOnLine(unit.x, unit.y, chosen, unit.owner, buildings, ts);
         if (blocker) chosen = blocker;
       }
     }
@@ -222,15 +222,17 @@ export function updatePlanetCombat(
     }
   }
 
-  // 2. Verteidigungstürme: Feuerspitze (+5 Energie während Gefecht) & Energiemangel (25 % Feuerrate)
+  // 2. Verteidigungstürme & integrierte Boden-/Luft-HQ-Geschütztürme (2× Stärke)
   for (const b of buildings) {
     const def = getBuildingDefinition(b.type);
-    if (!def.weapon || !def.dps || !def.range) continue;
+    const hasPrimaryWeapon = Boolean(def.weapon && def.dps && def.range);
+    const hasAaWeapon = Boolean(def.aaWeapon && def.aaDps && def.aaRange);
+    if (!hasPrimaryWeapon && !hasAaWeapon) continue;
 
     if (b.hp <= 0 || b.status !== 'completed') {
       if (b.isFiring) {
         b.isFiring = false;
-        callbacks.onEconomyDirty(b.owner);
+        if (def.firingEnergySpike) callbacks.onEconomyDirty(b.owner);
       }
       continue;
     }
@@ -238,13 +240,11 @@ export function updatePlanetCombat(
     if (b.attackCooldownSec > 0) b.attackCooldownSec = Math.max(0, b.attackCooldownSec - dtSec);
 
     const center = getBuildingCenterPx(b, ts);
-    const enemyOwner: OwnerId = b.owner === 'player' ? 'opponent' : 'player';
-    const target = findBestAutoTarget(
+    const engagement = findBestBuildingTarget(
+      def,
       center.x,
       center.y,
-      def.range * ts,
-      def.weapon,
-      enemyOwner,
+      b.owner,
       units,
       buildings,
       ts,
@@ -252,19 +252,20 @@ export function updatePlanetCombat(
       map
     );
 
-    if (!target) {
+    if (!engagement) {
       if (b.isFiring) {
         b.isFiring = false;
-        callbacks.onEconomyDirty(b.owner);
+        if (def.firingEnergySpike) callbacks.onEconomyDirty(b.owner);
       }
       continue;
     }
 
     if (!b.isFiring) {
       b.isFiring = true;
-      callbacks.onEconomyDirty(b.owner);
+      if (def.firingEnergySpike) callbacks.onEconomyDirty(b.owner);
     }
 
+    const { target, weapon, dps } = engagement;
     b.turretAngle = rotateToward(
       b.turretAngle,
       Math.atan2(target.y - center.y, target.x - center.x),
@@ -281,7 +282,7 @@ export function updatePlanetCombat(
         fireRateMult *= def.boostTurretFireRateMult ?? he3Cfg.turretFireRateMult;
       }
 
-      const baseInterval = WEAPON_FIRE_INTERVAL[def.weapon];
+      const baseInterval = WEAPON_FIRE_INTERVAL[weapon];
       b.attackCooldownSec = baseInterval / Math.max(0.1, fireRateMult);
 
       fireWeapon(
@@ -290,8 +291,8 @@ export function updatePlanetCombat(
         planet,
         center.x,
         center.y,
-        def.weapon,
-        def.dps * baseInterval,
+        weapon,
+        dps * baseInterval,
         target,
         economies,
         projectiles,
@@ -317,7 +318,8 @@ export function updatePlanetCombat(
       kind: 'unit'
     });
     units.splice(i, 1);
-    callbacks.onUnitDestroyed(u, u.owner === 'player' ? 'opponent' : 'player');
+    const fallbackKiller: OwnerId = getTeamOfOwner(u.owner) === 'teamLeft' ? 'opponent' : 'player';
+    callbacks.onUnitDestroyed(u, u.lastAttackerOwner ?? fallbackKiller);
   }
 
   for (let i = buildings.length - 1; i >= 0; i--) {
@@ -335,7 +337,8 @@ export function updatePlanetCombat(
       kind: 'building'
     });
     buildings.splice(i, 1);
-    callbacks.onBuildingDestroyed(b, b.owner === 'player' ? 'opponent' : 'player');
+    const fallbackKiller: OwnerId = getTeamOfOwner(b.owner) === 'teamLeft' ? 'opponent' : 'player';
+    callbacks.onBuildingDestroyed(b, b.lastAttackerOwner ?? fallbackKiller);
   }
 
   // 4. Projektile & Explosionen fortschreiben

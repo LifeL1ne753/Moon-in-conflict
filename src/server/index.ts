@@ -28,7 +28,7 @@ const httpServer = http.createServer((req, res) => {
   }
 
   res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-  res.end('Moon in Conflict – Autoritativer 1v1 WebSocket-Server aktiv.\n');
+  res.end('Moon in Conflict – Autoritativer 1v1 & 2v2 WebSocket-Server aktiv.\n');
 });
 
 const wss = new WebSocketServer({ server: httpServer });

@@ -7,6 +7,7 @@ import {
 } from '../config';
 import { TEAM_COLOR_PRESETS, type TeamColorPreset } from '../config/themes';
 import { renderUnitMenuIconUrl } from '../render/unitIconCache';
+import { getPlanetMetal } from '../simulation/economy';
 import type { BuildingEntity, PlayerEconomy } from '../types/game';
 import {
   buildProductionQueueKey,
@@ -65,8 +66,9 @@ export class RecruitmentPanelController {
       return;
     }
 
-    const metalBucket = Math.floor(economy.metal / 10);
-    const menuKey = `${building.id}|${building.type}|${this.playerColor.id}|${metalBucket}`;
+    const planetMetal = getPlanetMetal(economy, building.planet);
+    const metalBucket = Math.floor(planetMetal / 10);
+    const menuKey = `${building.id}|${building.type}|${building.planet}|${this.playerColor.id}|${metalBucket}`;
 
     if (menuKey !== this.lastMenuKey) {
       this.lastMenuKey = menuKey;
@@ -89,10 +91,11 @@ export class RecruitmentPanelController {
     this.listEl.innerHTML = '';
     this.panel.classList.remove('hidden');
 
+    const planetMetal = getPlanetMetal(economy, building.planet);
     for (const unitType of units) {
       const def = getUnitDefinition(unitType);
       const cost = def.cost ?? 0;
-      const affordable = economy.metal >= cost;
+      const affordable = planetMetal >= cost;
       const iconUrl = renderUnitMenuIconUrl(unitType, this.playerColor, 36);
 
       const btn = document.createElement('button');

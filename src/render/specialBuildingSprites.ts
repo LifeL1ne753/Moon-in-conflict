@@ -34,9 +34,103 @@ export function drawSpecialBuildingSprite(
       drawMetalRefinery(ctx, x, y, w, h, color, hazardPattern, timeSec);
       break;
     default:
-      drawOrbitalBuildingSprite(ctx, type, x, y, w, h, cx, cy, color, hazardPattern, timeSec);
+      drawOrbitalBuildingSprite(
+        ctx,
+        type,
+        x,
+        y,
+        w,
+        h,
+        cx,
+        cy,
+        color,
+        hazardPattern,
+        timeSec,
+        turretAngle
+      );
       break;
   }
+}
+
+/**
+ * Integrierter schwerer Boden-/Luft-Geschützturm (2× Stärke) für Erd-HQ und Mond-Außenposten:
+ * Gepanzerter Drehkranz mit schwerer Hauptkanone (Boden) und Zwillings-Flak-Läufen (Luft).
+ */
+export function drawHqDualTurret(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  color: TeamColorPreset,
+  turretAngle: number
+): void {
+  // Gepanzerter Drehring
+  ctx.fillStyle = TACTICAL_COLORS.hullDark;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = TACTICAL_COLORS.outline;
+  ctx.lineWidth = 2.6;
+  ctx.stroke();
+
+  ctx.strokeStyle = color.highlight;
+  ctx.lineWidth = 2.0;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius * 0.84, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(turretAngle);
+
+  // Zwillings-Flak-Läufe (Anti-Luft) außen
+  ctx.fillStyle = '#CBD5E1';
+  ctx.strokeStyle = TACTICAL_COLORS.outline;
+  ctx.lineWidth = 1.5;
+  const aaLen = radius * 1.32;
+  const aaOff = radius * 0.44;
+  ctx.fillRect(radius * 0.15, -aaOff - 2, aaLen, 3.4);
+  ctx.strokeRect(radius * 0.15, -aaOff - 2, aaLen, 3.4);
+  ctx.fillRect(radius * 0.15, aaOff - 1.4, aaLen, 3.4);
+  ctx.strokeRect(radius * 0.15, aaOff - 1.4, aaLen, 3.4);
+
+  // Schwere zentrale Hauptkanone (Boden)
+  const mainLen = radius * 1.58;
+  ctx.fillStyle = TACTICAL_COLORS.hullLight;
+  ctx.lineWidth = 1.9;
+  ctx.fillRect(radius * 0.1, -3.5, mainLen, 7);
+  ctx.strokeRect(radius * 0.1, -3.5, mainLen, 7);
+  // Mündungsbremse
+  ctx.fillStyle = TACTICAL_COLORS.hullTrim;
+  ctx.fillRect(radius * 0.1 + mainLen - 5, -4.5, 5, 9);
+  ctx.strokeRect(radius * 0.1 + mainLen - 5, -4.5, 5, 9);
+
+  // Geschützturm-Kuppel (abgeschrägt)
+  const hr = radius * 0.66;
+  ctx.fillStyle = TACTICAL_COLORS.hullMid;
+  ctx.strokeStyle = TACTICAL_COLORS.outline;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(hr, -hr * 0.45);
+  ctx.lineTo(hr * 0.35, -hr);
+  ctx.lineTo(-hr * 0.9, -hr * 0.82);
+  ctx.lineTo(-hr, 0);
+  ctx.lineTo(-hr * 0.9, hr * 0.82);
+  ctx.lineTo(hr * 0.35, hr);
+  ctx.lineTo(hr, hr * 0.45);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Leuchtender Teamfarben-Kern / Zieloptik
+  ctx.fillStyle = color.primary;
+  ctx.fillRect(-hr * 0.55, -hr * 0.32, hr * 0.95, hr * 0.64);
+  ctx.fillStyle = color.highlight;
+  ctx.beginPath();
+  ctx.arc(hr * 0.25, 0, Math.max(2.6, radius * 0.14), 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
 }
 
 /** Geschützturm Boden (1×1): Kompakter Sockel mit Warnstreifen, schwerer Einzelkanone & Statuspunkt */

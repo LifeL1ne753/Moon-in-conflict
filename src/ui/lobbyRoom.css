@@ -197,11 +197,200 @@
 
 @media (max-width: 720px) {
   .mode-grid,
-  .players-grid {
+  .players-grid,
+  .team-columns-grid {
     grid-template-columns: 1fr;
   }
 
   .lobby-card {
     padding: 14px;
   }
+}
+
+/* 2v2 Spielmodus-Umschalter & Team-Auswahl in der Raum-Lobby */
+.mode-toggle-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mode-toggle-btn {
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--hud-border);
+  background: rgba(11, 15, 23, 0.78);
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.mode-toggle-btn.selected {
+  border-color: var(--team-highlight);
+  background: rgba(0, 180, 216, 0.18);
+  color: #f8fafc;
+}
+
+.team-columns-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.team-column {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px;
+  border-radius: 11px;
+  background: rgba(11, 15, 23, 0.62);
+  border: 1px solid var(--hud-border);
+}
+
+.team-column.is-own-team {
+  border-color: rgba(0, 240, 255, 0.45);
+}
+
+.team-column-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.team-column-title {
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  color: #f8fafc;
+}
+
+.team-column-sub {
+  font-size: 10px;
+  color: var(--hud-muted);
+}
+
+.team-join-btn {
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--team-glow);
+  background: rgba(0, 180, 216, 0.18);
+  color: #e0f2fe;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.team-join-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  border-color: var(--hud-border);
+  background: rgba(30, 41, 59, 0.55);
+  color: var(--hud-muted);
+}
+
+/* 2v2 Team-Logistik-Menü im HUD */
+.btn-team-menu {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(52, 211, 153, 0.68);
+  color: #d1fae5;
+  font-weight: 800;
+}
+
+.btn-team-menu.active {
+  background: rgba(16, 185, 129, 0.42);
+  border-color: #34d399;
+}
+
+.team-menu-panel {
+  position: fixed;
+  top: 62px;
+  right: 14px;
+  z-index: 42;
+  width: min(295px, calc(100vw - 24px));
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.58);
+}
+
+.team-menu-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.team-menu-title {
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #6ee7b7;
+}
+
+.team-menu-mate {
+  font-size: 11px;
+  font-weight: 700;
+  color: #e2e8f0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.team-menu-status {
+  font-size: 11px;
+  line-height: 1.35;
+  color: #cbd5e1;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid var(--hud-border);
+}
+
+.team-menu-status.warn {
+  border-color: rgba(245, 158, 11, 0.6);
+  color: #fde68a;
+}
+
+.team-menu-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.team-menu-label {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--hud-muted);
+}
+
+.team-menu-btn-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.team-supply-btn {
+  width: 100%;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 7px 8px;
+}
+
+.team-supply-cap {
+  background: rgba(34, 197, 94, 0.2);
+  border-color: rgba(74, 222, 128, 0.55);
+  color: #dcfce7;
+}
+
+.team-menu-inflight {
+  font-size: 11px;
+  color: #93c5fd;
+  font-weight: 700;
+  min-height: 15px;
 }

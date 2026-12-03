@@ -1,13 +1,87 @@
-import { getDamageMultiplier, getUnitDefinition } from '../config';
+import { getDamageMultiplier, getUnitDefinition, type BuildingDefinition } from '../config';
 import type {
+  BuildingEntity,
   CombatProjectile,
   ExplosionEffect,
+  FogOfWarState,
+  GameMapData,
   OwnerId,
   PlanetId,
   PlayerEconomy,
+  UnitEntity,
   WeaponTypeId
 } from '../types/game';
-import type { CombatTarget } from './combatTargeting';
+import { findBestAutoTarget, type CombatTarget } from './combatTargeting';
+
+export interface BuildingWeaponEngagement {
+  target: CombatTarget;
+  weapon: WeaponTypeId;
+  dps: number;
+}
+
+/**
+ * Wählt für Verteidigungstürme sowie die integrierten Boden-/Luft-Geschütztürme der HQs
+ * (`hq`, `moon_outpost`) das beste Ziel samt passender Waffe & DPS aus.
+ */
+export function findBestBuildingTarget(
+  def: BuildingDefinition,
+  fromX: number,
+  fromY: number,
+  attackerOwner: OwnerId,
+  units: UnitEntity[],
+  buildings: BuildingEntity[],
+  ts: number,
+  ownerFog: FogOfWarState,
+  map: GameMapData
+): BuildingWeaponEngagement | null {
+  let primary: BuildingWeaponEngagement | null = null;
+  if (def.weapon && def.dps && def.range) {
+    const t = findBestAutoTarget(
+      fromX,
+      fromY,
+      def.range * ts,
+      def.weapon,
+      attackerOwner,
+      units,
+      buildings,
+      ts,
+      ownerFog,
+      map,
+      false
+    );
+    if (t) primary = { target: t, weapon: def.weapon, dps: def.dps };
+  }
+
+  let antiAir: BuildingWeaponEngagement | null = null;
+  if (def.aaWeapon && def.aaDps && def.aaRange) {
+    const t = findBestAutoTarget(
+      fromX,
+      fromY,
+      def.aaRange * ts,
+      def.aaWeapon,
+      attackerOwner,
+      units,
+      buildings,
+      ts,
+      ownerFog,
+      map,
+      true
+    );
+    if (t) antiAir = { target: t, weapon: def.aaWeapon, dps: def.aaDps };
+  }
+
+  if (primary && antiAir) {
+    if (
+      antiAir.target.priority < primary.target.priority ||
+      (antiAir.target.priority === primary.target.priority &&
+        antiAir.target.distPx < primary.target.distPx)
+    ) {
+      return antiAir;
+    }
+    return primary;
+  }
+  return primary ?? antiAir;
+}
 
 let nextProjectileId = 1;
 
@@ -80,6 +154,7 @@ export function fireWeapon(
     target.unit.hp -= dmg;
     target.unit.lastDamagedAtMs = nowMs;
     target.unit.lastAttackerUnitId = attackerUnitId;
+    target.unit.lastAttackerOwner = attackerOwner;
     callbacks.onPlanetUnderAttack(planet, target.unit.owner, target.x, target.y);
   } else if (target.kind === 'building' && target.building) {
     let dmg = baseDamage * getDamageMultiplier(weapon, 'structure');
@@ -94,6 +169,7 @@ export function fireWeapon(
     target.building.hp -= Math.max(1, Math.round(dmg));
     target.building.lastDamagedAtMs = nowMs;
     target.building.lastAttackerUnitId = attackerUnitId;
+    target.building.lastAttackerOwner = attackerOwner;
     callbacks.onPlanetUnderAttack(planet, target.building.owner, target.x, target.y);
   }
 

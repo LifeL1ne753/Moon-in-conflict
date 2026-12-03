@@ -63,7 +63,7 @@ export function validateEarthRadarPlacement(
 
   const cost = def.cost ?? 0;
   if (isInsideOwnHqZone) {
-    if (checkCost && economy.metal < cost) {
+    if (checkCost && economy.metalEarth < cost) {
       return fail(`Nicht genug Metall (${cost} benötigt)`, { isInsideOwnHqZone: true });
     }
     return {
@@ -112,7 +112,7 @@ export function validateEarthRadarPlacement(
     });
   }
 
-  if (checkCost && economy.metal < cost) {
+  if (checkCost && economy.metalEarth < cost) {
     return fail(`Nicht genug Metall (${cost} benötigt)`, {
       createsOutpostZone: true,
       outpostZoneBounds

@@ -316,7 +316,7 @@ body,
 /* Toast Notifications */
 #toast-container {
   position: fixed;
-  top: calc(var(--top-hud-height) + 12px);
+  top: calc(var(--top-hud-height) + 52px);
   left: 50%;
   transform: translateX(-50%);
   display: flex;

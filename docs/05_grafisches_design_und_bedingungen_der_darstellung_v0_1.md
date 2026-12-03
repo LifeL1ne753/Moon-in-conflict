@@ -32,7 +32,8 @@ Jeder Kontinent wird farblich entsprechend seiner realen Geografie generiert. **
   * *Acker- & Erdflächen:* Natürliches, gedämpftes Erd-Braun (`#6E6352`).
   * *Unpassierbare Berge (Alpen-Massiv):* Steingrau mit helleren Gipfelkanten (`#5B636B`, `#7D868F`, Schneekämme `#CBD5E1`).
   * *Bauraster:* Dunkles Liniennetz (`rgba(15, 23, 42, 0.22)`), damit es auf dem helleren Untergrund klar sichtbar bleibt.
-* **Spätere Kontinent-Erweiterungen (z. B. Afrika, Antarktis, Nordamerika):** Werden über austauschbare Farb-Theme-Objekte geladen, ohne dass Einheiten- oder Gebäude-Grafiken geändert werden müssen.
+* **Kontinent-Themes (V2A):** Alle 4 Erdkontinente (*Europa*, *Nordamerika*, *Arktis*, *Wüste*) nutzen austauschbare Farb-Theme-Objekte bei identischer Kartenbalance.
+* **4-Farben-Darstellung im `2v2` (V2B):** Alle 4 Spieler erscheinen auf Spielfeld, Minimap und 3D-Orbit in ihrer individuell gewählten, exklusiven Teamfarbe; Team-Versorgungstransporter zeigen zusätzlich einen farbcodierten Frachtcontainer (Gold = Metall, Cyan = `³He`, Smaragd = Energie-Kondensator).
 
 ### 2.2 Schauplatz Mond *(Mond-Ausbaustufe – Dunkle Tactical-Palette)*
 Orientiert sich direkt am dunklen Referenzbild:
