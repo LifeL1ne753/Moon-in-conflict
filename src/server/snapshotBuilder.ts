@@ -87,6 +87,7 @@ function cloneBuildingForViewer(building: BuildingEntity, viewer: OwnerId): Buil
     originalOwner: undefined,
     topLeft: { ...building.topLeft },
     footprint: { ...building.footprint },
+    extensions: [...(building.extensions ?? [])],
     productionQueue: isOwn ? building.productionQueue.map((q) => ({ ...q })) : [],
     rallyPoint: isOwn && building.rallyPoint ? { ...building.rallyPoint } : null
   };

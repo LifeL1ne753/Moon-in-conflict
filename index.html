@@ -70,13 +70,6 @@
         </div>
 
         <div class="hud-group">
-          <div id="hud-color-picker" class="color-picker" role="group" aria-label="Spielerfarbe">
-            <button class="color-swatch active" data-color="cyan" title="Taktik-Cyan" type="button"></button>
-            <button class="color-swatch" data-color="crimson" title="Signal-Karmesin" type="button"></button>
-            <button class="color-swatch" data-color="amber" title="Solar-Amber" type="button"></button>
-            <button class="color-swatch" data-color="violet" title="Plasma-Violett" type="button"></button>
-          </div>
-
           <button id="btn-orbit-view" class="hud-btn btn-orbit" type="button" title="On-Demand 3D-Orbit-Ansicht">
             3D-Orbit
           </button>
@@ -132,21 +125,7 @@
         <div id="team-menu-inflight" class="team-menu-inflight"></div>
       </aside>
 
-      <!-- Collapsible & Draggable Build Menu (Starts cleanly below Top HUD Bar) -->
-      <aside id="build-menu" class="hud-panel">
-        <div class="build-menu-header">
-          <div id="build-menu-drag-handle" class="build-menu-drag-handle" title="Ziehen, um das Baumenü frei zu verschieben" aria-label="Baumenü verschieben">
-            <span aria-hidden="true">⠿</span>
-          </div>
-          <button id="btn-build-menu-toggle" class="build-menu-toggle" type="button">
-            <span id="build-menu-title">BAUMENÜ (ERDE)</span>
-            <span id="build-menu-chevron">▾</span>
-          </button>
-        </div>
-        <div id="build-menu-list" class="build-menu-list"></div>
-      </aside>
-
-      <!-- Top-Right Dock: Minimap + Quick Jumps + Compact Unit Recruitment & Queue Band directly underneath -->
+      <!-- Top-Right Dock: Minimap + Context Build Menu / Recruitment + Upgrades & Extensions + Selected Units -->
       <div id="top-right-dock">
         <aside id="minimap-container" class="hud-panel">
           <canvas id="minimap-canvas" width="220" height="165"></canvas>
@@ -155,6 +134,14 @@
             <button id="btn-jump-center" class="mini-btn" type="button">Zentrum</button>
             <button id="btn-jump-enemy" class="mini-btn" type="button">Gegner</button>
           </div>
+        </aside>
+
+        <aside id="context-build-menu" class="hud-panel hidden" aria-label="Kontext-Baumenü">
+          <div class="recruit-header">
+            <span id="build-menu-title" class="recruit-title">BAUMENÜ · HQ</span>
+            <span id="build-menu-zone-tag" class="recruit-hint">41×41 Zone</span>
+          </div>
+          <div id="build-menu-list" class="build-menu-list"></div>
         </aside>
 
         <aside id="recruitment-panel" class="hud-panel hidden" aria-label="Einheiten-Rekrutierung">
@@ -166,6 +153,14 @@
         </aside>
 
         <div id="production-queue-bar" class="hud-panel hidden" aria-label="Produktions-Warteschlange"></div>
+
+        <aside id="building-upgrade-panel" class="hud-panel hidden" aria-label="Gebäude-Ausbau und Erweiterungen">
+          <div class="recruit-header">
+            <span id="building-upgrade-title" class="recruit-title">AUSBAU</span>
+            <span id="building-upgrade-level" class="recruit-hint">Stufe 1/3</span>
+          </div>
+          <div id="building-upgrade-body" class="upgrade-panel-body"></div>
+        </aside>
 
         <aside id="selected-units-panel" class="hud-panel hidden" aria-label="Ausgewählte Einheiten">
           <div class="recruit-header">
@@ -419,7 +414,7 @@
           </div>
 
           <footer class="lobby-version-footer" aria-label="Spielversion">
-            Version <span id="lobby-app-version">2.1</span>
+            Version <span id="lobby-app-version">3.0</span>
           </footer>
         </div>
       </section>

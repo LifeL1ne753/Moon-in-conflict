@@ -24,6 +24,10 @@ import {
   setFootprintBlocked
 } from './buildingLifecycle';
 import { validateBuildingPlacement } from './buildingPlacement';
+import {
+  completeBuildingUpgrade,
+  getBuildingTotalInvestedFe
+} from './buildingUpgrades';
 import { refundMetal, spendMetal } from './economy';
 import { cleanupHarvesterFromDeposits } from './harvesterRouting';
 import { createUnit, issueMoveOrder, rerouteUnitsBlockedByFootprint } from './units';
@@ -46,6 +50,7 @@ export function resetBuildingIdCounters(): void {
 
 export interface BuildingUpdateCallbacks {
   onBuildingCompleted?: (building: BuildingEntity) => void;
+  onBuildingUpgraded?: (building: BuildingEntity, newLevel: 1 | 2 | 3) => void;
   onBuildingSold?: (building: BuildingEntity, refundAmount: number) => void;
   onUnitSpawned?: (unit: UnitEntity, producer: BuildingEntity) => void;
   onEconomyDirty?: (owner: OwnerId) => void;
@@ -107,6 +112,11 @@ export function placeBuilding(
     hp: def.hp,
     maxHp: def.hp,
     status: 'constructing',
+    level: 1,
+    upgradingToLevel: null,
+    upgradeProgressSec: 0,
+    upgradeTimeSec: 0,
+    extensions: [],
     buildProgressSec: 0,
     buildTimeSec: def.buildTime ?? 10,
     zoneId,
@@ -192,6 +202,17 @@ export function updateBuildings(
         callbacks.onBuildingCompleted?.(b);
       }
       continue;
+    }
+
+    if (b.upgradingToLevel !== null) {
+      b.upgradeProgressSec += dtSec * buildSpeedMult;
+      if (b.upgradeProgressSec >= b.upgradeTimeSec) {
+        const newLevel = completeBuildingUpgrade(b, econ);
+        if (newLevel !== null) {
+          callbacks.onEconomyDirty?.(b.owner);
+          callbacks.onBuildingUpgraded?.(b, newLevel);
+        }
+      }
     }
 
     if (b.productionQueue.length > 0) {
@@ -291,8 +312,9 @@ function completeSellBuilding(
   economy: PlayerEconomy,
   callbacks: BuildingUpdateCallbacks
 ): void {
-  const def = getBuildingDefinition(building.type);
-  const refund = Math.round((def.cost ?? 0) * BUILDINGS_CONFIG.buildingRules.sellRefundRatio);
+  const refund = Math.round(
+    getBuildingTotalInvestedFe(building) * BUILDINGS_CONFIG.buildingRules.sellRefundRatio
+  );
   refundMetal(economy, refund, building.planet);
 
   for (const item of building.productionQueue) {

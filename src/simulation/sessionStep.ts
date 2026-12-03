@@ -88,6 +88,25 @@ export function runSessionStep(
         if (b.type === 'metal_refinery') spawnHarvesterForRefinery(b, world.map, world.units);
         emitNotify(b.owner, `Fertiggestellt: ${BUILDING_DISPLAY_NAMES[b.type]}`, 'info');
       },
+      onBuildingUpgraded: (b, newLevel) => {
+        if (b.type === 'hq' || b.type === 'moon_outpost') {
+          const unlockHint =
+            newLevel === 2
+              ? ' · Raumhafen & Gebäude-Stufe 2 freigeschaltet'
+              : ' · Gebäude-Stufe 3 freigeschaltet';
+          emitNotify(
+            b.owner,
+            `${BUILDING_DISPLAY_NAMES[b.type]} Stufe ${newLevel} erreicht!${unlockHint}`,
+            'info'
+          );
+        } else {
+          emitNotify(
+            b.owner,
+            `${BUILDING_DISPLAY_NAMES[b.type]} auf Stufe ${newLevel} ausgebaut (${b.maxHp} HP)`,
+            'info'
+          );
+        }
+      },
       onBuildingSold: (b, refund) => {
         if (ctx.selectedBuildingId === b.id) ctx.clearSelectedBuilding();
         emitNotify(b.owner, `${BUILDING_DISPLAY_NAMES[b.type]} abgerissen (+${refund} Fe)`, 'info');

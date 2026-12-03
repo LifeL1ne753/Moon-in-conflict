@@ -10,6 +10,51 @@
     "lowPowerKeepsRadarBuildZone": true,
     "wallRequiresMinPassageTiles": 1
   },
+  "upgradeRules": {
+    "maxLevel": 3,
+    "hpMultipliers": [1.0, 1.35, 1.75],
+    "buildingUpgradeFeCostRatios": {
+      "2": 0.65,
+      "3": 1.15
+    },
+    "buildingUpgradeTimeSec": {
+      "2": 8,
+      "3": 12
+    },
+    "hqUpgrades": {
+      "2": {
+        "costMetal": 800,
+        "costHe3": 0,
+        "upgradeTimeSec": 18,
+        "requires": ["airfield"]
+      },
+      "3": {
+        "costMetal": 0,
+        "costHe3": 180,
+        "upgradeTimeSec": 25,
+        "requiresHqLevel": 2
+      }
+    },
+    "wall": {
+      "hpByLevel": [450, 750, 1100],
+      "upgradeCostsFe": {
+        "2": 45,
+        "3": 85
+      },
+      "upgradeTimeSec": {
+        "2": 5,
+        "3": 8
+      },
+      "selfRepairExtension": {
+        "id": "wall_self_repair",
+        "requiredLevel": 3,
+        "costMetal": 160,
+        "healPercentMaxHpPerSec": 0.02,
+        "combatDelaySec": 4.0,
+        "requiresPositiveEnergy": true
+      }
+    }
+  },
   "buildings": {
     "hq": { "size": [5, 5], "planets": ["earth"], "buildableOnEarth": false, "hp": 3000, "energy": 30, "sight": 16, "passiveMetalPerSec": 5, "sellable": false, "definesBuildZone": true, "buildZoneSquareSize": 41, "buildZoneMargin": 18, "dps": 70, "weapon": "cannon", "range": 7.0, "aaDps": 72, "aaWeapon": "flak", "aaRange": 8.0 },
     "moon_outpost": { "size": [3, 3], "planets": ["moon"], "buildableOnEarth": false, "moonKitCost": 1000, "moonDeploySec": 10, "deployStartMetalMoon": 250, "maxPerPlayerOnMoon": 1, "hp": 3000, "energy": 30, "sight": 12, "passiveMetalPerSec": 5, "sellable": false, "definesBuildZone": true, "buildZoneSquareSize": 41, "buildZoneMargin": 19, "dps": 70, "weapon": "cannon", "range": 7.0, "aaDps": 72, "aaWeapon": "flak", "aaRange": 8.0, "moonExpansionFeature": true },
@@ -23,7 +68,7 @@
     "turret_aa": { "size": [1, 1], "planets": ["earth", "moon"], "cost": 220, "buildTime": 10, "hp": 500, "energy": -15, "firingEnergySpike": 5, "sight": 9, "sellable": true, "requires": ["barracks"], "allowedInOutpostZone": true, "dps": 36, "weapon": "flak", "range": 8.0 },
     "radar": { "size": [2, 2], "planets": ["earth", "moon"], "cost": 350, "buildTime": 20, "hp": 650, "energy": -25, "sight": 18, "sellable": true, "requires": ["hq"], "maxPerPlayerOnEarth": 3, "maxPerPlayerOnMoon": 1, "canPlaceOutsideHqOnEarth": true, "canPlaceOutsideHqOnMoon": true, "outsideHqRequiresFriendlyUnitRadius": 12, "outpostZoneSquareSize": 12, "outpostZoneMargin": 5, "outpostAllowedBuildings": ["metal_refinery", "moon_miner", "wall", "turret_ground", "turret_aa"], "radarInsideHqCreatesOutpostZone": false },
     "metal_refinery": { "size": [2, 2], "planets": ["earth"], "cost": 300, "buildTime": 18, "hp": 900, "energy": -15, "sight": 7, "sellable": true, "requires": ["hq"], "allowedInOutpostZone": true, "spawnsHarvester": "ore_harvester", "harvesterAutoRespawnDefault": true },
-    "spaceport": { "size": [6, 6], "planets": ["earth"], "cost": 900, "buildTime": 40, "hp": 1800, "energy": -60, "sight": 10, "sellable": true, "requires": ["airfield", "radar"], "moonExpansionFeature": true },
+    "spaceport": { "size": [6, 6], "planets": ["earth"], "cost": 900, "buildTime": 40, "hp": 1800, "energy": -60, "sight": 10, "sellable": true, "requires": ["airfield", "radar"], "requiresHqLevel": 2, "moonExpansionFeature": true },
     "he3_extractor": { "size": [3, 2], "planets": ["moon"], "cost": 550, "buildTime": 25, "hp": 1000, "energy": -35, "sight": 8, "sellable": true, "requires": ["moon_outpost"], "he3PerSec": 2.0, "catapultIntervalSec": 30, "catapultPayload": 60, "requiresDeposit": "he3", "moonExpansionFeature": true },
     "fusion_reactor": { "size": [2, 2], "planets": ["earth"], "cost": 750, "buildTime": 30, "hp": 1100, "energy": 120, "energyIdle": 20, "sight": 8, "sellable": true, "requires": ["spaceport"], "he3ConsumePerSec": 1.5, "boostEnergyMult": 1.25, "boostTurretFireRateMult": 1.30, "boostTurretDamageReduction": 0.25, "moonExpansionFeature": true }
   }

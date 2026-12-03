@@ -5,8 +5,14 @@ import {
   UNIT_SHORT_NAMES,
   type UnitTypeId
 } from '../config';
+import { getBuildingTotalInvestedFe } from '../simulation/buildingUpgrades';
 import { getPlanetMetal } from '../simulation/economy';
-import type { BuildingEntity, PlanetId, PlayerEconomy } from '../types/game';
+import type {
+  BuildingEntity,
+  BuildingExtensionId,
+  PlanetId,
+  PlayerEconomy
+} from '../types/game';
 
 /**
  * Formatiert die kompakte Detailzeile für das aktuell ausgewählte Gebäude im unteren HUD.
@@ -25,7 +31,12 @@ export function formatBuildingSelectionMeta(
         : (def.energyIdle ?? 20)
       : def.energy;
   const energyLabel = energyEff === 0 ? '0 MW' : energyEff > 0 ? `+${energyEff} MW` : `${energyEff} MW`;
-  const hpText = `HP ${Math.ceil(building.hp)}/${building.maxHp}`;
+  const level = building.level ?? 1;
+  const upgradeNote =
+    building.upgradingToLevel !== null && building.upgradeTimeSec > 0
+      ? ` · Ausbau → St. ${building.upgradingToLevel} (${Math.round((building.upgradeProgressSec / building.upgradeTimeSec) * 100)}%)`
+      : '';
+  const hpText = `St. ${level}/3 · HP ${Math.ceil(building.hp)}/${building.maxHp}${upgradeNote}`;
 
   if (building.status === 'constructing') {
     return `Bauzeit ${building.buildTimeSec}s${pEnergy.isLowPower ? ' (Energiemangel: -25 % Bau)' : ''} · ${hpText}`;
@@ -64,7 +75,13 @@ export function formatBuildingSelectionMeta(
     return `${hpText} · ${fireEnergy} · RW ${def.range}F${lowPowerNote}`;
   }
   if (building.type === 'wall') {
-    return `${hpText} · 0 MW · Blockiert Bodentruppen & lenkt Bodenfeuer um`;
+    const hasSelfRepair = building.extensions?.includes('wall_self_repair') ?? false;
+    const repairText = hasSelfRepair
+      ? pEnergy.isLowPower
+        ? ' · Selbstreparatur pausiert (Energiemangel)'
+        : ' · Selbstreparatur AKTIV (+2 %/s)'
+      : '';
+    return `${hpText} · 0 MW · Blockiert Bodentruppen & lenkt Bodenfeuer um${repairText}`;
   }
   if (building.type === 'hq') {
     return `${hpText} · ${energyLabel} · +${def.passiveMetalPerSec ?? 5} Erd-Fe/s · Sicht ${def.sight}F · Boden/Luft-Turm 2×`;
@@ -86,6 +103,8 @@ export interface BuildingContextCallbacks {
   onCancelQueueItem: (buildingId: number, queueIndex: number) => void;
   onToggleHarvesterRespawn: (buildingId: number) => void;
   onToggleSellBuilding: (buildingId: number) => void;
+  onUpgradeBuilding: (buildingId: number) => void;
+  onBuyBuildingExtension: (buildingId: number, extensionId: BuildingExtensionId) => void;
 }
 
 /**
@@ -95,7 +114,8 @@ export interface BuildingContextCallbacks {
 export function buildBuildingContextKey(building: BuildingEntity, economy: PlayerEconomy): string {
   const sellKey = building.sellingRemainingSec !== null ? building.sellingRemainingSec.toFixed(0) : '-';
   const planetMetal = getPlanetMetal(economy, building.planet);
-  return `B|${building.id}|${building.status}|${building.autoRespawnEnabled}|${sellKey}|${Math.floor(planetMetal / 20)}`;
+  const extCount = building.extensions?.length ?? 0;
+  return `B|${building.id}|${building.status}|${building.level ?? 1}|${extCount}|${building.autoRespawnEnabled}|${sellKey}|${Math.floor(planetMetal / 20)}`;
 }
 
 /**
@@ -144,7 +164,9 @@ export function renderBuildingContextActions(
   }
 
   if (def.sellable) {
-    const refund = Math.round((def.cost ?? 0) * BUILDINGS_CONFIG.buildingRules.sellRefundRatio);
+    const refund = Math.round(
+      getBuildingTotalInvestedFe(building) * BUILDINGS_CONFIG.buildingRules.sellRefundRatio
+    );
     const sellBtn = document.createElement('button');
     sellBtn.type = 'button';
     sellBtn.className =

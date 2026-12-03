@@ -12,6 +12,7 @@ import type {
 } from '../types/game';
 import { checkTechRequirements, findNearestValidPlacement } from './buildingPlacement';
 import { enqueueUnitProduction, placeBuilding } from './buildings';
+import { getEffectiveHqTechLevel, startBuildingUpgrade } from './buildingUpgrades';
 import { isUnitVisibleTo } from './fogOfWar';
 import {
   hasMoonOutpostOrDeploying,
@@ -175,9 +176,26 @@ export function runBotMoonAndFusionStep(
   const spaceport = ownEarthBuildings.find((b) => b.type === 'spaceport' && b.status === 'completed');
   const hasAnySpaceport = ownEarthBuildings.some((b) => b.type === 'spaceport');
 
+  // 0. HQ Stufe 2 ausbauen (Voraussetzung für Raumhafen)
+  const hqLevel = getEffectiveHqTechLevel(owner, economy, [...earthBuildings, ...moonBuildings]);
+  if (hqLevel < 2) {
+    const ownHq = ownEarthBuildings.find(
+      (b) => b.type === 'hq' && b.status === 'completed' && b.upgradingToLevel === null
+    );
+    if (ownHq) {
+      startBuildingUpgrade(ownHq, economy, earthBuildings, moonBuildings);
+    }
+  }
+
   // 1. Raumhafen (6×6) auf der Erde errichten
   if (!hasAnySpaceport && !earthConstructing) {
-    const spTech = checkTechRequirements(owner, 'spaceport', earthBuildings, 'earth');
+    const spTech = checkTechRequirements(
+      owner,
+      'spaceport',
+      earthBuildings,
+      'earth',
+      economy.hqTechLevel
+    );
     const spCost = getBuildingDefinition('spaceport').cost ?? 900;
     if (spTech.unlocked && economy.metalEarth >= spCost) {
       const pref: TileCoord = {

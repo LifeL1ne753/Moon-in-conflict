@@ -37,17 +37,20 @@ export { findNearestOreInRefineryRadius } from './harvesterRouting';
 export interface TechCheckResult {
   unlocked: boolean;
   missing: BuildingTypeId[];
+  missingHqLevel?: number;
 }
 
 /**
  * Prüft die Tech-Tree-Voraussetzungen aus src/config/buildings.json auf dem jeweiligen Planeten.
  * Auf dem Mond erfüllt der Mond-Außenposten (`moon_outpost`) die Basis-Voraussetzung `hq`.
+ * Prüft zusätzlich `requiresHqLevel` (z. B. HQ Stufe 2 für Raumhafen).
  */
 export function checkTechRequirements(
   owner: OwnerId,
   buildingType: BuildingTypeId,
   buildings: BuildingEntity[],
-  planet: PlanetId = 'earth'
+  planet: PlanetId = 'earth',
+  hqTechLevel?: number
 ): TechCheckResult {
   const def = getBuildingDefinition(buildingType);
   const requires = def.requires ?? [];
@@ -64,7 +67,29 @@ export function checkTechRequirements(
     }
   }
 
-  return { unlocked: missing.length === 0, missing };
+  let missingHqLevel: number | undefined;
+  if (def.requiresHqLevel && def.requiresHqLevel > 1) {
+    let effectiveLevel = hqTechLevel ?? 1;
+    for (const b of buildings) {
+      if (
+        b.owner === owner &&
+        b.status === 'completed' &&
+        (b.type === 'hq' || b.type === 'moon_outpost') &&
+        (b.level ?? 1) > effectiveLevel
+      ) {
+        effectiveLevel = b.level;
+      }
+    }
+    if (effectiveLevel < def.requiresHqLevel) {
+      missingHqLevel = def.requiresHqLevel;
+    }
+  }
+
+  return {
+    unlocked: missing.length === 0 && missingHqLevel === undefined,
+    missing,
+    missingHqLevel
+  };
 }
 
 function findCoveredHe3Vein(footprint: GridAABB, map: GameMapData): He3Vein | null {
@@ -127,10 +152,18 @@ export function validateBuildingPlacement(
     );
   }
 
-  const tech = checkTechRequirements(owner, buildingType, buildings, map.planet);
+  const tech = checkTechRequirements(
+    owner,
+    buildingType,
+    buildings,
+    map.planet,
+    economy.hqTechLevel
+  );
   if (!tech.unlocked) {
-    const names = tech.missing.map((id) => BUILDING_DISPLAY_NAMES[id]).join(' & ');
-    return fail(`Benötigt: ${names}`);
+    const parts: string[] = [];
+    if (tech.missingHqLevel) parts.push(`HQ Stufe ${tech.missingHqLevel}`);
+    for (const id of tech.missing) parts.push(BUILDING_DISPLAY_NAMES[id]);
+    return fail(`Benötigt: ${parts.join(' & ')}`);
   }
 
   let moonMinerCount = 0;

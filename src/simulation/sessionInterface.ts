@@ -1,6 +1,7 @@
 import type { BuildingTypeId, UnitTypeId } from '../config';
 import type {
   BuildingEntity,
+  BuildingExtensionId,
   CombatAlarmEvent,
   MatchMode,
   MatchResult,
@@ -31,6 +32,7 @@ export interface ISimulationSession {
 
   activePlanet: PlanetId;
   selectedBuildingId: number | null;
+  placementSourceBuildingId: number | null;
   placementType: BuildingTypeId | null;
   placementTile: TileCoord | null;
   unloadModeTransportId: number | null;
@@ -72,6 +74,8 @@ export interface ISimulationSession {
   cancelQueue(buildingId: number, queueIndex: number): void;
   toggleHarvesterRespawn(buildingId: number): void;
   toggleSellBuilding(buildingId: number): void;
+  upgradeBuilding(buildingId: number): void;
+  buyBuildingExtension(buildingId: number, extensionId: BuildingExtensionId): void;
   sendTeamSupply?(cargoKind: SupplyCargoKind, amount: number): void;
 
   consumeCombatAlarmEvents(): CombatAlarmEvent[];

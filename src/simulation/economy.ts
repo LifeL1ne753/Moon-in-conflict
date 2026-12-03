@@ -54,6 +54,7 @@ export function createPlayerEconomy(owner: OwnerId): PlayerEconomy {
     passiveMetalEarthPerSec: 0,
     passiveMetalMoonPerSec: 0,
     recentOreMetalPerSec: 0,
+    hqTechLevel: 1,
     planets: {
       earth: createEmptyPlanetEnergy(),
       moon: createEmptyPlanetEnergy()
@@ -191,6 +192,23 @@ export function recalculateEconomyStats(
   const moonHarvestMult = economy.planets.moon.harvestMultiplier ?? 1.0;
   economy.passiveMetalEarthPerSec = passiveMetalEarthBase;
   economy.passiveMetalMoonPerSec = passiveMetalMoonBase + passiveMetalMoonMiner * moonHarvestMult;
+  let highestHqLevel: number = economy.hqTechLevel ?? 1;
+  for (const b of earthBuildings) {
+    if (b.owner === economy.owner && b.type === 'hq' && b.status === 'completed' && (b.level ?? 1) > highestHqLevel) {
+      highestHqLevel = b.level;
+    }
+  }
+  for (const b of moonBuildings) {
+    if (
+      b.owner === economy.owner &&
+      b.type === 'moon_outpost' &&
+      b.status === 'completed' &&
+      (b.level ?? 1) > highestHqLevel
+    ) {
+      highestHqLevel = b.level;
+    }
+  }
+  economy.hqTechLevel = highestHqLevel >= 3 ? 3 : highestHqLevel === 2 ? 2 : 1;
   syncMoonHe3Stock(economy, moonBuildings);
 }
 

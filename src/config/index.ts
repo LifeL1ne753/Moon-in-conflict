@@ -57,6 +57,7 @@ export interface BuildingDefinition {
   passiveMetalPerSec?: number;
   sellable: boolean;
   requires?: BuildingTypeId[];
+  requiresHqLevel?: number;
   definesBuildZone?: boolean;
   buildZoneSquareSize?: number;
   buildZoneMargin?: number;

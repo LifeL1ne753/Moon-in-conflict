@@ -5,6 +5,7 @@ import {
   type BuildingTypeId,
   type UnitTypeId
 } from '../config';
+import { findResponsibleZoneBuilding, isBuildZoneProvider } from '../simulation/buildingUpgrades';
 import { getBuildingCenterPx } from '../simulation/combat';
 import { createPlayerEconomy } from '../simulation/economy';
 import type { ToastNotifier } from '../simulation/gameSession';
@@ -14,6 +15,7 @@ import type { ISimulationSession } from '../simulation/sessionInterface';
 import { createOwnerRecord, mapOwnerToViewerPerspective } from '../simulation/teams';
 import type {
   BuildingEntity,
+  BuildingExtensionId,
   CombatAlarmEvent,
   MatchMode,
   MatchResult,
@@ -52,6 +54,7 @@ export class RemoteGameSession implements ISimulationSession {
 
   activePlanet: PlanetId = 'earth';
   selectedBuildingId: number | null = null;
+  placementSourceBuildingId: number | null = null;
   unloadModeTransportId: number | null = null;
   matchResult: MatchResult | null = null;
   delegatedTeammateActive = false;
@@ -103,7 +106,8 @@ export class RemoteGameSession implements ISimulationSession {
 
   switchPlanet(planet: PlanetId): void {
     if (this.activePlanet === planet) return;
-    this.cancelPlacement();
+    this.placementSourceBuildingId = null;
+    this.planner.cancel();
     this.unloadModeTransportId = null;
     this.selectedBuildingId = null;
     this.selectedUnitIds.clear();
@@ -131,7 +135,14 @@ export class RemoteGameSession implements ISimulationSession {
   }
 
   cancelPlacement(): void {
+    const restoreId = this.placementSourceBuildingId;
     this.planner.cancel();
+    this.placementSourceBuildingId = null;
+    if (restoreId !== null && this.selectedBuildingId === null) {
+      const world = this.getActiveWorld();
+      const b = world.buildings.find((item) => item.id === restoreId && item.owner === 'player' && item.hp > 0);
+      if (b) this.selectedBuildingId = b.id;
+    }
   }
 
   deselectAll(): void {
@@ -139,6 +150,7 @@ export class RemoteGameSession implements ISimulationSession {
       this.cancelPlacement();
       return;
     }
+    this.placementSourceBuildingId = null;
     this.unloadModeTransportId = null;
     this.selectedUnitIds.clear();
     for (const u of this.getActiveWorld().units) u.selected = false;
@@ -146,6 +158,7 @@ export class RemoteGameSession implements ISimulationSession {
   }
 
   selectSingleUnit(target: UnitEntity): void {
+    this.placementSourceBuildingId = null;
     this.selectedBuildingId = null;
     this.unloadModeTransportId = null;
     this.selectedUnitIds.clear();
@@ -154,6 +167,7 @@ export class RemoteGameSession implements ISimulationSession {
   }
 
   selectUnits(targets: UnitEntity[]): void {
+    this.placementSourceBuildingId = null;
     this.selectedBuildingId = null;
     this.unloadModeTransportId = null;
     this.selectedUnitIds.clear();
@@ -173,6 +187,7 @@ export class RemoteGameSession implements ISimulationSession {
   }
 
   selectBuilding(building: BuildingEntity): void {
+    this.placementSourceBuildingId = null;
     this.selectedUnitIds.clear();
     for (const u of this.getActiveWorld().units) u.selected = false;
     this.unloadModeTransportId = null;
@@ -180,6 +195,7 @@ export class RemoteGameSession implements ISimulationSession {
   }
 
   selectAllVisibleOfType(type: UnitTypeId, isVisible: (wx: number, wy: number) => boolean): void {
+    this.placementSourceBuildingId = null;
     this.selectedBuildingId = null;
     this.unloadModeTransportId = null;
     this.selectedUnitIds.clear();
@@ -200,11 +216,23 @@ export class RemoteGameSession implements ISimulationSession {
   }
 
   startPlacement(type: BuildingTypeId, cameraWorldCenter: Vec2): void {
-    if (this.planner.start(type, cameraWorldCenter, this.getActiveWorld())) {
+    const world = this.getActiveWorld();
+    const currentSelected = this.getSelectedBuilding();
+    const sourceId =
+      currentSelected && isBuildZoneProvider(currentSelected, world.map)
+        ? currentSelected.id
+        : this.placementSourceBuildingId;
+
+    if (this.planner.start(type, cameraWorldCenter, world)) {
+      this.placementSourceBuildingId = sourceId;
       this.selectedUnitIds.clear();
-      for (const u of this.getActiveWorld().units) u.selected = false;
+      for (const u of world.units) u.selected = false;
       this.selectedBuildingId = null;
       this.unloadModeTransportId = null;
+    } else if (sourceId !== null) {
+      this.placementSourceBuildingId = null;
+      const b = world.buildings.find((item) => item.id === sourceId && item.owner === 'player' && item.hp > 0);
+      if (b) this.selectedBuildingId = b.id;
     }
   }
 
@@ -222,11 +250,29 @@ export class RemoteGameSession implements ISimulationSession {
 
   confirmPlacement(): void {
     if (!this.planner.placementType || !this.planner.placementTile) return;
+    const world = this.getActiveWorld();
+    const sourceId = this.placementSourceBuildingId;
     const preview = this.getPlacementPreview();
     if (preview && !preview.validation.valid) {
       this.notify(preview.validation.reason, 'danger');
       return;
     }
+
+    const refFootprint =
+      this.planner.placementType === 'wall'
+        ? (preview?.wallChain?.segments.find((s) => s.valid)?.footprint ?? preview?.validation.footprint)
+        : preview?.validation.footprint;
+    const zoneBuilding = refFootprint
+      ? findResponsibleZoneBuilding(
+          refFootprint,
+          world.planet,
+          world.map,
+          world.buildings,
+          'player',
+          sourceId
+        )
+      : null;
+
     if (this.planner.placementType === 'wall') {
       const cmd = this.planner.getWallChainCommand();
       if (!cmd) return;
@@ -236,7 +282,9 @@ export class RemoteGameSession implements ISimulationSession {
         end: cmd.end,
         bendMode: cmd.bendMode
       });
-      this.cancelPlacement();
+      this.planner.cancel();
+      this.placementSourceBuildingId = null;
+      if (zoneBuilding) this.selectBuilding(zoneBuilding);
       return;
     }
     this.wsClient.sendIntent(this.activePlanet, {
@@ -244,7 +292,9 @@ export class RemoteGameSession implements ISimulationSession {
       buildingType: this.planner.placementType,
       topLeft: { ...this.planner.placementTile }
     });
-    this.cancelPlacement();
+    this.planner.cancel();
+    this.placementSourceBuildingId = null;
+    if (zoneBuilding) this.selectBuilding(zoneBuilding);
   }
 
   getPlacementPreview(): PlacementPreviewState | null {
@@ -351,6 +401,10 @@ export class RemoteGameSession implements ISimulationSession {
   cancelQueue(buildingId: number, queueIndex: number): void { this.wsClient.sendIntent(this.activePlanet, { type: 'CANCEL_PRODUCTION', buildingId, queueIndex }); }
   toggleHarvesterRespawn(buildingId: number): void { this.wsClient.sendIntent(this.activePlanet, { type: 'TOGGLE_RESPAWN', buildingId }); }
   toggleSellBuilding(buildingId: number): void { this.wsClient.sendIntent(this.activePlanet, { type: 'SELL_BUILDING', buildingId }); }
+  upgradeBuilding(buildingId: number): void { this.wsClient.sendIntent(this.activePlanet, { type: 'UPGRADE_BUILDING', buildingId }); }
+  buyBuildingExtension(buildingId: number, extensionId: BuildingExtensionId): void {
+    this.wsClient.sendIntent(this.activePlanet, { type: 'BUY_BUILDING_EXTENSION', buildingId, extensionId });
+  }
   sendTeamSupply(cargoKind: SupplyCargoKind, amount: number): void {
     this.wsClient.sendIntent(this.activePlanet, { type: 'SEND_TEAM_SUPPLY', cargoKind, amount });
   }

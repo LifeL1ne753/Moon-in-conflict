@@ -116,7 +116,7 @@ export class LobbyController {
     if (urlRoom) this.mpCodeInput.value = urlRoom.trim().toUpperCase().slice(0, 6);
 
     const versionEl = document.getElementById('lobby-app-version');
-    if (versionEl) versionEl.textContent = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.1';
+    if (versionEl) versionEl.textContent = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '3.0';
 
     this.bindEvents();
     this.refreshReconnectBanner();
@@ -228,6 +228,10 @@ export class LobbyController {
     renderRoomLobbyView(this.roomDom, this.currentLobby, this.selfSlot, this.isLocalLobby, {
       onSelectColor: (color) => {
         if (this.isLocalLobby) {
+          const taken = (['ally', 'opponent', 'opponent2'] as const).some(
+            (s) => this.localSlots[s]?.color === color
+          );
+          if (taken) return;
           if (this.localSlots.player) this.localSlots.player.color = color;
           this.currentLobby = this.buildLocalLobbyState();
           this.renderRoom();

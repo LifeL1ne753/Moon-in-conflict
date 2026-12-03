@@ -56,6 +56,14 @@ export class StructureRenderer {
 
     ctx.globalAlpha = 1;
 
+    // 90°-Top-Down Gebäudestufe (1–3 Rang-Balken) & Mauer-Selbstreparatur-Kern
+    if (building.status === 'completed') {
+      this.drawLevelRankBars(ctx, x, y, w, building.level ?? 1, color);
+      if (building.type === 'wall' && building.extensions?.includes('wall_self_repair')) {
+        this.drawWallSelfRepairOverlay(ctx, x, y, w, h, timeSec, building.hp < building.maxHp, isLowPower);
+      }
+    }
+
     // HP-Balken bei beschädigten oder ausgewählten Gebäuden (docs/05 Abschnitt 4)
     if (building.hp < building.maxHp || isSelected) {
       const hpRatio = Math.max(0, Math.min(1, building.hp / building.maxHp));
@@ -106,6 +114,20 @@ export class StructureRenderer {
         ratio,
         color.highlight,
         building.productionQueue.length > 1 ? `×${building.productionQueue.length}` : undefined
+      );
+    }
+
+    if (building.status === 'completed' && building.upgradingToLevel !== null && building.upgradeTimeSec > 0) {
+      const ratio = Math.min(1, building.upgradeProgressSec / building.upgradeTimeSec);
+      this.drawProgressBar(
+        ctx,
+        x + 4,
+        y + h - 14,
+        w - 8,
+        9,
+        ratio,
+        '#F59E0B',
+        `ST.${building.upgradingToLevel} ${Math.round(ratio * 100)}%`
       );
     }
 
@@ -301,6 +323,63 @@ export class StructureRenderer {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('HQ', cx, y + size - pad - stripH * 0.5 - 3);
+  }
+
+  private drawLevelRankBars(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    level: number,
+    color: TeamColorPreset
+  ): void {
+    const count = Math.max(1, Math.min(3, level));
+    const compact = w <= 50;
+    const pad = compact ? 4 : 5;
+    const barW = compact ? 8 : Math.min(18, Math.max(10, Math.round(w * 0.11)));
+    const barH = compact ? 2.4 : Math.min(4, Math.max(3, w * 0.022));
+    const gap = compact ? 1.5 : 2;
+    const plateW = barW + 4;
+    const plateH = count * barH + (count - 1) * gap + 4;
+    const px = x + pad;
+    const py = y + pad;
+
+    ctx.fillStyle = 'rgba(11, 15, 23, 0.86)';
+    ctx.fillRect(px, py, plateW, plateH);
+    ctx.strokeStyle = count === 3 ? '#FACC15' : count === 2 ? color.highlight : 'rgba(148, 163, 184, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(px + 0.5, py + 0.5, plateW - 1, plateH - 1);
+
+    const fill = count === 3 ? '#FACC15' : count === 2 ? color.highlight : '#CBD5E1';
+    ctx.fillStyle = fill;
+    for (let i = 0; i < count; i++) {
+      ctx.fillRect(px + 2, py + 2 + i * (barH + gap), barW, barH);
+    }
+  }
+
+  private drawWallSelfRepairOverlay(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    timeSec: number,
+    isDamaged: boolean,
+    isLowPower: boolean
+  ): void {
+    const cx = x + w * 0.5;
+    const cy = y + h * 0.5;
+    const pulse = isLowPower
+      ? 0.35
+      : isDamaged
+        ? 0.65 + 0.35 * Math.sin(timeSec * 8)
+        : 0.72 + 0.2 * Math.sin(timeSec * 2.5);
+    ctx.save();
+    ctx.globalAlpha = pulse;
+    ctx.fillStyle = isLowPower ? '#94A3B8' : '#22C55E';
+    ctx.fillRect(cx - 4, cy - 1.5, 8, 3);
+    ctx.fillRect(cx - 1.5, cy - 4, 3, 8);
+    ctx.restore();
   }
 
   private drawProgressBar(

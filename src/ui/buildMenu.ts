@@ -4,6 +4,7 @@ import {
   BUILDINGS_CONFIG,
   getBuildableBuildingsForPlanet,
   getBuildingDefinition,
+  MAP_ECONOMY_CONFIG,
   type BuildingTypeId
 } from '../config';
 import { TEAM_COLOR_PRESETS, type TeamColorPreset } from '../config/themes';
@@ -11,18 +12,22 @@ import {
   countEarthRadars,
   countMoonMiners,
   countMoonRadars,
+  getRadarOutpostBuildingCounts,
   isBuildingAllowedInRadarOutpost
 } from '../map/zones';
 import { renderBuildingMenuIconUrl } from '../render/buildingSprites';
 import { checkTechRequirements } from '../simulation/buildingPlacement';
+import { isBuildZoneProvider } from '../simulation/buildingUpgrades';
 import { getPlanetMetal } from '../simulation/economy';
 import type {
   BuildingEntity,
+  GameMapData,
+  MapZone,
   PlacementPreviewState,
   PlanetId,
   PlayerEconomy
 } from '../types/game';
-import { DraggablePanelController, observeTopHudHeight } from './draggablePanel';
+import { observeTopHudHeight } from './draggablePanel';
 
 export interface BuildMenuCallbacks {
   onSelectBuildingToPlace: (type: BuildingTypeId) => void;
@@ -41,18 +46,19 @@ interface BuildButtonRefs {
 }
 
 /**
- * Steuert das mobile-freundliche, ausklappbare Baumenü (dynamisch für Erde & Mond)
- * mit 44×44 px Top-Down-Gebäudegrafiken in Spielerfarbe und vergrößertem Touch-Toggle
- * sowie die feste Platzierungs-Bestätigungsleiste.
+ * Kontextabhängiges Baumenü direkt unter der Minimap:
+ * - Sichtbar nur bei Auswahl eines Bauzonengebäudes (`hq`, `moon_outpost` oder Außenposten-`radar`)
+ *   oder während einer daraus gestarteten Gebäudeplatzierung.
+ * - Listet ausschließlich Gebäude auf, die in der Bauzone genau dieses ausgewählten Gebäudes
+ *   errichtet werden dürfen (inkl. Top-Down-Grafik, Kosten, Bauzeit & Tech-Voraussetzungen).
+ * - Steuert zudem die feste Platzierungs-Bestätigungsleiste.
  */
 export class BuildMenuController {
   private readonly callbacks: BuildMenuCallbacks;
   private readonly topBar = document.getElementById('top-bar') as HTMLElement;
-  private readonly menuRoot = document.getElementById('build-menu') as HTMLElement;
-  private readonly dragHandle = document.getElementById('build-menu-drag-handle') as HTMLElement;
-  private readonly toggleBtn = document.getElementById('btn-build-menu-toggle') as HTMLButtonElement;
+  private readonly menuRoot = document.getElementById('context-build-menu') as HTMLElement;
   private readonly titleEl = document.getElementById('build-menu-title') as HTMLSpanElement;
-  private readonly chevron = document.getElementById('build-menu-chevron') as HTMLSpanElement;
+  private readonly zoneTagEl = document.getElementById('build-menu-zone-tag') as HTMLSpanElement;
   private readonly listEl = document.getElementById('build-menu-list') as HTMLDivElement;
 
   private readonly placementBar = document.getElementById('placement-bar') as HTMLDivElement;
@@ -63,55 +69,60 @@ export class BuildMenuController {
   private readonly btnConfirm = document.getElementById('btn-placement-confirm') as HTMLButtonElement;
   private readonly btnCancel = document.getElementById('btn-placement-cancel') as HTMLButtonElement;
 
-  private readonly draggable: DraggablePanelController;
   private items: BuildButtonRefs[] = [];
-  private activePlanet: PlanetId = 'earth';
+  private currentContextKey = '';
   private playerColor: TeamColorPreset = TEAM_COLOR_PRESETS.cyan;
-  private collapsed = false;
   private lastSyncKey = '';
 
   constructor(callbacks: BuildMenuCallbacks) {
     this.callbacks = callbacks;
-    this.draggable = new DraggablePanelController(
-      this.menuRoot,
-      this.dragHandle,
-      () => Math.max(58, Math.ceil(this.topBar.getBoundingClientRect().bottom)) + 10
-    );
-    observeTopHudHeight(this.topBar, () => this.draggable.clampToViewport());
-
-    this.collapsed = window.innerWidth < 700;
-    this.applyCollapseState();
-
-    this.toggleBtn.addEventListener('click', () => {
-      this.collapsed = !this.collapsed;
-      this.applyCollapseState();
-    });
+    observeTopHudHeight(this.topBar);
 
     this.btnWallBend.addEventListener('click', () => callbacks.onToggleWallBend());
     this.btnWallReset.addEventListener('click', () => callbacks.onResetWallStart());
     this.btnConfirm.addEventListener('click', () => callbacks.onConfirmPlacement());
     this.btnCancel.addEventListener('click', () => callbacks.onCancelPlacement());
-
-    this.rebuildList('earth');
-    this.draggable.clampToViewport();
   }
 
   setTeamColor(color: TeamColorPreset): void {
     if (this.playerColor.id === color.id) return;
     this.playerColor = color;
     for (const item of this.items) {
-      item.iconImg.src = renderBuildingMenuIconUrl(item.type, this.playerColor, 44);
+      item.iconImg.src = renderBuildingMenuIconUrl(item.type, this.playerColor, 36);
     }
   }
 
-  private rebuildList(planet: PlanetId): void {
-    this.activePlanet = planet;
+  private getAllowedBuildingsForZoneProvider(
+    provider: BuildingEntity,
+    planet: PlanetId
+  ): BuildingTypeId[] {
+    const planetBuildings = getBuildableBuildingsForPlanet(planet);
+    if (provider.type === 'radar') {
+      return planetBuildings.filter((type) => isBuildingAllowedInRadarOutpost(type, planet));
+    }
+    return planetBuildings;
+  }
+
+  private rebuildList(provider: BuildingEntity, planet: PlanetId): void {
+    this.currentContextKey = `${planet}|${provider.type}|${provider.id}`;
     this.lastSyncKey = '';
-    this.titleEl.textContent = planet === 'earth' ? 'BAUMENÜ · ERDE' : 'BAUMENÜ · MOND';
+
+    if (provider.type === 'hq') {
+      this.titleEl.textContent = 'BAUMENÜ · ERD-HQ';
+      this.zoneTagEl.textContent = '41×41 Zone';
+    } else if (provider.type === 'moon_outpost') {
+      this.titleEl.textContent = 'BAUMENÜ · MOND-AP';
+      this.zoneTagEl.textContent = '41×41 Zone';
+    } else {
+      this.titleEl.textContent = 'BAUMENÜ · RADAR-AP';
+      this.zoneTagEl.textContent = '12×12 Zone';
+    }
+
     this.listEl.innerHTML = '';
     this.items = [];
 
-    for (const type of getBuildableBuildingsForPlanet(planet)) {
+    const allowedTypes = this.getAllowedBuildingsForZoneProvider(provider, planet);
+    for (const type of allowedTypes) {
       const def = getBuildingDefinition(type);
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -121,18 +132,15 @@ export class BuildMenuController {
       const energyText =
         energyVal === 0 ? '0 MW' : energyVal > 0 ? `+${energyVal} MW` : `${energyVal} MW`;
       const energyClass = energyVal >= 0 ? 'stat-energy-pos' : 'stat-energy-neg';
-      const iconUrl = renderBuildingMenuIconUrl(type, this.playerColor, 44);
-      const outpostHint = isBuildingAllowedInRadarOutpost(type, planet)
-        ? ' · Auch in 12×12 Radar-Außenposten baubar'
-        : '';
+      const iconUrl = renderBuildingMenuIconUrl(type, this.playerColor, 36);
       const spikeHint = def.firingEnergySpike
-        ? ` · +${def.firingEnergySpike} MW Verbrauch beim Feuern`
+        ? ` · +${def.firingEnergySpike} MW im Feuer`
         : '';
-      btn.title = `${BUILDING_DISPLAY_NAMES[type]}${outpostHint}${spikeHint}`;
+      btn.title = `${BUILDING_DISPLAY_NAMES[type]} (${def.size[0]}×${def.size[1]})${spikeHint}`;
 
       btn.innerHTML = `
         <div class="build-card-icon">
-          <img class="build-card-img" src="${iconUrl}" width="44" height="44" alt="" draggable="false" />
+          <img class="build-card-img" src="${iconUrl}" width="36" height="36" alt="" draggable="false" />
         </div>
         <div class="build-card-body">
           <div class="build-card-top">
@@ -154,10 +162,6 @@ export class BuildMenuController {
 
       btn.addEventListener('click', () => {
         this.callbacks.onSelectBuildingToPlace(type);
-        if (window.innerWidth < 700) {
-          this.collapsed = true;
-          this.applyCollapseState();
-        }
       });
 
       this.listEl.appendChild(btn);
@@ -165,20 +169,69 @@ export class BuildMenuController {
     }
   }
 
+  private resolveZoneProvider(
+    map: GameMapData,
+    buildings: BuildingEntity[],
+    selectedBuilding: BuildingEntity | null,
+    placementSourceBuildingId: number | null,
+    preview: PlacementPreviewState | null
+  ): BuildingEntity | null {
+    if (selectedBuilding && selectedBuilding.owner === 'player' && isBuildZoneProvider(selectedBuilding, map)) {
+      return selectedBuilding;
+    }
+    if (preview && placementSourceBuildingId !== null) {
+      const src = buildings.find(
+        (b) => b.id === placementSourceBuildingId && b.owner === 'player' && b.hp > 0
+      );
+      if (src && isBuildZoneProvider(src, map)) return src;
+    }
+    return null;
+  }
+
   sync(
     planet: PlanetId,
+    map: GameMapData,
     buildings: BuildingEntity[],
+    selectedBuilding: BuildingEntity | null,
+    placementSourceBuildingId: number | null,
     economy: PlayerEconomy,
     preview: PlacementPreviewState | null
   ): void {
-    if (planet !== this.activePlanet) {
-      this.rebuildList(planet);
+    const provider = this.resolveZoneProvider(
+      map,
+      buildings,
+      selectedBuilding,
+      placementSourceBuildingId,
+      preview
+    );
+
+    if (!provider) {
+      this.menuRoot.classList.add('hidden');
+      this.currentContextKey = '';
+      this.lastSyncKey = '';
+    } else {
+      this.menuRoot.classList.remove('hidden');
+      const ctxKey = `${planet}|${provider.type}|${provider.id}`;
+      if (ctxKey !== this.currentContextKey) {
+        this.rebuildList(provider, planet);
+      }
+      this.syncBuildCards(provider, planet, map, buildings, economy, preview?.buildingType ?? null);
     }
 
-    const activeType = preview?.buildingType ?? null;
+    this.syncPlacementBar(preview);
+  }
+
+  private syncBuildCards(
+    provider: BuildingEntity,
+    planet: PlanetId,
+    map: GameMapData,
+    buildings: BuildingEntity[],
+    economy: PlayerEconomy,
+    activeType: BuildingTypeId | null
+  ): void {
     const completedTypes = buildings
       .filter((b) => b.owner === 'player' && b.status === 'completed')
-      .map((b) => b.type)
+      .map((b) => `${b.type}:${b.level ?? 1}`)
       .sort()
       .join(',');
     const earthRadarCount = planet === 'earth' ? countEarthRadars('player', buildings) : 0;
@@ -187,57 +240,121 @@ export class BuildMenuController {
     const maxMoonRadars = BUILDINGS_CONFIG.buildingRules.maxMoonRadarsPerPlayer ?? 1;
     const moonMinerCount = planet === 'moon' ? countMoonMiners('player', buildings) : 0;
     const maxMoonMiners = BUILDINGS_CONFIG.buildingRules.maxMoonMinersPerPlayer ?? 2;
-    const planetMetal = getPlanetMetal(economy, planet);
-    const metalBucket = Math.floor(planetMetal / 10);
-    const key = `${planet}|${completedTypes}|r${earthRadarCount}|mr${moonRadarCount}|m${moonMinerCount}|${metalBucket}|${activeType ?? 'none'}`;
 
-    if (key !== this.lastSyncKey) {
-      this.lastSyncKey = key;
-      for (const item of this.items) {
-        const def = getBuildingDefinition(item.type);
-        const tech = checkTechRequirements('player', item.type, buildings, planet);
-        const earthRadarCapped =
-          planet === 'earth' && item.type === 'radar' && earthRadarCount >= maxEarthRadars;
-        const moonRadarCapped =
-          planet === 'moon' && item.type === 'radar' && moonRadarCount >= maxMoonRadars;
-        const moonMinerCapped =
-          planet === 'moon' && item.type === 'moon_miner' && moonMinerCount >= maxMoonMiners;
-        const unlocked = tech.unlocked && !earthRadarCapped && !moonRadarCapped && !moonMinerCapped;
-        const affordable = planetMetal >= (def.cost ?? 0);
-
-        item.nameEl.textContent =
-          planet === 'earth' && item.type === 'radar'
-            ? `${BUILDING_SHORT_NAMES.radar} (${earthRadarCount}/${maxEarthRadars})`
-            : planet === 'moon' && item.type === 'radar'
-              ? `${BUILDING_SHORT_NAMES.radar} (${moonRadarCount}/${maxMoonRadars})`
-              : planet === 'moon' && item.type === 'moon_miner'
-                ? `${BUILDING_SHORT_NAMES.moon_miner} (${moonMinerCount}/${maxMoonMiners})`
-                : BUILDING_SHORT_NAMES[item.type];
-
-        item.button.classList.toggle('active', activeType === item.type);
-        item.button.classList.toggle('locked', !unlocked);
-        item.button.classList.toggle('unaffordable', unlocked && !affordable);
-        item.button.disabled = !unlocked;
-
-        if (!tech.unlocked) {
-          const reqNames = tech.missing.map((id) => BUILDING_SHORT_NAMES[id]).join(' + ');
-          item.lockEl.textContent = `Benötigt: ${reqNames}`;
-          item.lockEl.classList.remove('hidden');
-        } else if (earthRadarCapped) {
-          item.lockEl.textContent = `Limit: ${earthRadarCount}/${maxEarthRadars} auf Erde`;
-          item.lockEl.classList.remove('hidden');
-        } else if (moonRadarCapped) {
-          item.lockEl.textContent = `Limit: ${moonRadarCount}/${maxMoonRadars} auf Mond`;
-          item.lockEl.classList.remove('hidden');
-        } else if (moonMinerCapped) {
-          item.lockEl.textContent = `Limit: ${moonMinerCount}/${maxMoonMiners} auf Mond`;
-          item.lockEl.classList.remove('hidden');
-        } else {
-          item.lockEl.classList.add('hidden');
-        }
+    let outpostZone: MapZone | null = null;
+    let outpostCounts = { turrets: 0, refineries: 0, moonMiners: 0 };
+    if (provider.type === 'radar') {
+      outpostZone =
+        map.zones.find(
+          (z) =>
+            z.kind === 'radar_outpost' &&
+            z.owner === 'player' &&
+            (z.sourceBuildingId === provider.id || z.id === provider.zoneId)
+        ) ?? null;
+      if (outpostZone) {
+        outpostCounts = getRadarOutpostBuildingCounts(outpostZone, 'player', buildings);
       }
     }
 
+    const outpostCfg = MAP_ECONOMY_CONFIG.map.zones.radarOutpostZone;
+    const maxOutpostTurrets = outpostCfg.maxTurretsPerOutpost ?? 10;
+    const maxOutpostRefineries = outpostCfg.maxRefineriesPerOutpost ?? 2;
+
+    const planetMetal = getPlanetMetal(economy, planet);
+    const metalBucket = Math.floor(planetMetal / 10);
+    const key = [
+      this.currentContextKey,
+      completedTypes,
+      `hq${economy.hqTechLevel ?? 1}`,
+      `r${earthRadarCount}`,
+      `mr${moonRadarCount}`,
+      `m${moonMinerCount}`,
+      `ot${outpostCounts.turrets}`,
+      `or${outpostCounts.refineries}`,
+      metalBucket,
+      activeType ?? 'none'
+    ].join('|');
+
+    if (key === this.lastSyncKey) return;
+    this.lastSyncKey = key;
+
+    for (const item of this.items) {
+      const def = getBuildingDefinition(item.type);
+      const tech = checkTechRequirements(
+        'player',
+        item.type,
+        buildings,
+        planet,
+        economy.hqTechLevel
+      );
+      const earthRadarCapped =
+        planet === 'earth' && item.type === 'radar' && earthRadarCount >= maxEarthRadars;
+      const moonRadarCapped =
+        planet === 'moon' && item.type === 'radar' && moonRadarCount >= maxMoonRadars;
+      const moonMinerCapped =
+        planet === 'moon' && item.type === 'moon_miner' && moonMinerCount >= maxMoonMiners;
+      const outpostTurretCapped =
+        provider.type === 'radar' &&
+        (item.type === 'turret_ground' || item.type === 'turret_aa') &&
+        outpostCounts.turrets >= maxOutpostTurrets;
+      const outpostRefCapped =
+        provider.type === 'radar' &&
+        item.type === 'metal_refinery' &&
+        outpostCounts.refineries >= maxOutpostRefineries;
+
+      const unlocked =
+        tech.unlocked &&
+        !earthRadarCapped &&
+        !moonRadarCapped &&
+        !moonMinerCapped &&
+        !outpostTurretCapped &&
+        !outpostRefCapped;
+      const affordable = planetMetal >= (def.cost ?? 0);
+
+      item.nameEl.textContent =
+        planet === 'earth' && item.type === 'radar'
+          ? `${BUILDING_SHORT_NAMES.radar} (${earthRadarCount}/${maxEarthRadars})`
+          : planet === 'moon' && item.type === 'radar'
+            ? `${BUILDING_SHORT_NAMES.radar} (${moonRadarCount}/${maxMoonRadars})`
+            : planet === 'moon' && item.type === 'moon_miner'
+              ? `${BUILDING_SHORT_NAMES.moon_miner} (${moonMinerCount}/${maxMoonMiners})`
+              : provider.type === 'radar' && item.type === 'metal_refinery'
+                ? `${BUILDING_SHORT_NAMES.metal_refinery} (${outpostCounts.refineries}/${maxOutpostRefineries})`
+                : BUILDING_SHORT_NAMES[item.type];
+
+      item.button.classList.toggle('active', activeType === item.type);
+      item.button.classList.toggle('locked', !unlocked);
+      item.button.classList.toggle('unaffordable', unlocked && !affordable);
+      item.button.disabled = !unlocked;
+
+      if (!tech.unlocked) {
+        const parts: string[] = [];
+        if (tech.missingHqLevel) parts.push(`HQ St. ${tech.missingHqLevel}`);
+        for (const id of tech.missing) parts.push(BUILDING_SHORT_NAMES[id]);
+        item.lockEl.textContent = `Benötigt: ${parts.join(' + ')}`;
+        item.lockEl.classList.remove('hidden');
+      } else if (earthRadarCapped) {
+        item.lockEl.textContent = `Limit: ${earthRadarCount}/${maxEarthRadars} auf Erde`;
+        item.lockEl.classList.remove('hidden');
+      } else if (moonRadarCapped) {
+        item.lockEl.textContent = `Limit: ${moonRadarCount}/${maxMoonRadars} auf Mond`;
+        item.lockEl.classList.remove('hidden');
+      } else if (moonMinerCapped) {
+        item.lockEl.textContent = `Limit: ${moonMinerCount}/${maxMoonMiners} auf Mond`;
+        item.lockEl.classList.remove('hidden');
+      } else if (outpostTurretCapped) {
+        item.lockEl.textContent = `Zone voll: ${outpostCounts.turrets}/${maxOutpostTurrets} Türme`;
+        item.lockEl.classList.remove('hidden');
+      } else if (outpostRefCapped) {
+        item.lockEl.textContent = `Zone voll: ${outpostCounts.refineries}/${maxOutpostRefineries} Raff.`;
+        item.lockEl.classList.remove('hidden');
+      } else {
+        item.lockEl.classList.add('hidden');
+      }
+    }
+  }
+
+  private syncPlacementBar(preview: PlacementPreviewState | null): void {
     if (!preview) {
       this.placementBar.classList.add('hidden');
       this.btnWallBend.classList.add('hidden');
@@ -274,11 +391,5 @@ export class BuildMenuController {
 
     this.btnConfirm.disabled = !preview.validation.valid;
     this.btnConfirm.textContent = `Bauen (${def.cost ?? 0} Fe)`;
-  }
-
-  private applyCollapseState(): void {
-    this.menuRoot.classList.toggle('collapsed', this.collapsed);
-    this.chevron.textContent = this.collapsed ? '▸' : '▾';
-    this.draggable.clampToViewport();
   }
 }

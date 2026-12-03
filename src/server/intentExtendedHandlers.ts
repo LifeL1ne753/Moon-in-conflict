@@ -1,5 +1,9 @@
 import { getBuildingDefinition } from '../config';
 import type { PlayerIntent } from '../network/protocol';
+import {
+  purchaseBuildingExtension,
+  startBuildingUpgrade
+} from '../simulation/buildingUpgrades';
 import { getBuildingCenterPx } from '../simulation/combat';
 import { deliverHe3ToEarth, syncMoonHe3Stock } from '../simulation/economy';
 import {
@@ -183,5 +187,53 @@ export function handleSendTeamSupplyIntent(
     );
   }
   host.refreshAllFog();
+  return { ok: true };
+}
+
+export function handleUpgradeBuildingIntent(
+  host: IntentExecutionHost,
+  owner: OwnerId,
+  planet: PlanetId,
+  economy: PlayerEconomy,
+  intent: Extract<PlayerIntent, { type: 'UPGRADE_BUILDING' }>
+): IntentValidationOutcome {
+  if (!Number.isInteger(intent.buildingId)) {
+    return { ok: false, reason: 'Ungültige Gebäude-ID' };
+  }
+  const world = host.planets[planet];
+  const building = world.buildings.find((b) => b.id === intent.buildingId && b.owner === owner);
+  if (!building) return { ok: false, reason: 'Gebäude nicht gefunden' };
+
+  const res = startBuildingUpgrade(
+    building,
+    economy,
+    host.planets.earth.buildings,
+    host.planets.moon.buildings
+  );
+  if (!res.ok) return { ok: false, reason: res.reason };
+  host.notifyOwner(owner, res.reason, 'info');
+  return { ok: true };
+}
+
+export function handleBuyBuildingExtensionIntent(
+  host: IntentExecutionHost,
+  owner: OwnerId,
+  planet: PlanetId,
+  economy: PlayerEconomy,
+  intent: Extract<PlayerIntent, { type: 'BUY_BUILDING_EXTENSION' }>
+): IntentValidationOutcome {
+  if (!Number.isInteger(intent.buildingId)) {
+    return { ok: false, reason: 'Ungültige Gebäude-ID' };
+  }
+  if (intent.extensionId !== 'wall_self_repair') {
+    return { ok: false, reason: 'Unbekannte Gebäudeerweiterung' };
+  }
+  const world = host.planets[planet];
+  const building = world.buildings.find((b) => b.id === intent.buildingId && b.owner === owner);
+  if (!building) return { ok: false, reason: 'Gebäude nicht gefunden' };
+
+  const res = purchaseBuildingExtension(building, intent.extensionId, economy);
+  if (!res.ok) return { ok: false, reason: res.reason };
+  host.notifyOwner(owner, res.reason, 'info');
   return { ok: true };
 }

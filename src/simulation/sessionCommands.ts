@@ -1,6 +1,7 @@
 import { BUILDING_DISPLAY_NAMES, type UnitTypeId } from '../config';
 import type {
   BuildingEntity,
+  BuildingExtensionId,
   OrbitalTransitMission,
   OwnerId,
   PlanetId,
@@ -9,6 +10,7 @@ import type {
   Vec2
 } from '../types/game';
 import { cancelQueuedUnit, enqueueUnitProduction, startOrCancelSellBuilding } from './buildings';
+import { purchaseBuildingExtension, startBuildingUpgrade } from './buildingUpgrades';
 import { syncMoonHe3Stock } from './economy';
 import { getBuildingCenterPx, issueManualAttackOrder } from './combat';
 import type { PlanetWorldState } from './matchState';
@@ -248,4 +250,27 @@ export function cmdToggleSellBuilding(host: CommandHost, buildingId: number): vo
   const state = startOrCancelSellBuilding(b);
   if (state === 'started') host.notify('Abriss gestartet (3 s zum Abbrechen · +50 % Fe)', 'info');
   else if (state === 'cancelled') host.notify('Gebäude-Abriss abgebrochen', 'info');
+}
+
+export function cmdUpgradeBuilding(host: CommandHost, buildingId: number): void {
+  const b = host.getActiveWorld().buildings.find((item) => item.id === buildingId && item.owner === 'player');
+  if (!b) return;
+  const res = startBuildingUpgrade(
+    b,
+    host.economies.player,
+    host.planets.earth.buildings,
+    host.planets.moon.buildings
+  );
+  host.notify(res.reason, res.ok ? 'info' : 'danger');
+}
+
+export function cmdBuyBuildingExtension(
+  host: CommandHost,
+  buildingId: number,
+  extensionId: BuildingExtensionId
+): void {
+  const b = host.getActiveWorld().buildings.find((item) => item.id === buildingId && item.owner === 'player');
+  if (!b) return;
+  const res = purchaseBuildingExtension(b, extensionId, host.economies.player);
+  host.notify(res.reason, res.ok ? 'info' : 'danger');
 }

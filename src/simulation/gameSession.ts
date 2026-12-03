@@ -8,6 +8,7 @@ import {
 } from '../config';
 import type {
   BuildingEntity,
+  BuildingExtensionId,
   CombatAlarmEvent,
   MatchMode,
   MatchResult,
@@ -26,6 +27,7 @@ import type {
 } from '../types/game';
 import { SkirmishBotAI } from './botAi';
 import { placeBuilding, resetBuildingIdCounters } from './buildings';
+import { findResponsibleZoneBuilding, isBuildZoneProvider } from './buildingUpgrades';
 import { createPlayerEconomy, recalculateEconomyStats } from './economy';
 import { syncFogOfWarIfDirty } from './fogOfWar';
 import {
@@ -39,6 +41,7 @@ import {
   cmdAttackEnemyBuilding,
   cmdAttackEnemyUnit,
   cmdBoardTransport,
+  cmdBuyBuildingExtension,
   cmdCancelQueue,
   cmdDeployMoonHq,
   cmdEnqueueUnit,
@@ -53,7 +56,8 @@ import {
   cmdToggleHarvesterRespawn,
   cmdToggleSellBuilding,
   cmdUnloadMetalOrbital,
-  cmdUnloadTransport
+  cmdUnloadTransport,
+  cmdUpgradeBuilding
 } from './sessionCommands';
 import { runSessionStep } from './sessionStep';
 import type { ISimulationSession } from './sessionInterface';
@@ -95,6 +99,7 @@ export class GameSession implements ISimulationSession {
 
   activePlanet: PlanetId = 'earth';
   selectedBuildingId: number | null = null;
+  placementSourceBuildingId: number | null = null;
   unloadModeTransportId: number | null = null;
   matchResult: MatchResult | null = null;
 
@@ -148,7 +153,8 @@ export class GameSession implements ISimulationSession {
 
   switchPlanet(planet: PlanetId): void {
     if (this.activePlanet === planet) return;
-    this.cancelPlacement();
+    this.placementSourceBuildingId = null;
+    this.planner.cancel();
     this.unloadModeTransportId = null;
     this.selectedBuildingId = null;
     this.clearUnitSelection(this.planets[this.activePlanet].units);
@@ -179,7 +185,14 @@ export class GameSession implements ISimulationSession {
   }
 
   cancelPlacement(): void {
+    const restoreId = this.placementSourceBuildingId;
     this.planner.cancel();
+    this.placementSourceBuildingId = null;
+    if (restoreId !== null && this.selectedBuildingId === null) {
+      const world = this.getActiveWorld();
+      const b = world.buildings.find((item) => item.id === restoreId && item.owner === 'player' && item.hp > 0);
+      if (b) this.selectedBuildingId = b.id;
+    }
   }
 
   deselectAll(): void {
@@ -187,18 +200,21 @@ export class GameSession implements ISimulationSession {
       this.cancelPlacement();
       return;
     }
+    this.placementSourceBuildingId = null;
     this.unloadModeTransportId = null;
     this.clearUnitSelection();
     this.selectedBuildingId = null;
   }
 
   selectSingleUnit(target: UnitEntity): void {
+    this.placementSourceBuildingId = null;
     this.selectedBuildingId = null;
     this.unloadModeTransportId = null;
     for (const u of this.getActiveWorld().units) u.selected = u.id === target.id;
   }
 
   selectUnits(targets: UnitEntity[]): void {
+    this.placementSourceBuildingId = null;
     this.selectedBuildingId = null;
     this.unloadModeTransportId = null;
     const idSet = new Set(targets.map((u) => u.id));
@@ -214,12 +230,14 @@ export class GameSession implements ISimulationSession {
   }
 
   selectBuilding(building: BuildingEntity): void {
+    this.placementSourceBuildingId = null;
     this.clearUnitSelection();
     this.unloadModeTransportId = null;
     this.selectedBuildingId = building.id;
   }
 
   selectAllVisibleOfType(type: UnitTypeId, isVisible: (wx: number, wy: number) => boolean): void {
+    this.placementSourceBuildingId = null;
     this.selectedBuildingId = null;
     this.unloadModeTransportId = null;
     let count = 0;
@@ -235,10 +253,22 @@ export class GameSession implements ISimulationSession {
   }
 
   startPlacement(type: BuildingTypeId, cameraWorldCenter: Vec2): void {
-    if (this.planner.start(type, cameraWorldCenter, this.getActiveWorld())) {
+    const world = this.getActiveWorld();
+    const currentSelected = this.getSelectedBuilding();
+    const sourceId =
+      currentSelected && isBuildZoneProvider(currentSelected, world.map)
+        ? currentSelected.id
+        : this.placementSourceBuildingId;
+
+    if (this.planner.start(type, cameraWorldCenter, world)) {
+      this.placementSourceBuildingId = sourceId;
       this.clearUnitSelection();
       this.selectedBuildingId = null;
       this.unloadModeTransportId = null;
+    } else if (sourceId !== null) {
+      this.placementSourceBuildingId = null;
+      const b = world.buildings.find((item) => item.id === sourceId && item.owner === 'player' && item.hp > 0);
+      if (b) this.selectedBuildingId = b.id;
     }
   }
 
@@ -257,6 +287,7 @@ export class GameSession implements ISimulationSession {
   confirmPlacement(): void {
     if (!this.planner.placementType || !this.planner.placementTile) return;
     const world = this.getActiveWorld();
+    const sourceId = this.placementSourceBuildingId;
 
     if (this.planner.placementType === 'wall') {
       const cmd = this.planner.getWallChainCommand();
@@ -276,8 +307,18 @@ export class GameSession implements ISimulationSession {
         return;
       }
       this.notify(res.reason, 'info');
-      this.cancelPlacement();
-      this.selectBuilding(res.placed[res.placed.length - 1]);
+      const zoneBuilding = findResponsibleZoneBuilding(
+        res.placed[0].footprint,
+        world.planet,
+        world.map,
+        world.buildings,
+        'player',
+        sourceId
+      );
+      this.planner.cancel();
+      this.placementSourceBuildingId = null;
+      if (zoneBuilding) this.selectBuilding(zoneBuilding);
+      else this.selectBuilding(res.placed[res.placed.length - 1]);
       return;
     }
 
@@ -296,8 +337,18 @@ export class GameSession implements ISimulationSession {
       return;
     }
     this.notify(`Bau gestartet: ${BUILDING_DISPLAY_NAMES[type]}`, 'info');
-    this.cancelPlacement();
-    this.selectBuilding(result.building);
+    const zoneBuilding = findResponsibleZoneBuilding(
+      result.building.footprint,
+      world.planet,
+      world.map,
+      world.buildings,
+      'player',
+      sourceId
+    );
+    this.planner.cancel();
+    this.placementSourceBuildingId = null;
+    if (zoneBuilding) this.selectBuilding(zoneBuilding);
+    else this.selectBuilding(result.building);
   }
 
   getPlacementPreview(): PlacementPreviewState | null {
@@ -322,6 +373,10 @@ export class GameSession implements ISimulationSession {
   cancelQueue(buildingId: number, queueIndex: number): void { cmdCancelQueue(this, buildingId, queueIndex); }
   toggleHarvesterRespawn(buildingId: number): void { cmdToggleHarvesterRespawn(this, buildingId); }
   toggleSellBuilding(buildingId: number): void { cmdToggleSellBuilding(this, buildingId); }
+  upgradeBuilding(buildingId: number): void { cmdUpgradeBuilding(this, buildingId); }
+  buyBuildingExtension(buildingId: number, extensionId: BuildingExtensionId): void {
+    cmdBuyBuildingExtension(this, buildingId, extensionId);
+  }
   sendTeamSupply(cargoKind: SupplyCargoKind, amount: number): void {
     const res = dispatchTeamSupply(
       'player',

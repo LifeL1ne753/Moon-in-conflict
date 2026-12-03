@@ -38,11 +38,13 @@ import type {
 } from '../types/game';
 import {
   handleBuildWallChainIntent,
+  handleBuyBuildingExtensionIntent,
   handleLoadMetalOrbitalIntent,
   handleSendHe3Intent,
   handleSendTeamSupplyIntent,
   handleToggleAutoHe3Intent,
-  handleUnloadMetalOrbitalIntent
+  handleUnloadMetalOrbitalIntent,
+  handleUpgradeBuildingIntent
 } from './intentExtendedHandlers';
 
 const MAX_INTENT_UNIT_IDS = 120;
@@ -186,6 +188,12 @@ export function executeAuthoritativeIntent(
       );
       return { ok: true };
     }
+
+    case 'UPGRADE_BUILDING':
+      return handleUpgradeBuildingIntent(host, owner, planet, economy, intent);
+
+    case 'BUY_BUILDING_EXTENSION':
+      return handleBuyBuildingExtensionIntent(host, owner, planet, economy, intent);
 
     case 'TOGGLE_RESPAWN': {
       const b = world.buildings.find(

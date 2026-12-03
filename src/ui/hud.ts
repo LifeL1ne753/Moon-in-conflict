@@ -27,6 +27,7 @@ import {
   renderBuildingContextActions,
   type BuildingContextCallbacks
 } from './buildingContextActions';
+import { BuildingUpgradePanelController } from './buildingUpgradePanel';
 import { CombatAlarmController } from './combatAlarm';
 import { FullscreenController } from './fullscreen';
 import { HudOverlayController } from './hudOverlays';
@@ -41,7 +42,6 @@ import {
 } from './unitContextActions';
 
 export interface HudCallbacks extends UnitContextCallbacks, BuildingContextCallbacks {
-  onColorChange: (color: TeamColorId) => void;
   onSwitchPlanet: (planet: PlanetId) => void;
   onSendTeamSupply: (cargoKind: SupplyCargoKind, amount: number) => void;
   onJumpToCombat: (planet: PlanetId, x: number, y: number) => void;
@@ -66,6 +66,7 @@ export class HudController {
   private readonly callbacks: HudCallbacks;
   private readonly overlays: HudOverlayController;
   private readonly recruitment: RecruitmentPanelController;
+  private readonly buildingUpgradePanel: BuildingUpgradePanelController;
   private readonly selectedUnitsPanel: SelectedUnitsPanelController;
   private readonly combatAlarm: CombatAlarmController;
   private readonly teamMenu: TeamMenuController;
@@ -112,11 +113,9 @@ export class HudController {
   private readonly selectionCountBadge = document.getElementById('selection-count-badge') as HTMLSpanElement;
   private readonly toastContainer = document.getElementById('toast-container') as HTMLDivElement;
 
-  private readonly hudColorPicker = document.getElementById('hud-color-picker') as HTMLDivElement;
   private readonly onlineRoomBadge = document.getElementById('online-room-badge') as HTMLSpanElement;
   private readonly btnLeaveMatch = document.getElementById('btn-leave-match') as HTMLButtonElement;
 
-  private readonly colorButtons: HTMLButtonElement[];
   private activePlanetCache: PlanetId = 'earth';
   private hasAllyInMatch = false;
   private lassoPointerId: number | null = null;
@@ -128,6 +127,7 @@ export class HudController {
     this.callbacks = callbacks;
     this.overlays = new HudOverlayController(callbacks);
     this.recruitment = new RecruitmentPanelController(callbacks);
+    this.buildingUpgradePanel = new BuildingUpgradePanelController(callbacks);
     this.selectedUnitsPanel = new SelectedUnitsPanelController((t) => callbacks.onFilterUnitType(t));
     this.combatAlarm = new CombatAlarmController((p, x, y) => callbacks.onJumpToCombat(p, x, y));
     this.teamMenu = new TeamMenuController(
@@ -135,7 +135,6 @@ export class HudController {
       this.btnJumpCenter
     );
     new FullscreenController(this.btnFullscreen, (msg, variant) => this.showToast(msg, variant));
-    this.colorButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.color-swatch'));
 
     this.btnPlanetEarth.addEventListener('click', () => callbacks.onSwitchPlanet('earth'));
     this.btnPlanetMoon.addEventListener('click', () => callbacks.onSwitchPlanet('moon'));
@@ -176,18 +175,6 @@ export class HudController {
     this.btnLassoHold.addEventListener('pointerup', releaseLasso);
     this.btnLassoHold.addEventListener('pointercancel', releaseLasso);
     this.btnLassoHold.addEventListener('lostpointercapture', releaseLasso);
-
-    for (const btn of this.colorButtons) {
-      const colorId = btn.dataset.color as TeamColorId;
-      const preset = TEAM_COLOR_PRESETS[colorId];
-      if (preset) {
-        btn.style.setProperty('--swatch-color', preset.primary);
-        btn.style.setProperty('--swatch-glow', preset.highlight);
-      }
-      btn.addEventListener('click', () => {
-        if (colorId) callbacks.onColorChange(colorId);
-      });
-    }
   }
 
   setTeamColor(colorId: TeamColorId): void {
@@ -198,9 +185,6 @@ export class HudController {
     root.style.setProperty('--team-highlight', preset.highlight);
     this.recruitment.setTeamColor(preset);
     this.selectedUnitsPanel.setTeamColor(preset);
-    for (const btn of this.colorButtons) {
-      btn.classList.toggle('active', btn.dataset.color === colorId);
-    }
   }
 
   setGridVisible(visible: boolean): void { this.btnGrid.classList.toggle('active', visible); }
@@ -217,7 +201,6 @@ export class HudController {
   ): void {
     this.hasAllyInMatch = hasAlly;
     const badgeMode = matchupLabel ?? mode;
-    this.hudColorPicker.classList.toggle('hidden', online);
     this.onlineRoomBadge.classList.toggle('hidden', !online);
     this.onlineRoomBadge.textContent = online && roomCode ? `${badgeMode} · ${roomCode}` : badgeMode;
     this.btnLeaveMatch.textContent = online ? 'Aufgeben' : 'Menü';
@@ -355,15 +338,17 @@ export class HudController {
     selectedBuilding: BuildingEntity | null,
     economy: PlayerEconomy,
     activePlanet: PlanetId,
-    hasMoonOutpost = false
+    hasMoonOutpost = false,
+    allBuildings: BuildingEntity[] = []
   ): void {
     if (selectedBuilding) {
       this.selectedUnitsPanel.clear();
-      this.renderBuildingSelection(selectedBuilding, economy, activePlanet);
+      this.renderBuildingSelection(selectedBuilding, economy, activePlanet, allBuildings);
       return;
     }
 
     this.recruitment.clear();
+    this.buildingUpgradePanel.clear();
     const count = selectedUnits.length;
     this.btnDeselect.disabled = count === 0;
     this.selectionCountBadge.textContent = String(count);
@@ -405,7 +390,8 @@ export class HudController {
   private renderBuildingSelection(
     building: BuildingEntity,
     economy: PlayerEconomy,
-    activePlanet: PlanetId
+    activePlanet: PlanetId,
+    allBuildings: BuildingEntity[]
   ): void {
     this.btnDeselect.disabled = false;
     this.selectionCountBadge.classList.add('hidden');
@@ -418,7 +404,9 @@ export class HudController {
         : 100;
 
     this.selectionTitle.textContent =
-      building.status === 'constructing' ? `${name} (Im Bau · ${progressPct}%)` : name;
+      building.status === 'constructing'
+        ? `${name} (Im Bau · ${progressPct}%)`
+        : `${name} (Stufe ${building.level ?? 1})`;
     this.selectionMeta.textContent = formatBuildingSelectionMeta(building, economy, activePlanet);
 
     const contextKey = buildBuildingContextKey(building, economy);
@@ -428,6 +416,7 @@ export class HudController {
     }
 
     this.recruitment.sync(building, economy);
+    this.buildingUpgradePanel.sync(building, economy, allBuildings);
   }
 
   showToast(message: string, variant: 'info' | 'danger' = 'info'): void {

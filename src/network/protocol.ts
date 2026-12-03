@@ -3,6 +3,7 @@ import type { EarthContinentId } from '../config/themes';
 import type {
   BotDifficulty,
   BuildingEntity,
+  BuildingExtensionId,
   CombatProjectile,
   ExplosionEffect,
   FloatingText,
@@ -55,6 +56,8 @@ export type PlayerIntent =
   | { type: 'PRODUCE'; buildingId: number; unitType: UnitTypeId }
   | { type: 'CANCEL_PRODUCTION'; buildingId: number; queueIndex: number }
   | { type: 'SELL_BUILDING'; buildingId: number }
+  | { type: 'UPGRADE_BUILDING'; buildingId: number }
+  | { type: 'BUY_BUILDING_EXTENSION'; buildingId: number; extensionId: BuildingExtensionId }
   | { type: 'TOGGLE_RESPAWN'; buildingId: number }
   | { type: 'SET_RALLY_POINT'; buildingId: number; target: Vec2 }
   | { type: 'BOARD_TRANSPORT'; unitIds: number[]; transportId: number }

@@ -167,32 +167,6 @@ body,
 }
 
 /* Controls */
-.color-picker {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 7px;
-  border-radius: 8px;
-  background: rgba(11, 15, 23, 0.72);
-  border: 1px solid var(--hud-border);
-}
-
-.color-swatch {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.25);
-  background: var(--swatch-color, #00b4d8);
-  cursor: pointer;
-  transition: transform 0.12s, box-shadow 0.12s, border-color 0.12s;
-}
-
-.color-swatch.active {
-  border-color: #ffffff;
-  transform: scale(1.12);
-  box-shadow: 0 0 10px var(--swatch-glow, #00f0ff);
-}
-
 .hud-btn {
   border: 1px solid var(--hud-border);
   background: rgba(30, 41, 59, 0.88);

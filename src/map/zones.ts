@@ -1,5 +1,5 @@
 import { getBuildingDefinition, MAP_ECONOMY_CONFIG, type BuildingTypeId } from '../config';
-import type { BuildingEntity, GridAABB, MapZone, OwnerId, PlanetId, TileCoord } from '../types/game';
+import type { BuildingEntity, GameMapData, GridAABB, MapZone, OwnerId, PlanetId, TileCoord } from '../types/game';
 
 /**
  * Prüft gemäß docs/06 Abschnitt 2.1 (AABB-Prüfformel), ob zwei Raster-Zonen
@@ -258,4 +258,78 @@ export function mirrorQuadTopLeft2x2(
     tr: { tx: cols - 2 - tl.tx, ty: tl.ty },
     br: { tx: cols - 2 - tl.tx, ty: rows - 2 - tl.ty }
   };
+}
+
+/**
+ * Prüft, ob ein fertiges Gebäude eine eigene Bauzone bereitstellt (`hq`, `moon_outpost`
+ * oder eine außerhalb der HQ-Zone platzierte Außenposten-Radarstation).
+ */
+export function isBuildZoneProvider(building: BuildingEntity, map?: GameMapData): boolean {
+  if (building.status !== 'completed') return false;
+  if (building.type === 'hq' || building.type === 'moon_outpost') return true;
+  if (building.type !== 'radar') return false;
+  if (building.isOutpostRadar) return true;
+  if (map && building.zoneId) {
+    return map.zones.some(
+      (z) => z.id === building.zoneId && z.kind === 'radar_outpost' && !z.pending
+    );
+  }
+  return false;
+}
+
+/**
+ * Findet nach einer erfolgreichen Gebäudeplatzierung automatisch das zuständige Bauzonengebäude:
+ * - `hq` innerhalb einer eigenen Erd-HQ-Bauzone
+ * - `moon_outpost` innerhalb einer eigenen Mond-Außenposten-Bauzone
+ * - sonst die zugehörige Außenposten-Radarstation (`radar`)
+ */
+export function findResponsibleZoneBuilding(
+  footprint: GridAABB,
+  planet: PlanetId,
+  map: GameMapData,
+  buildings: BuildingEntity[],
+  owner: OwnerId,
+  fallbackBuildingId?: number | null
+): BuildingEntity | null {
+  for (const z of map.zones) {
+    if (z.kind !== 'hq_build' || z.owner !== owner) continue;
+    if (!z.planets.includes(planet)) continue;
+    if (isFootprintInsideAABB(footprint, z.bounds)) {
+      const targetType: BuildingTypeId = planet === 'earth' ? 'hq' : 'moon_outpost';
+      const byZone = buildings.find(
+        (b) => b.owner === owner && b.type === targetType && b.zoneId === z.id && b.hp > 0
+      );
+      if (byZone) return byZone;
+      const anyHq = buildings.find(
+        (b) => b.owner === owner && b.type === targetType && b.hp > 0
+      );
+      if (anyHq) return anyHq;
+    }
+  }
+
+  for (const z of map.zones) {
+    if (z.kind !== 'radar_outpost' || z.owner !== owner || z.pending) continue;
+    if (!z.planets.includes(planet)) continue;
+    if (isFootprintInsideAABB(footprint, z.bounds)) {
+      const radar = buildings.find(
+        (b) =>
+          b.owner === owner &&
+          b.type === 'radar' &&
+          b.status === 'completed' &&
+          b.hp > 0 &&
+          (b.id === z.sourceBuildingId || b.zoneId === z.id)
+      );
+      if (radar) return radar;
+    }
+  }
+
+  if (fallbackBuildingId !== undefined && fallbackBuildingId !== null) {
+    const fb = buildings.find(
+      (b) => b.id === fallbackBuildingId && b.owner === owner && b.hp > 0 && isBuildZoneProvider(b, map)
+    );
+    if (fb) return fb;
+  }
+
+  const baseType: BuildingTypeId = planet === 'earth' ? 'hq' : 'moon_outpost';
+  return buildings.find((b) => b.owner === owner && b.type === baseType && b.hp > 0) ?? null;
 }

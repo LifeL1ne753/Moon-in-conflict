@@ -208,6 +208,8 @@ export interface UnitEntity {
 }
 
 export type BuildingStatus = 'constructing' | 'completed';
+export type BuildingLevel = 1 | 2 | 3;
+export type BuildingExtensionId = 'wall_self_repair';
 
 export interface ProductionQueueItem {
   id: number;
@@ -231,6 +233,11 @@ export interface BuildingEntity {
   hp: number;
   maxHp: number;
   status: BuildingStatus;
+  level: BuildingLevel;
+  upgradingToLevel: BuildingLevel | null;
+  upgradeProgressSec: number;
+  upgradeTimeSec: number;
+  extensions: BuildingExtensionId[];
   buildProgressSec: number;
   buildTimeSec: number;
   zoneId?: string;
@@ -283,6 +290,8 @@ export interface PlayerEconomy {
   passiveMetalEarthPerSec: number;
   passiveMetalMoonPerSec: number;
   recentOreMetalPerSec: number;
+  /** Höchste erreichte HQ-/Außenposten-Tech-Stufe (1..3) */
+  hqTechLevel: BuildingLevel;
   planets: Record<PlanetId, PlanetEnergyState>;
 }
 

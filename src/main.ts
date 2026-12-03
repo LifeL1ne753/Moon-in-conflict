@@ -83,12 +83,17 @@ function bootstrap(): void {
       session.planets.moon.buildings,
       session.planets.moon.units
     );
+    const allBuildings = [
+      ...session.planets.earth.buildings,
+      ...session.planets.moon.buildings
+    ];
     hud.updateSelection(
       session.getSelectedUnits(),
       session.getSelectedBuilding(),
       session.economies.player,
       session.activePlanet,
-      hasMoonOutpost
+      hasMoonOutpost,
+      allBuildings
     );
   };
 
@@ -301,17 +306,6 @@ function bootstrap(): void {
   });
 
   hud = new HudController({
-    onColorChange: (color) => {
-      if (session.isOnline) return;
-      playerColorId = color;
-      opponentColorId = getOpponentColor(color).id;
-      ownerColors = createOwnerColorMap(
-        TEAM_COLOR_PRESETS[playerColorId],
-        TEAM_COLOR_PRESETS[opponentColorId]
-      );
-      hud.setTeamColor(color);
-      buildMenu.setTeamColor(TEAM_COLOR_PRESETS[color]);
-    },
     onSwitchPlanet: (planet) => switchPlanetView(planet),
     onSendTeamSupply: (cargoKind, amount) => session.sendTeamSupply?.(cargoKind, amount),
     onJumpToCombat: (planet, x, y) => {
@@ -363,6 +357,11 @@ function bootstrap(): void {
     onCancelQueueItem: (id, idx) => { session.cancelQueue(id, idx); syncSelectionHud(); },
     onToggleHarvesterRespawn: (id) => { session.toggleHarvesterRespawn(id); syncSelectionHud(); },
     onToggleSellBuilding: (id) => { session.toggleSellBuilding(id); syncSelectionHud(); },
+    onUpgradeBuilding: (id) => { session.upgradeBuilding(id); syncSelectionHud(); },
+    onBuyBuildingExtension: (id, extId) => {
+      session.buyBuildingExtension(id, extId);
+      syncSelectionHud();
+    },
     onLoadNearbyTransport: (id) => { session.loadNearbyForTransport(id); syncSelectionHud(); },
     onUnloadTransport: (id) => { session.unloadTransport(id); syncSelectionHud(); },
     onLoadMoonHqKit: (id) => { session.loadMoonHqKit(id); syncSelectionHud(); },
@@ -434,6 +433,7 @@ function bootstrap(): void {
   document.addEventListener('fullscreenchange', resizeCanvas);
 
   let lastFrameMs = performance.now();
+  let lastSelectedBuildingId: number | null = null;
   const frame = (nowMs: number): void => {
     const dtSec = Math.min(0.05, Math.max(0.001, (nowMs - lastFrameMs) / 1000));
     lastFrameMs = nowMs;
@@ -475,9 +475,23 @@ function bootstrap(): void {
       hud.syncCombatAlarm(session.consumeCombatAlarmEvents(), session.activePlanet, camera, nowMs);
     }
     hud.syncMatchResult(session.matchResult, session.economies.player.he3TotalHarvested);
-    buildMenu.sync(world.planet, world.buildings, session.economies.player, session.getPlacementPreview());
+    buildMenu.sync(
+      world.planet,
+      world.map,
+      world.buildings,
+      session.getSelectedBuilding(),
+      session.placementSourceBuildingId,
+      session.economies.player,
+      session.getPlacementPreview()
+    );
 
-    if (inMatch && (session.selectedBuildingId !== null || world.units.some((u) => u.selected))) {
+    if (
+      inMatch &&
+      (session.selectedBuildingId !== null ||
+        session.selectedBuildingId !== lastSelectedBuildingId ||
+        world.units.some((u) => u.selected))
+    ) {
+      lastSelectedBuildingId = session.selectedBuildingId;
       syncSelectionHud();
     }
     requestAnimationFrame(frame);
