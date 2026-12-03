@@ -14,7 +14,8 @@ import type {
   TeamColorId,
   TileCoord,
   UnitEntity,
-  Vec2
+  Vec2,
+  WallBendMode
 } from '../types/game';
 
 export const DISCONNECT_GRACE_SEC = 30;
@@ -41,6 +42,7 @@ export type PlayerIntent =
   | { type: 'MOVE'; unitIds: number[]; target: Vec2 }
   | { type: 'ATTACK'; unitIds: number[]; targetUnitId?: number; targetBuildingId?: number }
   | { type: 'BUILD'; buildingType: BuildingTypeId; topLeft: TileCoord }
+  | { type: 'BUILD_WALL_CHAIN'; start: TileCoord; end: TileCoord; bendMode: WallBendMode }
   | { type: 'PRODUCE'; buildingId: number; unitType: UnitTypeId }
   | { type: 'CANCEL_PRODUCTION'; buildingId: number; queueIndex: number }
   | { type: 'SELL_BUILDING'; buildingId: number }
@@ -52,6 +54,7 @@ export type PlayerIntent =
   | { type: 'LOAD_MOON_HQ_KIT'; transportId: number }
   | { type: 'DEPLOY_MOON_HQ'; transportId: number }
   | { type: 'LAUNCH_ORBITAL'; transportId: number }
+  | { type: 'TOGGLE_AUTO_HE3'; transportId: number }
   | { type: 'SEND_HE3'; transportId?: number; buildingId?: number };
 
 export type ClientMessage =

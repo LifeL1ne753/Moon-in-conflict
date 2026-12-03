@@ -44,6 +44,7 @@ export interface BuildingDefinition {
   moonKitCost?: number;
   moonDeploySec?: number;
   maxPerPlayerOnMoon?: number;
+  maxPerPlayerOnEarth?: number;
   cost?: number;
   buildTime?: number;
   hp: number;

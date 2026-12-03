@@ -1,0 +1,111 @@
+import { getBuildingDefinition } from '../config';
+import type { PlayerIntent } from '../network/protocol';
+import { getBuildingCenterPx } from '../simulation/combat';
+import { deliverHe3ToEarth } from '../simulation/economy';
+import { loadHe3FromMoonExtractors, toggleAutoHe3Transport } from '../simulation/orbital';
+import { placeWallChain } from '../simulation/wallChainPlacement';
+import type { OwnerId, PlanetId, PlayerEconomy } from '../types/game';
+import type { IntentExecutionHost, IntentValidationOutcome } from './intentHandlers';
+
+/**
+ * Autoritative Server-Ausführung für L-Winkel-Mauerbau (`BUILD_WALL_CHAIN`),
+ * Auto-³He-Transport (`TOGGLE_AUTO_HE3`) und ³He-Verladung/Katapult (`SEND_HE3`).
+ */
+export function handleBuildWallChainIntent(
+  host: IntentExecutionHost,
+  owner: OwnerId,
+  planet: PlanetId,
+  economy: PlayerEconomy,
+  intent: Extract<PlayerIntent, { type: 'BUILD_WALL_CHAIN' }>
+): IntentValidationOutcome {
+  if (
+    !Number.isInteger(intent.start?.tx) ||
+    !Number.isInteger(intent.start?.ty) ||
+    !Number.isInteger(intent.end?.tx) ||
+    !Number.isInteger(intent.end?.ty)
+  ) {
+    return { ok: false, reason: 'Ungültige Mauer-Koordinaten' };
+  }
+  if (intent.bendMode !== 'hv' && intent.bendMode !== 'vh') {
+    return { ok: false, reason: 'Ungültige Mauer-Knickrichtung' };
+  }
+
+  const world = host.planets[planet];
+  const res = placeWallChain(
+    owner,
+    intent.start,
+    intent.end,
+    intent.bendMode,
+    world.map,
+    world.buildings,
+    world.units,
+    economy
+  );
+  if (res.placed.length === 0) {
+    return { ok: false, reason: res.reason };
+  }
+  host.notifyOwner(owner, res.reason, 'info');
+  host.refreshAllFog();
+  return { ok: true };
+}
+
+export function handleToggleAutoHe3Intent(
+  host: IntentExecutionHost,
+  owner: OwnerId,
+  planet: PlanetId,
+  intent: Extract<PlayerIntent, { type: 'TOGGLE_AUTO_HE3' }>
+): IntentValidationOutcome {
+  const world = host.planets[planet];
+  const t = world.units.find((u) => u.id === intent.transportId && u.owner === owner);
+  if (!t) return { ok: false, reason: 'Orbital-Transporter nicht gefunden' };
+  const res = toggleAutoHe3Transport(t);
+  if (res.ok) host.notifyOwner(owner, res.reason, 'info');
+  return res.ok ? { ok: true } : { ok: false, reason: res.reason };
+}
+
+export function handleSendHe3Intent(
+  host: IntentExecutionHost,
+  owner: OwnerId,
+  economy: PlayerEconomy,
+  intent: Extract<PlayerIntent, { type: 'SEND_HE3' }>,
+  nowMs: number
+): IntentValidationOutcome {
+  if (intent.transportId !== undefined) {
+    const t = host.planets.moon.units.find((u) => u.id === intent.transportId && u.owner === owner);
+    if (!t) return { ok: false, reason: 'Orbital-Transporter nicht auf dem Mond gefunden' };
+    const res = loadHe3FromMoonExtractors(t, host.planets.moon.buildings);
+    if (res.ok) host.notifyOwner(owner, res.reason, 'info');
+    return res.ok ? { ok: true } : { ok: false, reason: res.reason };
+  }
+  if (intent.buildingId !== undefined) {
+    const ext = host.planets.moon.buildings.find(
+      (b) =>
+        b.id === intent.buildingId &&
+        b.owner === owner &&
+        b.type === 'he3_extractor' &&
+        b.status === 'completed'
+    );
+    if (!ext) return { ok: false, reason: '³He-Extraktor nicht gefunden' };
+    const payload = getBuildingDefinition('he3_extractor').catapultPayload ?? 60;
+    if (ext.storedHe3 < payload) {
+      return { ok: false, reason: `Mindestens ${payload} ³He für Katapult-Start nötig` };
+    }
+    const amount = Math.round(Math.min(payload, ext.storedHe3));
+    ext.storedHe3 -= amount;
+    ext.catapultTimerSec = 0;
+    deliverHe3ToEarth(economy, amount, host.planets.earth.buildings, host.planets.moon.buildings);
+    const c = getBuildingCenterPx(ext, host.planets.moon.map.tileSize);
+    host.planets.moon.floatingTexts.push({
+      x: c.x,
+      y: ext.footprint.minY * host.planets.moon.map.tileSize - 8,
+      text: `+${amount} ³He → Erde`,
+      color: '#67E8F9',
+      createdAt: nowMs,
+      durationMs: 1800,
+      owner
+    });
+    host.notifyOwner(owner, `³He-Frachtkapsel gestartet (+${amount} ³He)`, 'info');
+    return { ok: true };
+  }
+  return { ok: false, reason: 'Kein ³He-Transporter oder Extraktor angegeben' };
+}

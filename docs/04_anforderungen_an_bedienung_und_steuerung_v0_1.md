@@ -9,14 +9,14 @@
 
 | Aktion | Touch (Smartphone / Tablet) | Maus & Tastatur (PC) | Verbindliche Verhaltensregel |
 | :--- | :--- | :--- | :--- |
-| **Karte verschieben (Pan)** | Finger gedrückt halten & ziehen | **Rechte oder mittlere Maustaste** gedrückt halten & ziehen *(alternativ `WASD` / Pfeiltasten)* | Muss **immer** funktionieren – **sowohl ohne ausgewählte Einheit als auch bei aktiv ausgewählten Einheiten**. Darf niemals einen Bewegungsbefehl auslösen. |
-| **Gruppenauswahl (Rahmen / Lasso – Patch 1A)** | **Lasso-Button** im unteren HUD gedrückt halten & mit zweitem Finger Einheiten frei einkreisen | **Linke Maustaste** gedrückt halten (`>= 10 px`) & rechteckigen Auswahlrahmen aufziehen | Wählt alle eigenen steuerbaren Einheiten im Rahmen bzw. Lasso-Polygon aus (**ignoriert autonome Erzsammler**). Auf Touch sperrt gedrücktes „Lasso“ temporär das Verschieben. |
+| **Karte verschieben (Pan)** | Finger gedrückt halten & ziehen | **Linke, rechte oder mittlere Maustaste** gedrückt halten & ziehen *(alternativ `WASD` / Pfeiltasten)* | Muss **immer** funktionieren – **sowohl ohne ausgewählte Einheit als auch bei aktiv ausgewählten Einheiten**. Darf niemals einen Bewegungsbefehl auslösen (V1.2A). |
+| **Gruppenauswahl (Rahmen / Lasso – V1.2A)** | **Lasso-Button** im unteren HUD gedrückt halten & mit zweitem Finger Einheiten frei einkreisen | **`Shift` + Linke Maustaste** gedrückt halten (`>= 10 px`) & rechteckigen Auswahlrahmen in Teamfarbe aufziehen | Wählt alle eigenen steuerbaren Einheiten im Rahmen bzw. Lasso-Polygon aus (**ignoriert autonome Erzsammler**). Auf Touch sperrt gedrücktes „Lasso“ temporär das Verschieben. |
 | **Zoomen** | Zwei-Finger-Pinch oder `+`/`−`-Buttons | Mausrad oder `+`/`−`-Buttons | Stufenloser Zoom über die 2D-Karte; *(in der Mond-Ausbaustufe beim maximalen Herauszoomen Übergang in die 3D-Orbit-Ansicht)*. |
 | **Einzelne Einheit auswählen** | **1× kurzes Tippen** auf eigene Einheit | **1× kurzer Linksklick** auf eigene Einheit | Markiert die Einheit mit Auswahlring in Teamfarbe und öffnet Detailinfos in der unteren Leiste. Großzügige Touch-Hitbox (`+14–18 px` skaliert zum Zoom). **Sonderregel Erzsammler:** Antippen zeigt nur Status-Infos (HP, Ladung, Zielquelle), erteilt aber **keine** Bewegungs-/Angriffsbefehle. |
 | **Alle sichtbaren Einheiten desselben Typs auswählen** | **2× schnelles Tippen (Doppeltipp)** auf eine Einheit (`< 380 ms`) | **Doppelklick (links)** auf eine Einheit *(alternativ Button „Alle sichtbaren dieses Typs“)* | Wählt automatisch **alle eigenen steuerbaren Einheiten desselben Typs** im aktuell sichtbaren Kamera-Ausschnitt aus (**ignoriert autonome Erzsammler**). |
 | **Bewegungs- / Angriffsbefehl erteilen** | **Kurzes Tippen** auf begehbare Position (oder feindliche Einheit / Gebäude) | **Kurzer Linksklick** auf begehbare Position (oder feindliche Einheit / Gebäude) | **Strikte Kurz-Tipp-Regel:** Befehl wird **ausschließlich** ausgelöst, wenn der Zeiger kaum bewegt wurde (`< 8–10 px`) **und** kurz gehalten wurde (`< 250–300 ms`). Manueller Angriffsbefehl übersteuert die automatische Zielpriorität. |
 | **Auswahl aufheben (Abwählen)** | Feste Schaltfläche **„Auswahl aufheben“** | Feste Schaltfläche **„Auswahl aufheben“** *(zusätzlich `ESC`-Taste)* | Antippen leerer Fläche hebt die Auswahl **nicht** auf (verhindert Frust auf kleinen Displays). Abwählen erfolgt bewusst über den festen Button. |
-| **Basisbau (HQ-Zone, Radar-Außenposten & Mauern)** | Gebäude im Baumenü wählen & auf gültiges Feld tippen | Gebäude im Baumenü wählen & auf gültiges Feld klicken | Aktiviert automatisch das Bauraster sowie alle Bau- (`$41 \times 41$`, `$12 \times 12$`) und Sperrzonen (`$20 \times 20$`). **Radar-Außenposten:** Zeigt beim Platzieren außerhalb der HQ-Bauzone den kompletten `$12 \times 12$`-Rahmen (erlaubt Raffinerie, Mauer & Türme). **Metall-Raffinerie:** Zeigt eine Vorschau-Linie zur nächsten gültigen Erzquelle im `$35$`-Felder-Radius inkl. Belegungsanzeige **`0/3` bis `3/3`** (`frei` / `belegt` / `Umleitung` / `voll`). **Schutzmauer:** Prüft live per BFS die Durchgangspflicht (`>= 1` Feld frei). |
+| **Basisbau & einheitliche Vorschau (V1.2B)** | Gebäude im Baumenü wählen, Position tippen & über **„Bauen“** bestätigen | Gebäude im Baumenü wählen, Position klicken & über **„Bauen“** (`Enter`) bestätigen | **Jedes** baubare Gebäude auf Erde und Mond zeigt vor der Bestätigung eine klare Raster-Vorschau (Grün = gültig, Rot = blockiert) inkl. Bauzonen- und Reichweiten-Indikatoren (Turm-Reichweite, Radar-Sicht/Einheitenradius, ³He-Adern, Raffinerie-Erzlinie `0/3`–`3/3`). **Schutzmauer (L-Winkel):** 1. Tippen = Startpunkt, 2. Tippen = Endpunkt für lückenlose Linie / L-Winkel inkl. Knick-Toggle (`H→V` / `V→H`, Taste `R`), Gesamtkosten (`40 M × gültige Segmente`) und gemeinsamer BFS-Durchgangsprüfung. |
 | **Planetenwechsel (Erde ↔ Mond)** *(Mond-Ausbaustufe)* | Prominenter Toggle-Button oder Slider am Bildschirmrand | Toggle-Button / Slider *(optional Hotkey `TAB`)* | Sofortiger Wechsel zwischen Erdkarte und Mondkarte ohne Ladezeit. |
 | **Truppentransporter (Buggy / Dropship / Orbital)** | Infanterie/Truppen wählen & kurz auf eigenen Transporter tippen (Einsteigen); Ausladen-Button im HUD + Zielpunkt tippen | Identisch per Linksklick | Klares Icon am Transporter zeigt aktuelle Belegung (z. B. `4/4`). |
 
@@ -26,7 +26,7 @@
 
 ### 2.1 Wegfindung nach Truppengattung
 * **Bodentruppen (Infanterie, Gepanzerte & autonome Erzsammler):**
-  * Berechnen ihren Weg automatisch über den **A*-Algorithmus** auf dem Kartenraster um unpassierbare Berge und Gebäude herum.
+  * Berechnen ihren Weg automatisch über **Fog-of-War-bewusstes A*** auf dem Kartenraster (V1.2A): Noch nicht aufgeklärte gegnerische Gebäude werden erst bei Aufdeckung umfahren (automatisches Rerouting bei neu entdeckten Hindernissen).
   * Wird ein Bewegungsbefehl direkt auf ein unpassierbares Feld (Berg oder Gebäude) getippt, bleibt der Befehl aus und es erscheint ein klares **rotes Sperr-Feedback** (roter Impulsring + kurzer Hinweis-Toast).
 * **Lufteinheiten (VTOL-Schwebefähig):**
   * Ignorieren Berge und Gebäude vollständig und fliegen auf **direkter Luftlinie** zum Zielpunkt.
@@ -48,18 +48,17 @@
      * **Metall (global):** Aktueller Bestand (Erde & Mond gemeinsam).
      * **Energie (lokal pro Planet):** Aktuelle Energiebilanz des **gerade betrachteten Planeten** inkl. aktiver Turm-Feuerspitzen (`⚡+5` pro feuerndem Turm) und `-50%`-Warnbadge bei Energiemangel (`< 0`).
      * **Helium-3 ($^3\text{He}$)** *(Mond-Ausbaustufe)* inkl. Status des Fusionsreaktor-Boosts.
-   * **Karten-Werkzeuge:** Raster ein-/ausblenden, Zoom-Steuerung *(und 3D-Orbit-Ansicht in der Mond-Ausbaustufe)*.
-2. **Interaktive Minimap (oben rechts):**
+   * **Karten-Werkzeuge:** Raster ein-/ausblenden, Zoom-Steuerung, **Vollbild-Toggle & PWA-Unterstützung (V1.2A)** *(und 3D-Orbit-Ansicht in der Mond-Ausbaustufe)*.
+2. **Interaktive Minimap & Rekrutierungs-Dock (oben rechts – V1.2A):**
    * Zeigt das gesamte `$200 \times 150$`-Schlachtfeld mit Fog-of-War, Bergen, 3-Stufen-Erzquellen, Sperrzone, Bauzonen (`$41 \times 41$` & `$12 \times 12$`), eigenen Gebäuden/Einheiten, aufgeklärten Gegnern und dem weißen Rahmen des aktuellen Kamera-Ausschnitts.
-   * Tippen oder Ziehen auf der Minimap springt sofort zur entsprechenden Kartenposition.
-3. **Untere Aktionsleiste (Auswahl, Warteschlangen-Band, Gebäude-Aktionen & Abwahl):**
-   * **Separates Warteschlangen-Band (Patch 1A):** Direkt über den fest positionierten Rekrutierungsbuttons erscheint bei Produktionsgebäuden die Warteschlange (`max. 6`, Klick bricht ab mit `100 %` Erstattung), sodass Buttons nicht verrutschen.
-   * **Bei ausgewählten Einheiten:** Name, Anzahl, HP/Status, Konter-Kurzinfo, Transporter-/Mond-Außenposten-Aktionen (deaktiviert, sobald max. `1` Mond-Außenposten aktiv/entfaltend ist) sowie Schnell-Button **„Alle sichtbaren dieses Typs“**.
-   * **Bei ausgewählten Gebäuden:** Produktions-Buttons, Turm-Feuerstatus (`+5 E` im Feuer / `-50 %` bei Energiemangel), bei der **Metall-Raffinerie** der Umschalt-Button **`Auto-Respawn: AN / AUS`** sowie bei allen abreißbaren Gebäuden der Button **`Abreißen (+50 % Metall)`** (`$3\text{ s}$` Abbruch-Schutz).
-   * **Ganz rechts:** Die **feste, deutlich hervorgehobene Schaltfläche „Auswahl aufheben“** (aktiv, sobald mindestens eine Einheit oder ein Gebäude ausgewählt ist).
-4. **Baumenü (ausklappbar – Patch 1A/1B):**
-   * Daumenfreundlicher Toggle und Karten mit **`44×44 px` Top-Down-Gebäudegrafiken in aktueller Spielerfarbe** inkl. Kosten-, Energie-, Bauzeit- und Rastergrößen-Anzeige (inkl. `Schutzmauer`).
-   * Blendet im Bau-Modus automatisch das Bauraster, alle eigenen/fremden Bauzonen und die Zentrums-Sperrzone ein.
+   * Direkt unter der Minimap sitzen das kompakte **Einheiten-Rekrutierungs-Panel** (mit Top-Down-Einheiten-Icons in Teamfarbe) sowie das separate **Produktions-Warteschlangen-Band** (`max. 6`, Klick bricht ab mit `100 %` Erstattung).
+3. **Untere Aktionsleiste (Auswahl, Kontextaktionen & Abwahl):**
+   * **Bei ausgewählten Einheiten:** Name, Anzahl, HP/Status, Konter-Kurzinfo, Transporter-/Mond-Außenposten-Aktionen (deaktiviert, sobald max. `1` Mond-Außenposten aktiv/entfaltend ist) sowie beim **Orbital-Transporter** der Umschalt-Button **`Auto-³He-Transport: AN / AUS`** (V1.2B).
+   * **Bei ausgewählten Gebäuden:** Turm-Feuerstatus (`+5 E` im Feuer / `25 %` Feuerrate bei Energiemangel), bei der **Metall-Raffinerie** der Umschalt-Button **`Auto-Respawn: AN / AUS`** sowie bei allen abreißbaren Gebäuden der Button **`Abreißen (+50 % Metall)`** (`$3\text{ s}$` Abbruch-Schutz).
+   * **Links unten:** Feste Touch-Schaltflächen **„Lasso“** (gedrückt halten) und **„Auswahl aufheben“** (`ESC`).
+4. **Baumenü (ausklappbar & frei verschiebbar – V1.2A/V1.2B):**
+   * Daumenfreundlicher Toggle, **Drag-Handle** zum freien Verschieben innerhalb des Viewports, Radar-Zähler (`x/3` auf Erde, gesperrt ab `3/3`) und Karten mit **`44×44 px` Top-Down-Gebäudegrafiken in aktueller Spielerfarbe**.
+   * Blendet im Bau-Modus automatisch Bauraster, gültige Bauzonen, Reichweiten-Indikatoren und die Bestätigungsleiste (`Knick: H→V / V→H` & `Start neu` bei Mauern) ein.
 
 ### 3.2 Kamera-Schnellsprünge
 * Kurzwahl-Buttons (z. B. **HQ**, **Außenposten / Zentrum**, **Alert-Punkt**) ersparen langes Scrollen über die `$200 \times 150$`-Karte auf kleinen Smartphone-Bildschirmen.

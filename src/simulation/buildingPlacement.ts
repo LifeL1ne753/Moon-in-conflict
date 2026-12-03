@@ -1,14 +1,11 @@
 import {
   BUILDING_DISPLAY_NAMES,
   getBuildingDefinition,
-  MAP_ECONOMY_CONFIG,
   type BuildingTypeId
 } from '../config';
 import {
-  computeRadarOutpostBounds,
   doZonesOverlap,
   isAABBInMapBounds,
-  isBuildingAllowedInRadarOutpost,
   isFootprintInsideAABB,
   isTileInAABB,
   makeFootprintAABB
@@ -26,6 +23,10 @@ import type {
   UnitEntity
 } from '../types/game';
 import { findNearestOreInRefineryRadius } from './harvesterRouting';
+import {
+  validateEarthRadarPlacement,
+  validateRadarOutpostBuildingRules
+} from './radarPlacementRules';
 import { checkWallPassageRule } from './wallPassageCheck';
 
 export { findNearestOreInRefineryRadius } from './harvesterRouting';
@@ -91,7 +92,8 @@ export function validateBuildingPlacement(
   buildings: BuildingEntity[],
   units: UnitEntity[],
   economy: PlayerEconomy,
-  checkCost = true
+  checkCost = true,
+  skipPassageCheck = false
 ): PlacementValidationResult {
   const def = getBuildingDefinition(buildingType);
   const [w, h] = def.size;
@@ -194,110 +196,42 @@ export function validateBuildingPlacement(
 
   const isInsideOwnHqZone = ownHqZones.some((z) => isFootprintInsideAABB(footprint, z.bounds));
 
-  // Radar-Außenposten-Sonderregel (nur auf der Erde)
+  // Radar-Außenposten-Sonderregel & Erd-Limit (max. 3 Radarstationen auf der Erde)
   if (buildingType === 'radar' && map.planet === 'earth') {
-    if (isInsideOwnHqZone) {
-      const cost = def.cost ?? 0;
-      if (checkCost && economy.metal < cost) {
-        return fail(`Nicht genug Metall (${cost} benötigt)`, { isInsideOwnHqZone: true });
-      }
-      return {
-        valid: true,
-        reason: 'HQ-Zone · Radar (keine Außenposten-Zone)',
-        footprint,
-        isInsideOwnHqZone: true,
-        createsOutpostZone: false,
-        outpostZoneBounds: null,
-        nearestOreInRadius
-      };
-    }
-
-    const outpostZoneBounds = computeRadarOutpostBounds(topLeft);
-    if (!isAABBInMapBounds(outpostZoneBounds, map.cols, map.rows)) {
-      return fail('12×12 Außenposten-Zone ragt über den Kartenrand', {
-        createsOutpostZone: true,
-        outpostZoneBounds
-      });
-    }
-
-    for (const zone of map.zones) {
-      if (!zone.planets.includes('earth')) continue;
-      if (doZonesOverlap(outpostZoneBounds, zone.bounds)) {
-        return fail('Zonen-Überschneidung! Zonen dürfen nur Kante an Kante liegen', {
-          createsOutpostZone: true,
-          outpostZoneBounds
-        });
-      }
-    }
-
-    const reqRadius =
-      def.outsideHqRequiresFriendlyUnitRadius ??
-      MAP_ECONOMY_CONFIG.map.zones.radarOutpostZone.requiresFriendlyUnitRadiusOutsideHq;
-    const radarCx = (topLeft.tx + 1) * map.tileSize;
-    const radarCy = (topLeft.ty + 1) * map.tileSize;
-    const maxDistPx = reqRadius * map.tileSize;
-
-    const hasNearbyUnit = units.some(
-      (u) => u.owner === owner && Math.hypot(u.x - radarCx, u.y - radarCy) <= maxDistPx
-    );
-    if (!hasNearbyUnit) {
-      return fail(`Eigene Einheit im Radius ≤ ${reqRadius} Felder erforderlich`, {
-        createsOutpostZone: true,
-        outpostZoneBounds
-      });
-    }
-
-    const cost = def.cost ?? 0;
-    if (checkCost && economy.metal < cost) {
-      return fail(`Nicht genug Metall (${cost} benötigt)`, {
-        createsOutpostZone: true,
-        outpostZoneBounds
-      });
-    }
-
-    return {
-      valid: true,
-      reason: 'Gültiger 12×12 Radar-Außenposten (Raffinerie, Mauer, Türme)',
+    return validateEarthRadarPlacement(
+      owner,
+      topLeft,
       footprint,
-      isInsideOwnHqZone: false,
-      createsOutpostZone: true,
-      outpostZoneBounds,
-      nearestOreInRadius
-    };
+      isInsideOwnHqZone,
+      map,
+      buildings,
+      units,
+      economy,
+      checkCost,
+      fail
+    );
   }
 
   // Alle anderen Gebäude: innerhalb eigener HQ-Zone oder (Erde) fertigem 12×12 Radar-Außenposten
+  let outpostDetail = '';
   if (!isInsideOwnHqZone) {
-    const allowedInOutpost =
-      map.planet === 'earth' &&
-      def.allowedInOutpostZone === true &&
-      isBuildingAllowedInRadarOutpost(buildingType);
-
-    if (!allowedInOutpost) {
-      return fail(
-        map.planet === 'moon'
-          ? 'Nur innerhalb der eigenen 41×41 Mond-Außenposten-Zone baubar'
-          : 'Nur innerhalb der eigenen 41×41 HQ-Bauzone baubar'
-      );
-    }
-
-    const insideOwnOutpost = map.zones.some(
-      (z) =>
-        z.kind === 'radar_outpost' &&
-        z.owner === owner &&
-        !z.pending &&
-        isFootprintInsideAABB(footprint, z.bounds)
+    const outpostCheck = validateRadarOutpostBuildingRules(
+      owner,
+      buildingType,
+      footprint,
+      map,
+      buildings
     );
-
-    if (!insideOwnOutpost) {
-      return fail('Nur in HQ-Zone oder fertigem 12×12 Radar-Außenposten baubar');
+    if (!outpostCheck.ok) {
+      return fail(outpostCheck.reason);
     }
+    outpostDetail = outpostCheck.detail;
   }
 
   // Durchgangspflicht per BFS: Mauer (oder weiteres Gebäude bei bestehenden Mauern) darf HQ/Radar nicht einmauern
   if (
-    buildingType === 'wall' ||
-    buildings.some((b) => b.owner === owner && b.type === 'wall')
+    !skipPassageCheck &&
+    (buildingType === 'wall' || buildings.some((b) => b.owner === owner && b.type === 'wall'))
   ) {
     const passage = checkWallPassageRule(owner, footprint, map, buildings);
     if (!passage.valid) {
@@ -321,7 +255,7 @@ export function validateBuildingPlacement(
           ? map.planet === 'moon'
             ? 'Bereit zum Bauen (Mond-Außenposten-Zone)'
             : 'Bereit zum Bauen (HQ-Bauzone)'
-          : 'Bereit zum Bauen (Radar-Außenposten)',
+          : `Bereit zum Bauen (Radar-Außenposten${outpostDetail})`,
     footprint,
     isInsideOwnHqZone,
     createsOutpostZone: false,

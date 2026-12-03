@@ -274,8 +274,23 @@
 
 .placement-buttons {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   flex-shrink: 0;
+}
+
+.btn-wall-tool {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.72);
+  color: #bae6fd;
+  font-weight: 700;
+  padding: 8px 11px;
+}
+
+.btn-wall-tool:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.30);
+  border-color: #38bdf8;
+  color: #ffffff;
 }
 
 .btn-confirm {

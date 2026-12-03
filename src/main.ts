@@ -219,18 +219,11 @@ function bootstrap(): void {
   });
 
   const buildMenu = new BuildMenuController({
-    onSelectBuildingToPlace: (type) => {
-      session.startPlacement(type, { x: camera.x, y: camera.y });
-      syncSelectionHud();
-    },
-    onConfirmPlacement: () => {
-      session.confirmPlacement();
-      syncSelectionHud();
-    },
-    onCancelPlacement: () => {
-      session.cancelPlacement();
-      syncSelectionHud();
-    }
+    onSelectBuildingToPlace: (type) => { session.startPlacement(type, { x: camera.x, y: camera.y }); syncSelectionHud(); },
+    onToggleWallBend: () => session.toggleWallBendMode(),
+    onResetWallStart: () => session.resetWallStart(),
+    onConfirmPlacement: () => { session.confirmPlacement(); syncSelectionHud(); },
+    onCancelPlacement: () => { session.cancelPlacement(); syncSelectionHud(); }
   });
 
   hud = new HudController({
@@ -290,6 +283,7 @@ function bootstrap(): void {
     onLoadMoonHqKit: (id) => { session.loadMoonHqKit(id); syncSelectionHud(); },
     onLoadHe3Orbital: (id) => { session.loadHe3IntoOrbital(id); syncSelectionHud(); },
     onLaunchOrbital: (id) => { session.launchOrbital(id); syncSelectionHud(); },
+    onToggleAutoHe3: (id) => { session.toggleAutoHe3Transport(id); syncSelectionHud(); },
     onDeployMoonHq: (id) => { session.deployMoonHq(id); syncSelectionHud(); },
     onRestartMatch: () => startLocalMatch(playerColorId, activeContinent),
     onBackToMenu: () => returnToMainMenu(),
@@ -325,6 +319,8 @@ function bootstrap(): void {
     isInputBlocked: () =>
       !inMatch || lobby.isVisible() || orbitView.openState || pauseState !== null,
     onPlacementTap: (worldPos) => session.setPlacementFromWorldTap(worldPos),
+    onToggleWallBend: () => session.toggleWallBendMode(),
+    onConfirmPlacement: () => { session.confirmPlacement(); syncSelectionHud(); },
     onSingleSelectUnit: (u) => { session.selectSingleUnit(u); syncSelectionHud(); },
     onSelectUnits: (units) => { session.selectUnits(units); syncSelectionHud(); },
     onSelectVisibleType: (type) => {

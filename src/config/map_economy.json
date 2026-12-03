@@ -25,7 +25,9 @@
         "marginTiles": 5,
         "squareSize": 12,
         "allowedBuildings": ["metal_refinery", "wall", "turret_ground", "turret_aa"],
-        "requiresFriendlyUnitRadiusOutsideHq": 12
+        "requiresFriendlyUnitRadiusOutsideHq": 12,
+        "maxTurretsPerOutpost": 10,
+        "maxRefineriesPerOutpost": 2
       },
       "centerNoBuildZone": {
         "planets": ["earth"],
@@ -59,6 +61,7 @@
     "startMetal": 1000,
     "startHe3": 0,
     "lowPowerPenaltyMult": 0.5,
+    "lowPowerTurretFireRateMult": 0.25,
     "turretFiringEnergySpike": 5,
     "oreDepositsEarth": {
       "footprint": [2, 2],
@@ -67,9 +70,9 @@
       "maxAssignedHarvestersPerDeposit": 3,
       "queueIfOccupied": true,
       "tiers": {
-        "tier1_start": { "countPerPlayer": 1, "distanceFromHqRange": [28, 32], "guaranteedWithinRadiusFromHq": 40, "outsideHqBuildZone": true, "payloadMetal": 180, "harvestTimeSec": 4 },
-        "tier2_mid": { "countPerPlayer": 1, "payloadMetal": 260, "harvestTimeSec": 6 },
-        "tier3_center": { "countGlobal": 1, "tiles": [[99, 74], [100, 74], [99, 75], [100, 75]], "payloadMetal": 600, "harvestTimeSec": 10 }
+        "tier1_start": { "countPerPlayer": 1, "distanceFromHqRange": [28, 32], "guaranteedWithinRadiusFromHq": 40, "outsideHqBuildZone": true, "payloadMetal": 120, "harvestTimeSec": 4 },
+        "tier2_mid": { "countPerPlayer": 1, "payloadMetal": 170, "harvestTimeSec": 6 },
+        "tier3_center": { "countGlobal": 1, "tiles": [[99, 74], [100, 74], [99, 75], [100, 75]], "payloadMetal": 400, "harvestTimeSec": 10 }
       }
     },
     "he3Boost": {

@@ -123,6 +123,8 @@ export interface OrbitalUnitData {
   he3Cargo: number;
   deployingHqSec: number | null;
   deployTargetTopLeft: TileCoord | null;
+  autoHe3Transport?: boolean;
+  autoHe3WaitSec?: number;
 }
 
 export interface OrbitalTransitMission {
@@ -225,6 +227,7 @@ export interface PlanetEnergyState {
   turretSpikeEnergy: number;
   isLowPower: boolean;
   speedMultiplier: number;
+  turretFireRateMultiplier: number;
 }
 
 export interface PlayerEconomy {
@@ -290,11 +293,33 @@ export interface PlacementValidationResult {
   } | null;
 }
 
+export type WallBendMode = 'hv' | 'vh';
+
+export interface WallSegmentPreview {
+  tile: TileCoord;
+  footprint: GridAABB;
+  valid: boolean;
+  reason: string;
+}
+
+export interface WallChainPreview {
+  start: TileCoord;
+  end: TileCoord;
+  bendMode: WallBendMode;
+  hasExplicitStart: boolean;
+  segments: WallSegmentPreview[];
+  validCount: number;
+  totalCost: number;
+  passageBlocked: boolean;
+  truncated: boolean;
+}
+
 export interface PlacementPreviewState {
   planet: PlanetId;
   buildingType: BuildingTypeId;
   topLeft: TileCoord;
   validation: PlacementValidationResult;
+  wallChain?: WallChainPreview;
 }
 
 export interface TargetFeedback {

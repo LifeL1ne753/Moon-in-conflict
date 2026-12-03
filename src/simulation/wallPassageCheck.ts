@@ -42,10 +42,9 @@ function nextBlockedStamp(): number {
 }
 
 /**
- * Validiert per 4-Wege-Breitensuche (BFS), dass durch das Platzieren einer Mauer (oder
- * eines anderen Gebäudes neben Mauern) weder ein eigenes HQ / ein eigener Mond-Außenposten
- * noch eine eigene Radar-Station vollständig umschlossen wird – es muss immer mindestens
- * 1 begehbares Durchgangsfeld nach außen frei bleiben.
+ * Validiert per 4-Wege-Breitensuche (BFS), dass durch das Platzieren einer einzelnen
+ * Mauer (oder eines Gebäudes neben Mauern) kein eigenes HQ / Mond-Außenposten / Radar
+ * vollständig umschlossen wird.
  */
 export function checkWallPassageRule(
   owner: OwnerId,
@@ -53,6 +52,23 @@ export function checkWallPassageRule(
   map: GameMapData,
   buildings: BuildingEntity[]
 ): { valid: boolean; reason?: string } {
+  return checkWallPassageRuleMulti(owner, [candidateFootprint], map, buildings);
+}
+
+/**
+ * Validiert per 4-Wege-Breitensuche (BFS) für beliebig viele geplante Segmente gemeinsam
+ * (z. B. komplette Mauer-Linie / L-Winkel), dass weder ein eigenes HQ / ein eigener
+ * Mond-Außenposten noch eine eigene Radar-Station vollständig umschlossen wird –
+ * es muss immer mindestens 1 begehbares Durchgangsfeld nach außen frei bleiben.
+ */
+export function checkWallPassageRuleMulti(
+  owner: OwnerId,
+  candidateFootprints: GridAABB[],
+  map: GameMapData,
+  buildings: BuildingEntity[]
+): { valid: boolean; reason?: string } {
+  if (candidateFootprints.length === 0) return { valid: true };
+
   const protectedStructures = buildings.filter(
     (b) =>
       b.owner === owner &&
@@ -68,7 +84,7 @@ export function checkWallPassageRule(
 
   const bStamp = nextBlockedStamp();
 
-  // Alle bestehenden Gebäude (auch noch im Bau befindliche!) + Kandidaten-Grundfläche markieren
+  // Alle bestehenden Gebäude (auch noch im Bau befindliche!) + alle Kandidaten gemeinsam markieren
   for (let i = 0; i < buildings.length; i++) {
     const fp = buildings[i].footprint;
     for (let ty = fp.minY; ty <= fp.maxY; ty++) {
@@ -80,11 +96,14 @@ export function checkWallPassageRule(
       }
     }
   }
-  for (let ty = candidateFootprint.minY; ty <= candidateFootprint.maxY; ty++) {
-    const rowOff = ty * cols;
-    for (let tx = candidateFootprint.minX; tx <= candidateFootprint.maxX; tx++) {
-      if (tx >= 0 && tx < cols && ty >= 0 && ty < rows) {
-        blockedStamp[rowOff + tx] = bStamp;
+  for (let c = 0; c < candidateFootprints.length; c++) {
+    const fp = candidateFootprints[c];
+    for (let ty = fp.minY; ty <= fp.maxY; ty++) {
+      const rowOff = ty * cols;
+      for (let tx = fp.minX; tx <= fp.maxX; tx++) {
+        if (tx >= 0 && tx < cols && ty >= 0 && ty < rows) {
+          blockedStamp[rowOff + tx] = bStamp;
+        }
       }
     }
   }

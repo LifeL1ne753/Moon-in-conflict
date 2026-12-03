@@ -33,6 +33,8 @@ export interface InputCallbacks {
   isUnloadModeActive: () => boolean;
   isProductionBuildingSelected: () => boolean;
   onPlacementTap: (worldPos: Vec2) => void;
+  onToggleWallBend?: () => void;
+  onConfirmPlacement?: () => void;
   onSingleSelectUnit: (unit: UnitEntity) => void;
   onSelectUnits: (units: UnitEntity[]) => void;
   onSelectVisibleType: (type: UnitTypeId) => void;
@@ -297,6 +299,15 @@ export class InputController {
     }
     if (this.callbacks.isInputBlocked?.()) return;
     if (e.code === 'Escape') { this.callbacks.onDeselect(); return; }
+    if (e.code === 'KeyR' && this.callbacks.isPlacementActive()) {
+      this.callbacks.onToggleWallBend?.();
+      return;
+    }
+    if (e.code === 'Enter' && this.callbacks.isPlacementActive()) {
+      e.preventDefault();
+      this.callbacks.onConfirmPlacement?.();
+      return;
+    }
     if (e.code === 'Tab') { e.preventDefault(); this.callbacks.onTogglePlanet(); return; }
     if (e.key === '+' || e.key === '=') { this.camera.zoomByStep(1); return; }
     if (e.key === '-') { this.camera.zoomByStep(-1); return; }

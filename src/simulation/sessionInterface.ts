@@ -45,6 +45,8 @@ export interface ISimulationSession {
   selectAllVisibleOfType(type: UnitTypeId, isVisible: (wx: number, wy: number) => boolean): void;
   startPlacement(type: BuildingTypeId, cameraWorldCenter: Vec2): void;
   setPlacementFromWorldTap(worldPos: Vec2): void;
+  toggleWallBendMode(): void;
+  resetWallStart(): void;
   confirmPlacement(): void;
   getPlacementPreview(): PlacementPreviewState | null;
 
@@ -58,6 +60,7 @@ export interface ISimulationSession {
   loadMoonHqKit(id: number): void;
   loadHe3IntoOrbital(id: number): void;
   launchOrbital(id: number): void;
+  toggleAutoHe3Transport(id: number): void;
   deployMoonHq(id: number): void;
   enqueueUnit(buildingId: number, unitType: UnitTypeId): void;
   cancelQueue(buildingId: number, queueIndex: number): void;

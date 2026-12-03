@@ -243,7 +243,7 @@ export class HudController {
     this.energyPill.title =
       spike > 0
         ? `Lokales Stromnetz · Aktive Turm-Feuerspitze: +${spike} Energieverbrauch`
-        : 'Lokales Planeten-Stromnetz (Energiemangel < 0: -50 % Bau-, Produktions- & Turm-Feuerrate)';
+        : 'Lokales Planeten-Stromnetz (Energiemangel < 0: -50 % Bau/Produktion · Türme 25 % Feuerrate)';
     this.energyPill.classList.toggle('low-power', pEnergy.isLowPower);
     this.lowPowerBadge.classList.toggle('hidden', !pEnergy.isLowPower);
 
@@ -296,9 +296,17 @@ export class HudController {
       const domainLabel = firstDef.domain === 'air' ? 'Luft (VTOL)' : 'Boden (A*)';
       const cap = getTransportCapacityInfo(first);
       const extraCargo = cap.isTransport ? ` · Fracht: ${cap.label}` : '';
+      const autoHe3Tag =
+        first.type === 'orbital_transporter' && first.orbital
+          ? first.orbital.autoHe3Transport
+            ? ` · Auto-³He: AN (${first.orbital.he3Cargo}/${firstDef.cargoHe3 ?? 150})`
+            : first.orbital.he3Cargo > 0
+              ? ` · ³He: ${first.orbital.he3Cargo}/${firstDef.cargoHe3 ?? 150}`
+              : ''
+          : '';
       this.selectionTitle.textContent = count === 1 ? name : `${count}× ${name}`;
       this.selectionMeta.textContent =
-        `HP ${Math.ceil(first.hp)}/${first.maxHp} · DPS ${firstDef.dps} · RW ${firstDef.range} · ${domainLabel}${extraCargo} · ${UNIT_COUNTER_HINTS[first.type]}`;
+        `HP ${Math.ceil(first.hp)}/${first.maxHp} · DPS ${firstDef.dps} · RW ${firstDef.range} · ${domainLabel}${extraCargo}${autoHe3Tag} · ${UNIT_COUNTER_HINTS[first.type]}`;
     } else {
       const typesCount = new Set(selectedUnits.map((u) => u.type)).size;
       this.selectionTitle.textContent = `${count} Einheiten ausgewählt (${typesCount} Typen)`;

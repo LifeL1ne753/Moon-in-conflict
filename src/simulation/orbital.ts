@@ -17,8 +17,13 @@ import {
   pickOrbitalLandingPoint,
   validateMoonHqDeployTile
 } from './moonOutpostRules';
+import {
+  getEarthTurnaroundSec,
+  updateAutoHe3Transporters
+} from './orbitalAutoHe3';
 
 export { hasMoonOutpostOrDeploying, validateMoonHqDeployTile } from './moonOutpostRules';
+export { toggleAutoHe3Transport } from './orbitalAutoHe3';
 
 let nextMissionId = 1;
 
@@ -68,6 +73,7 @@ export function loadMoonHqKitOntoTransporter(
     return { ok: false, reason: `Nicht genug Metall (${kitCost} M benötigt)` };
   }
 
+  transporter.orbital.autoHe3Transport = false;
   transporter.orbital.hasMoonHqKit = true;
   return { ok: true, reason: `Mond-Außenposten-Kit geladen (-${kitCost} M)` };
 }
@@ -120,7 +126,8 @@ export function loadHe3FromMoonExtractors(
 export function launchOrbitalMission(
   transporter: UnitEntity,
   sourceUnits: UnitEntity[],
-  missions: OrbitalTransitMission[]
+  missions: OrbitalTransitMission[],
+  preserveAuto = false
 ): { ok: boolean; reason: string } {
   if (transporter.type !== 'orbital_transporter' || !transporter.orbital) {
     return { ok: false, reason: 'Nur Orbital-Transporter können den Planeten wechseln' };
@@ -131,6 +138,11 @@ export function launchOrbitalMission(
 
   const idx = sourceUnits.findIndex((u) => u.id === transporter.id);
   if (idx < 0) return { ok: false, reason: 'Transporter nicht gefunden' };
+
+  if (!preserveAuto) {
+    transporter.orbital.autoHe3Transport = false;
+    transporter.orbital.autoHe3WaitSec = 0;
+  }
 
   const transitSec = getUnitDefinition('orbital_transporter').orbitTransitSec ?? 15;
   const fromPlanet = transporter.planet;
@@ -215,6 +227,7 @@ export function startMoonHqDeployment(
   transporter.path = [];
   transporter.x = (chosen.tx + 1.5) * moonMap.tileSize;
   transporter.y = (chosen.ty + 1.5) * moonMap.tileSize;
+  transporter.orbital.autoHe3Transport = false;
   transporter.orbital.deployingHqSec = deploySec;
   transporter.orbital.deployTargetTopLeft = chosen;
 
@@ -288,6 +301,9 @@ export function updateOrbitalAndHe3(
       m.unit.orbital.he3Cargo = 0;
       deliverHe3ToEarth(economies[m.unit.owner], he3Delivered, earthBuildings, moonBuildings);
     }
+    if (m.toPlanet === 'earth' && m.unit.orbital?.autoHe3Transport) {
+      m.unit.orbital.autoHe3WaitSec = getEarthTurnaroundSec();
+    }
 
     callbacks.onTransitArrived(m.unit, m.toPlanet, he3Delivered);
   }
@@ -323,4 +339,16 @@ export function updateOrbitalAndHe3(
       callbacks.onMoonHqDeployed(outpost, unit);
     }
   }
+
+  updateAutoHe3Transporters(
+    dtSec,
+    moonMap,
+    earthBuildings,
+    moonBuildings,
+    earthUnits,
+    moonUnits,
+    economies,
+    missions,
+    launchOrbitalMission
+  );
 }

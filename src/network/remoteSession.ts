@@ -5,11 +5,11 @@ import {
   type BuildingTypeId,
   type UnitTypeId
 } from '../config';
-import { validateBuildingPlacement } from '../simulation/buildingPlacement';
 import { getBuildingCenterPx } from '../simulation/combat';
 import { createPlayerEconomy } from '../simulation/economy';
 import type { ToastNotifier } from '../simulation/gameSession';
 import { createPlanetWorld, type PlanetWorldState } from '../simulation/matchState';
+import { PlacementPlanner } from '../simulation/placementPlanner';
 import type { ISimulationSession } from '../simulation/sessionInterface';
 import type {
   BuildingEntity,
@@ -27,7 +27,6 @@ import type {
 import type { FilteredMatchSnapshot } from './protocol';
 import {
   applyPlanetSnapshotToWorld,
-  snapWorldPosToBuildingTile,
   stepRemotePlanetVisuals
 } from './snapshotApplier';
 import type { GameWsClient } from './wsClient';
@@ -48,12 +47,27 @@ export class RemoteGameSession implements ISimulationSession {
 
   activePlanet: PlanetId = 'earth';
   selectedBuildingId: number | null = null;
-  placementType: BuildingTypeId | null = null;
-  placementTile: TileCoord | null = null;
   unloadModeTransportId: number | null = null;
   matchResult: MatchResult | null = null;
 
+  private readonly planner = new PlacementPlanner();
   private readonly wsClient: GameWsClient;
+
+  get placementType(): BuildingTypeId | null {
+    return this.planner.placementType;
+  }
+
+  set placementType(val: BuildingTypeId | null) {
+    this.planner.placementType = val;
+  }
+
+  get placementTile(): TileCoord | null {
+    return this.planner.placementTile;
+  }
+
+  set placementTile(val: TileCoord | null) {
+    this.planner.placementTile = val;
+  }
   private readonly notify: ToastNotifier;
   private readonly selectedUnitIds = new Set<number>();
   private revealEnemyMoonHq = false;
@@ -118,8 +132,7 @@ export class RemoteGameSession implements ISimulationSession {
   }
 
   cancelPlacement(): void {
-    this.placementType = null;
-    this.placementTile = null;
+    this.planner.cancel();
   }
 
   deselectAll(): void {
@@ -188,56 +201,55 @@ export class RemoteGameSession implements ISimulationSession {
   }
 
   startPlacement(type: BuildingTypeId, cameraWorldCenter: Vec2): void {
-    if (this.placementType === type) {
-      this.cancelPlacement();
-      return;
+    if (this.planner.start(type, cameraWorldCenter, this.getActiveWorld())) {
+      this.selectedUnitIds.clear();
+      for (const u of this.getActiveWorld().units) u.selected = false;
+      this.selectedBuildingId = null;
+      this.unloadModeTransportId = null;
     }
-    this.selectedUnitIds.clear();
-    for (const u of this.getActiveWorld().units) u.selected = false;
-    this.selectedBuildingId = null;
-    this.unloadModeTransportId = null;
-    this.placementType = type;
-    this.placementTile = snapWorldPosToBuildingTile(this.getActiveWorld(), cameraWorldCenter, type);
   }
 
   setPlacementFromWorldTap(worldPos: Vec2): void {
-    if (!this.placementType) return;
-    this.placementTile = snapWorldPosToBuildingTile(this.getActiveWorld(), worldPos, this.placementType);
+    this.planner.setFromWorldTap(worldPos, this.getActiveWorld());
+  }
+
+  toggleWallBendMode(): void {
+    this.planner.toggleWallBendMode();
+  }
+
+  resetWallStart(): void {
+    this.planner.resetWallStart();
   }
 
   confirmPlacement(): void {
-    if (!this.placementType || !this.placementTile) return;
+    if (!this.planner.placementType || !this.planner.placementTile) return;
     const preview = this.getPlacementPreview();
     if (preview && !preview.validation.valid) {
       this.notify(preview.validation.reason, 'danger');
       return;
     }
+    if (this.planner.placementType === 'wall') {
+      const cmd = this.planner.getWallChainCommand();
+      if (!cmd) return;
+      this.wsClient.sendIntent(this.activePlanet, {
+        type: 'BUILD_WALL_CHAIN',
+        start: cmd.start,
+        end: cmd.end,
+        bendMode: cmd.bendMode
+      });
+      this.cancelPlacement();
+      return;
+    }
     this.wsClient.sendIntent(this.activePlanet, {
       type: 'BUILD',
-      buildingType: this.placementType,
-      topLeft: { ...this.placementTile }
+      buildingType: this.planner.placementType,
+      topLeft: { ...this.planner.placementTile }
     });
     this.cancelPlacement();
   }
 
   getPlacementPreview(): PlacementPreviewState | null {
-    if (!this.placementType || !this.placementTile) return null;
-    const world = this.getActiveWorld();
-    return {
-      planet: world.planet,
-      buildingType: this.placementType,
-      topLeft: this.placementTile,
-      validation: validateBuildingPlacement(
-        'player',
-        this.placementType,
-        this.placementTile,
-        world.map,
-        world.buildings,
-        world.units,
-        this.economies.player,
-        true
-      )
-    };
+    return this.planner.getPreview(this.getActiveWorld(), this.economies.player);
   }
 
   setRallyPoint(worldPos: Vec2, nowMs: number): void {
@@ -332,6 +344,7 @@ export class RemoteGameSession implements ISimulationSession {
   loadMoonHqKit(id: number): void { this.wsClient.sendIntent('earth', { type: 'LOAD_MOON_HQ_KIT', transportId: id }); }
   loadHe3IntoOrbital(id: number): void { this.wsClient.sendIntent('moon', { type: 'SEND_HE3', transportId: id }); }
   launchOrbital(id: number): void { this.wsClient.sendIntent(this.activePlanet, { type: 'LAUNCH_ORBITAL', transportId: id }); }
+  toggleAutoHe3Transport(id: number): void { this.wsClient.sendIntent(this.activePlanet, { type: 'TOGGLE_AUTO_HE3', transportId: id }); }
   deployMoonHq(id: number): void { this.wsClient.sendIntent('moon', { type: 'DEPLOY_MOON_HQ', transportId: id }); }
   enqueueUnit(buildingId: number, unitType: UnitTypeId): void { this.wsClient.sendIntent(this.activePlanet, { type: 'PRODUCE', buildingId, unitType }); }
   cancelQueue(buildingId: number, queueIndex: number): void { this.wsClient.sendIntent(this.activePlanet, { type: 'CANCEL_PRODUCTION', buildingId, queueIndex }); }

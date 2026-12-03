@@ -32,7 +32,8 @@ function createEmptyPlanetEnergy(): PlanetEnergyState {
     energyBalance: 0,
     turretSpikeEnergy: 0,
     isLowPower: false,
-    speedMultiplier: 1.0
+    speedMultiplier: 1.0,
+    turretFireRateMultiplier: 1.0
   };
 }
 
@@ -70,6 +71,7 @@ export function recalculateEconomyStats(
 ): void {
   const he3Cfg = MAP_ECONOMY_CONFIG.economy.he3Boost;
   const lowPowerMult = MAP_ECONOMY_CONFIG.economy.lowPowerPenaltyMult;
+  const lowPowerTurretMult = MAP_ECONOMY_CONFIG.economy.lowPowerTurretFireRateMult ?? 0.25;
 
   const hasActiveFusion =
     economy.he3 > 0 &&
@@ -122,7 +124,8 @@ export function recalculateEconomyStats(
       energyBalance: balance,
       turretSpikeEnergy: turretSpike,
       isLowPower,
-      speedMultiplier: isLowPower ? lowPowerMult : 1.0
+      speedMultiplier: isLowPower ? lowPowerMult : 1.0,
+      turretFireRateMultiplier: isLowPower ? lowPowerTurretMult : 1.0
     };
   };
 

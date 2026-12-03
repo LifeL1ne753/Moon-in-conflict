@@ -1,5 +1,5 @@
 import { MAP_ECONOMY_CONFIG, type BuildingTypeId } from '../config';
-import type { GridAABB, MapZone, OwnerId, PlanetId, TileCoord } from '../types/game';
+import type { BuildingEntity, GridAABB, MapZone, OwnerId, PlanetId, TileCoord } from '../types/game';
 
 /**
  * Prüft gemäß docs/06 Abschnitt 2.1 (AABB-Prüfformel), ob zwei Raster-Zonen
@@ -113,6 +113,56 @@ export function createRadarOutpostZone(
  */
 export function isBuildingAllowedInRadarOutpost(buildingType: BuildingTypeId): boolean {
   return MAP_ECONOMY_CONFIG.map.zones.radarOutpostZone.allowedBuildings.includes(buildingType);
+}
+
+/**
+ * Findet die eigene 12×12 Radar-Außenposten-Zone, in der eine Grundfläche vollständig liegt.
+ */
+export function findContainingRadarOutpostZone(
+  footprint: GridAABB,
+  owner: OwnerId,
+  zones: MapZone[],
+  includePending = false
+): MapZone | null {
+  for (const z of zones) {
+    if (z.kind !== 'radar_outpost' || z.owner !== owner) continue;
+    if (!includePending && z.pending) continue;
+    if (isFootprintInsideAABB(footprint, z.bounds)) return z;
+  }
+  return null;
+}
+
+/**
+ * Zählt Verteidigungstürme (Boden + Flak) und Metall-Raffinerien (inkl. im Bau befindlicher)
+ * innerhalb einer einzelnen 12×12 Radar-Außenposten-Bauzone.
+ */
+export function getRadarOutpostBuildingCounts(
+  zone: MapZone,
+  owner: OwnerId,
+  buildings: BuildingEntity[]
+): { turrets: number; refineries: number } {
+  let turrets = 0;
+  let refineries = 0;
+  for (const b of buildings) {
+    if (b.owner !== owner || b.hp <= 0) continue;
+    if (!isFootprintInsideAABB(b.footprint, zone.bounds)) continue;
+    if (b.type === 'turret_ground' || b.type === 'turret_aa') turrets++;
+    else if (b.type === 'metal_refinery') refineries++;
+  }
+  return { turrets, refineries };
+}
+
+/**
+ * Zählt alle aktiven und im Bau befindlichen Radarstationen eines Spielers auf der Erde.
+ */
+export function countEarthRadars(owner: OwnerId, buildings: BuildingEntity[]): number {
+  let count = 0;
+  for (const b of buildings) {
+    if (b.owner === owner && b.planet === 'earth' && b.type === 'radar' && b.hp > 0) {
+      count++;
+    }
+  }
+  return count;
 }
 
 /**

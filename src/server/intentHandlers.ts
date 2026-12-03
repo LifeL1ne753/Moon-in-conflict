@@ -1,7 +1,6 @@
 import {
   BUILDING_DISPLAY_NAMES,
   BUILDINGS_CONFIG,
-  getBuildingDefinition,
   getProducibleUnitsForBuilding,
   getUnitDefinition,
   type BuildingTypeId,
@@ -14,13 +13,11 @@ import {
   placeBuilding,
   startOrCancelSellBuilding
 } from '../simulation/buildings';
-import { getBuildingCenterPx, issueManualAttackOrder } from '../simulation/combat';
-import { deliverHe3ToEarth } from '../simulation/economy';
+import { issueManualAttackOrder } from '../simulation/combat';
 import { isBuildingVisibleTo, isUnitVisibleTo } from '../simulation/fogOfWar';
 import { hasNoEarthHq, type PlanetWorldState } from '../simulation/matchState';
 import {
   launchOrbitalMission,
-  loadHe3FromMoonExtractors,
   loadMoonHqKitOntoTransporter,
   startMoonHqDeployment
 } from '../simulation/orbital';
@@ -37,6 +34,11 @@ import type {
   PlanetId,
   PlayerEconomy
 } from '../types/game';
+import {
+  handleBuildWallChainIntent,
+  handleSendHe3Intent,
+  handleToggleAutoHe3Intent
+} from './intentExtendedHandlers';
 
 const MAX_INTENT_UNIT_IDS = 120;
 
@@ -136,6 +138,9 @@ export function executeAuthoritativeIntent(
       host.refreshAllFog();
       return { ok: true };
     }
+
+    case 'BUILD_WALL_CHAIN':
+      return handleBuildWallChainIntent(host, owner, planet, economy, intent);
 
     case 'PRODUCE': {
       const b = world.buildings.find((item) => item.id === intent.buildingId && item.owner === owner);
@@ -289,59 +294,15 @@ export function executeAuthoritativeIntent(
       return res.ok ? { ok: true } : { ok: false, reason: res.reason };
     }
 
+    case 'TOGGLE_AUTO_HE3':
+      return handleToggleAutoHe3Intent(host, owner, planet, intent);
+
     case 'SEND_HE3':
       return handleSendHe3Intent(host, owner, economy, intent, nowMs);
 
     default:
       return { ok: false, reason: 'Unbekanntes Kommando' };
   }
-}
-
-function handleSendHe3Intent(
-  host: IntentExecutionHost,
-  owner: OwnerId,
-  economy: PlayerEconomy,
-  intent: Extract<PlayerIntent, { type: 'SEND_HE3' }>,
-  nowMs: number
-): IntentValidationOutcome {
-  if (intent.transportId !== undefined) {
-    const t = host.planets.moon.units.find((u) => u.id === intent.transportId && u.owner === owner);
-    if (!t) return { ok: false, reason: 'Orbital-Transporter nicht auf dem Mond gefunden' };
-    const res = loadHe3FromMoonExtractors(t, host.planets.moon.buildings);
-    if (res.ok) host.notifyOwner(owner, res.reason, 'info');
-    return res.ok ? { ok: true } : { ok: false, reason: res.reason };
-  }
-  if (intent.buildingId !== undefined) {
-    const ext = host.planets.moon.buildings.find(
-      (b) =>
-        b.id === intent.buildingId &&
-        b.owner === owner &&
-        b.type === 'he3_extractor' &&
-        b.status === 'completed'
-    );
-    if (!ext) return { ok: false, reason: '³He-Extraktor nicht gefunden' };
-    const payload = getBuildingDefinition('he3_extractor').catapultPayload ?? 60;
-    if (ext.storedHe3 < payload) {
-      return { ok: false, reason: `Mindestens ${payload} ³He für Katapult-Start nötig` };
-    }
-    const amount = Math.round(Math.min(payload, ext.storedHe3));
-    ext.storedHe3 -= amount;
-    ext.catapultTimerSec = 0;
-    deliverHe3ToEarth(economy, amount, host.planets.earth.buildings, host.planets.moon.buildings);
-    const c = getBuildingCenterPx(ext, host.planets.moon.map.tileSize);
-    host.planets.moon.floatingTexts.push({
-      x: c.x,
-      y: ext.footprint.minY * host.planets.moon.map.tileSize - 8,
-      text: `+${amount} ³He → Erde`,
-      color: '#67E8F9',
-      createdAt: nowMs,
-      durationMs: 1800,
-      owner
-    });
-    host.notifyOwner(owner, `³He-Frachtkapsel gestartet (+${amount} ³He)`, 'info');
-    return { ok: true };
-  }
-  return { ok: false, reason: 'Kein ³He-Transporter oder Extraktor angegeben' };
 }
 
 function selectOwnedControllableUnits(world: PlanetWorldState, owner: OwnerId, unitIds: number[]) {

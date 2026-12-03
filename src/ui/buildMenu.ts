@@ -1,12 +1,13 @@
 import {
   BUILDING_DISPLAY_NAMES,
   BUILDING_SHORT_NAMES,
+  BUILDINGS_CONFIG,
   getBuildableBuildingsForPlanet,
   getBuildingDefinition,
   type BuildingTypeId
 } from '../config';
 import { TEAM_COLOR_PRESETS, type TeamColorPreset } from '../config/themes';
-import { isBuildingAllowedInRadarOutpost } from '../map/zones';
+import { countEarthRadars, isBuildingAllowedInRadarOutpost } from '../map/zones';
 import { renderBuildingMenuIconUrl } from '../render/buildingSprites';
 import { checkTechRequirements } from '../simulation/buildingPlacement';
 import type {
@@ -19,6 +20,8 @@ import { DraggablePanelController, observeTopHudHeight } from './draggablePanel'
 
 export interface BuildMenuCallbacks {
   onSelectBuildingToPlace: (type: BuildingTypeId) => void;
+  onToggleWallBend: () => void;
+  onResetWallStart: () => void;
   onConfirmPlacement: () => void;
   onCancelPlacement: () => void;
 }
@@ -27,6 +30,7 @@ interface BuildButtonRefs {
   type: BuildingTypeId;
   button: HTMLButtonElement;
   iconImg: HTMLImageElement;
+  nameEl: HTMLSpanElement;
   lockEl: HTMLDivElement;
 }
 
@@ -48,6 +52,8 @@ export class BuildMenuController {
   private readonly placementBar = document.getElementById('placement-bar') as HTMLDivElement;
   private readonly placementTitle = document.getElementById('placement-title') as HTMLDivElement;
   private readonly placementReason = document.getElementById('placement-reason') as HTMLDivElement;
+  private readonly btnWallBend = document.getElementById('btn-wall-bend') as HTMLButtonElement;
+  private readonly btnWallReset = document.getElementById('btn-wall-reset') as HTMLButtonElement;
   private readonly btnConfirm = document.getElementById('btn-placement-confirm') as HTMLButtonElement;
   private readonly btnCancel = document.getElementById('btn-placement-cancel') as HTMLButtonElement;
 
@@ -75,6 +81,8 @@ export class BuildMenuController {
       this.applyCollapseState();
     });
 
+    this.btnWallBend.addEventListener('click', () => callbacks.onToggleWallBend());
+    this.btnWallReset.addEventListener('click', () => callbacks.onResetWallStart());
     this.btnConfirm.addEventListener('click', () => callbacks.onConfirmPlacement());
     this.btnCancel.addEventListener('click', () => callbacks.onCancelPlacement());
 
@@ -136,6 +144,7 @@ export class BuildMenuController {
       `;
 
       const iconImg = btn.querySelector('.build-card-img') as HTMLImageElement;
+      const nameEl = btn.querySelector('.build-card-name') as HTMLSpanElement;
       const lockEl = btn.querySelector('.build-card-lock') as HTMLDivElement;
 
       btn.addEventListener('click', () => {
@@ -147,7 +156,7 @@ export class BuildMenuController {
       });
 
       this.listEl.appendChild(btn);
-      this.items.push({ type, button: btn, iconImg, lockEl });
+      this.items.push({ type, button: btn, iconImg, nameEl, lockEl });
     }
   }
 
@@ -167,24 +176,37 @@ export class BuildMenuController {
       .map((b) => b.type)
       .sort()
       .join(',');
+    const earthRadarCount = planet === 'earth' ? countEarthRadars('player', buildings) : 0;
+    const maxEarthRadars = BUILDINGS_CONFIG.buildingRules.maxEarthRadarsPerPlayer ?? 3;
     const metalBucket = Math.floor(economy.metal / 10);
-    const key = `${planet}|${completedTypes}|${metalBucket}|${activeType ?? 'none'}`;
+    const key = `${planet}|${completedTypes}|r${earthRadarCount}|${metalBucket}|${activeType ?? 'none'}`;
 
     if (key !== this.lastSyncKey) {
       this.lastSyncKey = key;
       for (const item of this.items) {
         const def = getBuildingDefinition(item.type);
         const tech = checkTechRequirements('player', item.type, buildings, planet);
+        const radarCapped =
+          planet === 'earth' && item.type === 'radar' && earthRadarCount >= maxEarthRadars;
+        const unlocked = tech.unlocked && !radarCapped;
         const affordable = economy.metal >= (def.cost ?? 0);
 
+        item.nameEl.textContent =
+          planet === 'earth' && item.type === 'radar'
+            ? `${BUILDING_SHORT_NAMES.radar} (${earthRadarCount}/${maxEarthRadars})`
+            : BUILDING_SHORT_NAMES[item.type];
+
         item.button.classList.toggle('active', activeType === item.type);
-        item.button.classList.toggle('locked', !tech.unlocked);
-        item.button.classList.toggle('unaffordable', tech.unlocked && !affordable);
-        item.button.disabled = !tech.unlocked;
+        item.button.classList.toggle('locked', !unlocked);
+        item.button.classList.toggle('unaffordable', unlocked && !affordable);
+        item.button.disabled = !unlocked;
 
         if (!tech.unlocked) {
           const reqNames = tech.missing.map((id) => BUILDING_SHORT_NAMES[id]).join(' + ');
           item.lockEl.textContent = `Benötigt: ${reqNames}`;
+          item.lockEl.classList.remove('hidden');
+        } else if (radarCapped) {
+          item.lockEl.textContent = `Limit: ${earthRadarCount}/${maxEarthRadars} auf Erde`;
           item.lockEl.classList.remove('hidden');
         } else {
           item.lockEl.classList.add('hidden');
@@ -194,11 +216,33 @@ export class BuildMenuController {
 
     if (!preview) {
       this.placementBar.classList.add('hidden');
+      this.btnWallBend.classList.add('hidden');
+      this.btnWallReset.classList.add('hidden');
       return;
     }
 
     const def = getBuildingDefinition(preview.buildingType);
     this.placementBar.classList.remove('hidden');
+
+    if (preview.buildingType === 'wall' && preview.wallChain) {
+      const chain = preview.wallChain;
+      this.btnWallBend.classList.remove('hidden');
+      this.btnWallBend.textContent = chain.bendMode === 'hv' ? 'Knick: H→V' : 'Knick: V→H';
+      this.btnWallReset.classList.toggle('hidden', !chain.hasExplicitStart);
+      this.placementTitle.textContent =
+        chain.segments.length > 1
+          ? `Schutzmauer L-Winkel (${chain.validCount}/${chain.segments.length} · ${chain.totalCost} M)`
+          : `Schutzmauer (1×1 · ${chain.totalCost} M)`;
+      this.placementReason.textContent = `${preview.validation.reason} · Ziehen: Karte schieben`;
+      this.placementReason.classList.toggle('reason-valid', preview.validation.valid);
+      this.placementReason.classList.toggle('reason-invalid', !preview.validation.valid);
+      this.btnConfirm.disabled = !preview.validation.valid;
+      this.btnConfirm.textContent = `Bauen (${chain.validCount}× · ${chain.totalCost} M)`;
+      return;
+    }
+
+    this.btnWallBend.classList.add('hidden');
+    this.btnWallReset.classList.add('hidden');
     this.placementTitle.textContent = `${BUILDING_DISPLAY_NAMES[preview.buildingType]} (${def.size[0]}×${def.size[1]})`;
     this.placementReason.textContent = `${preview.validation.reason} · Tippen: Position setzen · Ziehen: Karte schieben`;
     this.placementReason.classList.toggle('reason-valid', preview.validation.valid);

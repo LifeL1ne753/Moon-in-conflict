@@ -149,6 +149,7 @@ export class TerrainRenderer {
       this.structureRenderer.renderPlacementPreview(
         ctx,
         options.placementPreview,
+        map,
         ts,
         options.playerColor,
         options.timeSec,

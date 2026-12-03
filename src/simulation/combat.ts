@@ -96,7 +96,7 @@ export function updatePlanetCombat(
 ): void {
   const ts = map.tileSize;
   const he3Cfg = MAP_ECONOMY_CONFIG.economy.he3Boost;
-  const lowPowerMult = MAP_ECONOMY_CONFIG.economy.lowPowerPenaltyMult;
+  const lowPowerTurretMult = MAP_ECONOMY_CONFIG.economy.lowPowerTurretFireRateMult ?? 0.25;
 
   repairAirUnitsNearAirfields(dtSec, ts, units, buildings);
 
@@ -222,7 +222,7 @@ export function updatePlanetCombat(
     }
   }
 
-  // 2. Verteidigungstürme: Feuerspitze (+5 Energie während Gefecht) & Energiemangel (-50 % Feuerrate)
+  // 2. Verteidigungstürme: Feuerspitze (+5 Energie während Gefecht) & Energiemangel (25 % Feuerrate)
   for (const b of buildings) {
     const def = getBuildingDefinition(b.type);
     if (!def.weapon || !def.dps || !def.range) continue;
@@ -273,13 +273,16 @@ export function updatePlanetCombat(
 
     if (b.attackCooldownSec <= 0) {
       const econ = economies[b.owner];
-      let fireRateMult = econ.planets[planet].isLowPower ? lowPowerMult : 1.0;
+      const planetEnergy = econ.planets[planet];
+      let fireRateMult = planetEnergy.isLowPower
+        ? (planetEnergy.turretFireRateMultiplier ?? lowPowerTurretMult)
+        : 1.0;
       if (planet === 'earth' && econ.he3BoostActive) {
         fireRateMult *= def.boostTurretFireRateMult ?? he3Cfg.turretFireRateMult;
       }
 
       const baseInterval = WEAPON_FIRE_INTERVAL[def.weapon];
-      b.attackCooldownSec = baseInterval / Math.max(0.25, fireRateMult);
+      b.attackCooldownSec = baseInterval / Math.max(0.1, fireRateMult);
 
       fireWeapon(
         b.owner,

@@ -1,5 +1,5 @@
 import { TACTICAL_COLORS, type PlanetTheme, type TeamColorPreset } from '../config/themes';
-import type { BuildingEntity, PlacementPreviewState } from '../types/game';
+import type { BuildingEntity, GameMapData, PlacementPreviewState } from '../types/game';
 import { drawEarthBuildingSprite } from './buildingSprites';
 import { drawPlacementPreview } from './placementPreviewRenderer';
 
@@ -128,13 +128,14 @@ export class StructureRenderer {
   renderPlacementPreview(
     ctx: CanvasRenderingContext2D,
     preview: PlacementPreviewState,
+    map: GameMapData,
     ts: number,
     playerColor: TeamColorPreset,
     timeSec: number,
     zoom: number
   ): void {
     this.ensureHazardPattern(ctx);
-    drawPlacementPreview(ctx, preview, ts, playerColor, this.hazardPattern, timeSec, zoom);
+    drawPlacementPreview(ctx, preview, map, ts, playerColor, this.hazardPattern, timeSec, zoom);
   }
 
   private drawSelectionAndRally(

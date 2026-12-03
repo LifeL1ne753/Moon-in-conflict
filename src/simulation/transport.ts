@@ -115,6 +115,10 @@ export function issueBoardOrder(
   }
 
   if (toMove.length > 0) {
+    if (transport.orbital?.autoHe3Transport) {
+      transport.orbital.autoHe3Transport = false;
+      transport.orbital.autoHe3WaitSec = 0;
+    }
     const pickupPoint = findNearestPassableWorldPoint(
       { x: transport.x, y: transport.y },
       { x: transport.x, y: transport.y },
@@ -197,6 +201,10 @@ export function unloadTransportNow(
   }
 
   transport.unloadDestination = null;
+  if (transport.orbital?.autoHe3Transport) {
+    transport.orbital.autoHe3Transport = false;
+    transport.orbital.autoHe3WaitSec = 0;
+  }
   return { unloadedCount, blockedTerrain: false };
 }
 
@@ -212,6 +220,10 @@ export function issueUnloadAtOrder(
   const tile = pathfinder.worldToTile(targetWorld.x, targetWorld.y);
   if (!pathfinder.isTilePassable(tile.tx, tile.ty)) {
     return false;
+  }
+  if (transport.orbital?.autoHe3Transport) {
+    transport.orbital.autoHe3Transport = false;
+    transport.orbital.autoHe3WaitSec = 0;
   }
   transport.unloadDestination = { x: targetWorld.x, y: targetWorld.y };
   issueMoveOrder([transport], targetWorld, map, pathfinder, true);

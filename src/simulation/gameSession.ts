@@ -1,6 +1,5 @@
 import {
   BUILDING_DISPLAY_NAMES,
-  getBuildingDefinition,
   getProducibleUnitsForBuilding,
   getUnitDefinition,
   UNIT_DISPLAY_NAMES,
@@ -22,7 +21,6 @@ import type {
   Vec2
 } from '../types/game';
 import { SkirmishBotAI } from './botAi';
-import { validateBuildingPlacement } from './buildingPlacement';
 import { placeBuilding, resetBuildingIdCounters } from './buildings';
 import { createPlayerEconomy, recalculateEconomyStats } from './economy';
 import { syncFogOfWarIfDirty } from './fogOfWar';
@@ -32,6 +30,7 @@ import {
   hasNoEarthHq,
   type PlanetWorldState
 } from './matchState';
+import { PlacementPlanner } from './placementPlanner';
 import {
   cmdAttackEnemyBuilding,
   cmdAttackEnemyUnit,
@@ -45,6 +44,7 @@ import {
   cmdLoadMoonHqKit,
   cmdLoadNearby,
   cmdSetRallyPoint,
+  cmdToggleAutoHe3Orbital,
   cmdToggleHarvesterRespawn,
   cmdToggleSellBuilding,
   cmdUnloadTransport
@@ -52,6 +52,7 @@ import {
 import { runSessionStep } from './sessionStep';
 import type { ISimulationSession } from './sessionInterface';
 import { rerouteUnitsForRevealedObstacles, resetUnitIdCounter } from './units';
+import { placeWallChain } from './wallChainPlacement';
 
 export type ToastNotifier = (message: string, variant?: 'info' | 'danger') => void;
 
@@ -71,13 +72,28 @@ export class GameSession implements ISimulationSession {
   readonly isOnline = false;
 
   private readonly botAi = new SkirmishBotAI();
+  private readonly planner = new PlacementPlanner();
 
   activePlanet: PlanetId = 'earth';
   selectedBuildingId: number | null = null;
-  placementType: BuildingTypeId | null = null;
-  placementTile: TileCoord | null = null;
   unloadModeTransportId: number | null = null;
   matchResult: MatchResult | null = null;
+
+  get placementType(): BuildingTypeId | null {
+    return this.planner.placementType;
+  }
+
+  set placementType(val: BuildingTypeId | null) {
+    this.planner.placementType = val;
+  }
+
+  get placementTile(): TileCoord | null {
+    return this.planner.placementTile;
+  }
+
+  set placementTile(val: TileCoord | null) {
+    this.planner.placementTile = val;
+  }
 
   private simTimeSec = 0;
   private fogAccumulatorSec = FOG_UPDATE_INTERVAL_SEC;
@@ -138,8 +154,7 @@ export class GameSession implements ISimulationSession {
   }
 
   cancelPlacement(): void {
-    this.placementType = null;
-    this.placementTile = null;
+    this.planner.cancel();
   }
 
   deselectAll(): void {
@@ -194,42 +209,58 @@ export class GameSession implements ISimulationSession {
     }
   }
 
-  snapWorldToPlacementTile(worldPos: Vec2, type: BuildingTypeId): TileCoord {
-    const { map } = this.getActiveWorld();
-    const [w, h] = getBuildingDefinition(type).size;
-    const rawX = Math.floor(worldPos.x / map.tileSize - (w - 1) * 0.5);
-    const rawY = Math.floor(worldPos.y / map.tileSize - (h - 1) * 0.5);
-    return {
-      tx: Math.max(0, Math.min(map.cols - w, rawX)),
-      ty: Math.max(0, Math.min(map.rows - h, rawY))
-    };
-  }
-
   startPlacement(type: BuildingTypeId, cameraWorldCenter: Vec2): void {
-    if (this.placementType === type) {
-      this.cancelPlacement();
-      return;
+    if (this.planner.start(type, cameraWorldCenter, this.getActiveWorld())) {
+      this.clearUnitSelection();
+      this.selectedBuildingId = null;
+      this.unloadModeTransportId = null;
     }
-    this.clearUnitSelection();
-    this.selectedBuildingId = null;
-    this.unloadModeTransportId = null;
-    this.placementType = type;
-    this.placementTile = this.snapWorldToPlacementTile(cameraWorldCenter, type);
   }
 
   setPlacementFromWorldTap(worldPos: Vec2): void {
-    if (!this.placementType) return;
-    this.placementTile = this.snapWorldToPlacementTile(worldPos, this.placementType);
+    this.planner.setFromWorldTap(worldPos, this.getActiveWorld());
+  }
+
+  toggleWallBendMode(): void {
+    this.planner.toggleWallBendMode();
+  }
+
+  resetWallStart(): void {
+    this.planner.resetWallStart();
   }
 
   confirmPlacement(): void {
-    if (!this.placementType || !this.placementTile) return;
+    if (!this.planner.placementType || !this.planner.placementTile) return;
     const world = this.getActiveWorld();
-    const type = this.placementType;
+
+    if (this.planner.placementType === 'wall') {
+      const cmd = this.planner.getWallChainCommand();
+      if (!cmd) return;
+      const res = placeWallChain(
+        'player',
+        cmd.start,
+        cmd.end,
+        cmd.bendMode,
+        world.map,
+        world.buildings,
+        world.units,
+        this.economies.player
+      );
+      if (res.placed.length === 0) {
+        this.notify(res.reason, 'danger');
+        return;
+      }
+      this.notify(res.reason, 'info');
+      this.cancelPlacement();
+      this.selectBuilding(res.placed[res.placed.length - 1]);
+      return;
+    }
+
+    const type = this.planner.placementType;
     const result = placeBuilding(
       'player',
       type,
-      this.placementTile,
+      this.planner.placementTile,
       world.map,
       world.buildings,
       world.units,
@@ -245,23 +276,7 @@ export class GameSession implements ISimulationSession {
   }
 
   getPlacementPreview(): PlacementPreviewState | null {
-    if (!this.placementType || !this.placementTile) return null;
-    const world = this.getActiveWorld();
-    return {
-      planet: world.planet,
-      buildingType: this.placementType,
-      topLeft: this.placementTile,
-      validation: validateBuildingPlacement(
-        'player',
-        this.placementType,
-        this.placementTile,
-        world.map,
-        world.buildings,
-        world.units,
-        this.economies.player,
-        true
-      )
-    };
+    return this.planner.getPreview(this.getActiveWorld(), this.economies.player);
   }
 
   setRallyPoint(worldPos: Vec2, nowMs: number): void { cmdSetRallyPoint(this, worldPos, nowMs); }
@@ -274,6 +289,7 @@ export class GameSession implements ISimulationSession {
   loadMoonHqKit(id: number): void { cmdLoadMoonHqKit(this, id); }
   loadHe3IntoOrbital(id: number): void { cmdLoadHe3Orbital(this, id); }
   launchOrbital(id: number): void { cmdLaunchOrbital(this, id); }
+  toggleAutoHe3Transport(id: number): void { cmdToggleAutoHe3Orbital(this, id); }
   deployMoonHq(id: number): void { cmdDeployMoonHq(this, id); }
   enqueueUnit(buildingId: number, unitType: UnitTypeId): void { cmdEnqueueUnit(this, buildingId, unitType); }
   cancelQueue(buildingId: number, queueIndex: number): void { cmdCancelQueue(this, buildingId, queueIndex); }

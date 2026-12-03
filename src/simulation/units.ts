@@ -61,7 +61,9 @@ export function createUnit(
             hasMoonHqKit: false,
             he3Cargo: 0,
             deployingHqSec: null,
-            deployTargetTopLeft: null
+            deployTargetTopLeft: null,
+            autoHe3Transport: false,
+            autoHe3WaitSec: 0
           }
         : undefined
   };
@@ -98,6 +100,10 @@ export function issueMoveOrder(
       unit.returningToAnchor = false;
       unit.boardingTargetId = null;
       unit.unloadDestination = null;
+      if (unit.orbital?.autoHe3Transport) {
+        unit.orbital.autoHe3Transport = false;
+        unit.orbital.autoHe3WaitSec = 0;
+      }
     }
     if (def.domain === 'air') airUnits.push(unit);
     else groundUnits.push(unit);

@@ -57,7 +57,7 @@ export function formatBuildingSelectionMeta(
     const fireEnergy = building.isFiring
       ? `${energyEff - spike} E (FEUERT +${spike} E)`
       : `${energyLabel} (+${spike} E im Feuer)`;
-    const lowPowerNote = pEnergy.isLowPower ? ' · Energiemangel: -50 % Feuerrate' : '';
+    const lowPowerNote = pEnergy.isLowPower ? ' · Energiemangel: 25 % Feuerrate' : '';
     return `${hpText} · ${fireEnergy} · RW ${def.range}F${lowPowerNote}`;
   }
   if (building.type === 'wall') {

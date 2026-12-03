@@ -50,7 +50,7 @@ Um harte, nachvollziehbare Konter zu garantieren, nutzt das Kampfsystem **5 Rüs
 | **6** | **Kampfdrohne / Gunship** | Luft – Support *(Flugfeld)* | `Luft` | `$450$` | `$18\text{ s}$` | `$320$` | `$34$` *(Luft-Boden)* | `$4,2$` | `$9$` | `$3,8$` | **VTOL-Schwebe**; überfliegt Berge; Panzer- & Gebäudekiller |
 | **7** | **Abfangjäger** | Luft – Support *(Flugfeld)* | `Luft` | `$380$` | `$15\text{ s}$` | `$260$` | `$30$` *(Luft-Luft)* | `$5,0$` | `$12$` | `$5,6$` | **VTOL-Schwebe** & höchste Geschwindigkeit; reiner Luftüberlegenheitsjäger |
 | **8** | **Taktischer Transporter (Dropship)** | Luft – Transport *(Flugfeld)* | `Luft` | `$350$` | `$16\text{ s}$` | `$450$` | `$0$` *(unbewaffnet)* | `$0$` | `$8$` | `$3,5$` | **VTOL-Schwebe**; transportiert bis zu **6 Infanterie-Slots** oder **2 leichte Fahrzeuge** (Buggy/Flak) oder **1 Kampfpanzer** über Berge |
-| **9** | **Orbital-Transporter** *(Mond-Ausbaustufe)* | Luft/Orbit – Strategisch *(Raumhafen)* | `Luft` | `$750$` | `$30\text{ s}$` | `$900$` | `$0$` *(unbewaffnet)* | `$0$` | `$10$` | `$3,2$` | **VTOL-Schwebe**; wechselt zwischen Erde & Mond (Transitzeit `$15\text{ s}$`); lädt **4 Bodeneinheiten**, **1 Mond-Außenposten-Kit (`$1.000$` Metall, `$10\text{ s}$` Entfaltung, max. 1 gleichzeitig pro Spieler, Transporter bleibt nutzbar)** oder **`$150\ ^3\text{He}$`** |
+| **9** | **Orbital-Transporter** *(Mond-Ausbaustufe)* | Luft/Orbit – Strategisch *(Raumhafen)* | `Luft` | `$750$` | `$30\text{ s}$` | `$900$` | `$0$` *(unbewaffnet)* | `$0$` | `$10$` | `$3,2$` | **VTOL-Schwebe**; wechselt zwischen Erde & Mond (Transitzeit `$15\text{ s}$`); lädt **4 Bodeneinheiten**, **1 Mond-Außenposten-Kit (`$1.000$` Metall, `$10\text{ s}$` Entfaltung, max. 1 gleichzeitig pro Spieler, Transporter bleibt nutzbar)** oder **`$150\ ^3\text{He}$`** (inkl. umschaltbarem **Auto-$^3\text{He}$-Transport** ab `$\ge 50\ \%$` Ladung) |
 
 ### 2.2 Autonome Wirtschaftseinheit (1 Einheit – nicht manuell steuerbar)
 
@@ -108,7 +108,7 @@ Um harte, nachvollziehbare Konter zu garantieren, nutzt das Kampfsystem **5 Rüs
    * **Schwach gegen (−):** Abfangjäger, Flak-Panzer, Anti-Luft-Türme.
    * **Visuelles Detail (`$90^\circ$` Top-Down):** Breiter, gepanzerter VTOL-Rumpf mit Stummelflügeln, sichtbarer Frachtluke und zwei leuchtenden Heck-Triebwerken.
 9. **Orbital-Transporter (`orbital_transporter`)** *(Mond-Ausbaustufe)*
-   * **Rolle:** Interplanetare Lebensader zwischen Erde und Mond (Koloniegründung per Mond-HQ-Bausatz, Truppenverstärkung, manueller $^3\text{He}$-Großtransport).
+   * **Rolle:** Interplanetare Lebensader zwischen Erde und Mond (Koloniegründung per Mond-HQ-Bausatz, Truppenverstärkung, manueller sowie **automatischer $^3\text{He}$-Pendeltransport** per Toggle `Auto-³He-Transport: AN / AUS`: wartet auf dem Mond bis `$\ge 50\ \%$` Kapazität / `$\ge 75\ ^3\text{He}$`, liefert auf der Erde am Raumhafen ab und kehrt selbstständig zum Mond zurück, bis deaktiviert oder manuell übersteuert).
    * **Stark gegen (+):** Strategische Kartenkontrolle über zwei Himmelskörper.
    * **Schwach gegen (−):** Abfangjäger, Flak-Panzer, Anti-Luft-Türme.
    * **Visuelles Detail (`$90^\circ$` Top-Down):** Massives Raumschiff mit 3 leuchtenden Haupttriebwerken und 4 modularen Frachtcontainern in Teamfarbe.

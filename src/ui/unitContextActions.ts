@@ -8,6 +8,7 @@ export interface UnitContextCallbacks {
   onLoadMoonHqKit: (unitId: number) => void;
   onLoadHe3Orbital: (unitId: number) => void;
   onLaunchOrbital: (unitId: number) => void;
+  onToggleAutoHe3: (unitId: number) => void;
   onDeployMoonHq: (unitId: number) => void;
 }
 
@@ -30,6 +31,7 @@ export function buildUnitContextKey(
     cap.usedSlots,
     orb?.hasMoonHqKit ? 'kit' : '-',
     orb?.he3Cargo ?? 0,
+    orb?.autoHe3Transport ? 'auto1' : 'auto0',
     orb?.deployingHqSec !== null && orb?.deployingHqSec !== undefined
       ? Math.ceil(orb.deployingHqSec)
       : '-',
@@ -85,6 +87,16 @@ export function renderUnitContextActions(
     const def = getUnitDefinition('orbital_transporter');
     const kitCost = def.moonHqKitCost ?? 1000;
     const isDeploying = unit.orbital.deployingHqSec !== null;
+    const autoHe3On = Boolean(unit.orbital.autoHe3Transport);
+    const autoHe3Disabled =
+      !autoHe3On && (isDeploying || unit.orbital.hasMoonHqKit || unit.cargo.length > 0);
+
+    addBtn(
+      autoHe3On ? 'Auto-³He-Transport: AN' : 'Auto-³He-Transport: AUS',
+      autoHe3On ? 'btn-respawn-on' : 'btn-respawn-off',
+      autoHe3Disabled,
+      () => callbacks.onToggleAutoHe3(unit.id)
+    );
 
     if (unit.planet === 'earth') {
       const kitLabel = unit.orbital.hasMoonHqKit

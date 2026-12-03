@@ -15,7 +15,8 @@ import {
   launchOrbitalMission,
   loadHe3FromMoonExtractors,
   loadMoonHqKitOntoTransporter,
-  startMoonHqDeployment
+  startMoonHqDeployment,
+  toggleAutoHe3Transport
 } from './orbital';
 import {
   issueBoardOrder,
@@ -176,6 +177,14 @@ export function cmdLaunchOrbital(host: CommandHost, transportId: number): void {
   const t = world.units.find((u) => u.id === transportId && u.owner === 'player');
   if (!t) return;
   const res = launchOrbitalMission(t, world.units, host.orbitalMissions);
+  host.notify(res.reason, res.ok ? 'info' : 'danger');
+}
+
+export function cmdToggleAutoHe3Orbital(host: CommandHost, transportId: number): void {
+  const world = host.getActiveWorld();
+  const t = world.units.find((u) => u.id === transportId && u.owner === 'player');
+  if (!t) return;
+  const res = toggleAutoHe3Transport(t);
   host.notify(res.reason, res.ok ? 'info' : 'danger');
 }
 
