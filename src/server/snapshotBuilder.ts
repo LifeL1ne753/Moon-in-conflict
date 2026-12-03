@@ -251,6 +251,7 @@ function mapEconomyForViewer(economy: PlayerEconomy): PlayerEconomy {
   return {
     ...economy,
     owner: 'player',
+    globalExtensions: [...(economy.globalExtensions ?? [])],
     techUpgrades: [...(economy.techUpgrades ?? [])],
     planets: {
       earth: { ...economy.planets.earth },

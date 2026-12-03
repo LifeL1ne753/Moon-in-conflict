@@ -32,7 +32,8 @@ import {
 import {
   canBuildingSwitchWeaponMode,
   computeBuildingMaxShield,
-  getEffectiveUnitCost
+  getEffectiveUnitCost,
+  hasEnergyShieldsUnlocked
 } from './combatSystems';
 import { refundMetal, spendMetal } from './economy';
 import { cleanupHarvesterFromDeposits } from './harvesterRouting';
@@ -109,7 +110,6 @@ export function placeBuilding(
     map.zones.push(createRadarOutpostZone(zoneId, owner, id, topLeft, true, map.planet));
   }
 
-  const maxShield = computeBuildingMaxShield(buildingType, 1);
   const building: BuildingEntity = {
     id,
     type: buildingType,
@@ -121,8 +121,8 @@ export function placeBuilding(
     footprint,
     hp: def.hp,
     maxHp: def.hp,
-    shield: maxShield,
-    maxShield,
+    shield: 0,
+    maxShield: 0,
     status: 'constructing',
     level: 1,
     upgradingToLevel: null,
@@ -200,6 +200,14 @@ export function updateBuildings(
       if (b.buildProgressSec >= b.buildTimeSec) {
         b.buildProgressSec = b.buildTimeSec;
         b.status = 'completed';
+        if (hasEnergyShieldsUnlocked(econ)) {
+          const ms = computeBuildingMaxShield(b.type, b.level ?? 1);
+          b.maxShield = ms;
+          b.shield = pEnergy.isLowPower ? 0 : ms;
+        } else {
+          b.maxShield = 0;
+          b.shield = 0;
+        }
 
         setFootprintBlocked(map, b.footprint, 2, b.owner);
         rerouteUnitsBlockedByFootprint(units, b.footprint, map, pathfinder, b.owner);
@@ -256,7 +264,15 @@ export function updateBuildings(
           b.productionQueue.shift();
           const spawnX = (spawnTile.tx + 0.5) * map.tileSize;
           const spawnY = (spawnTile.ty + 0.5) * map.tileSize;
-          const unit = createUnit(current.unitType, b.owner, map.planet, spawnX, spawnY);
+          const unit = createUnit(
+            current.unitType,
+            b.owner,
+            map.planet,
+            spawnX,
+            spawnY,
+            0,
+            hasEnergyShieldsUnlocked(econ)
+          );
           units.push(unit);
 
           if (b.rallyPoint) {
@@ -327,6 +343,7 @@ export function startOrCancelSellBuilding(
     building.sellingRemainingSec = null;
     return 'cancelled';
   }
+  building.repairActive = false;
   building.sellingRemainingSec = BUILDINGS_CONFIG.buildingRules.sellConfirmSec;
   return 'started';
 }

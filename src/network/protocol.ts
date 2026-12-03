@@ -57,6 +57,7 @@ export type PlayerIntent =
   | { type: 'PRODUCE'; buildingId: number; unitType: UnitTypeId }
   | { type: 'CANCEL_PRODUCTION'; buildingId: number; queueIndex: number }
   | { type: 'SELL_BUILDING'; buildingId: number }
+  | { type: 'TOGGLE_REPAIR_BUILDING'; buildingId: number }
   | { type: 'UPGRADE_BUILDING'; buildingId: number }
   | { type: 'BUY_BUILDING_EXTENSION'; buildingId: number; extensionId: BuildingExtensionId }
   | { type: 'ACTIVATE_REACTOR_OVERCLOCK'; buildingId: number }

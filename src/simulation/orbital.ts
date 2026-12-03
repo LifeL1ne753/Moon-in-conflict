@@ -11,6 +11,7 @@ import type {
   UnitEntity
 } from '../types/game';
 import { createDeployedMoonOutpost } from './buildings';
+import { hasEnergyShieldsUnlocked } from './combatSystems';
 import { addMetal, deliverHe3ToEarth, syncMoonHe3Stock } from './economy';
 import {
   hasMoonOutpostOrDeploying,
@@ -262,7 +263,8 @@ export function updateOrbitalAndHe3(
         moonMap,
         moonBuildings,
         moonUnits,
-        moonPathfinder
+        moonPathfinder,
+        hasEnergyShieldsUnlocked(economies[unit.owner])
       );
       const startMetalMoon =
         getBuildingDefinition('moon_outpost').deployStartMetalMoon ??

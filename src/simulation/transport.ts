@@ -145,7 +145,7 @@ export function evaluateBoardTransport(
       return {
         ok: false,
         slotCost: 0,
-        reason: 'Fahrzeugtransport-Upgrade (Flugfeld / Raumhafen / Labor) erforderlich'
+        reason: 'Fahrzeugtransport-Upgrade (Flugfeld / Raumhafen Stufe 2) erforderlich'
       };
     }
     if (passenger.cargo.length > 0) {

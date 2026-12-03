@@ -1,6 +1,7 @@
 import { getBuildingDefinition } from '../config';
 import type { PlayerIntent } from '../network/protocol';
 import {
+  ALL_BUILDING_EXTENSION_IDS,
   purchaseBuildingExtension,
   startBuildingUpgrade
 } from '../simulation/buildingUpgrades';
@@ -215,6 +216,7 @@ export function handleUpgradeBuildingIntent(
     host.planets.moon.buildings
   );
   if (!res.ok) return { ok: false, reason: res.reason };
+  host.syncEconomy(owner);
   host.notifyOwner(owner, res.reason, 'info');
   return { ok: true };
 }
@@ -229,22 +231,21 @@ export function handleBuyBuildingExtensionIntent(
   if (!Number.isInteger(intent.buildingId)) {
     return { ok: false, reason: 'Ungültige Gebäude-ID' };
   }
-  if (
-    intent.extensionId !== 'wall_self_repair' &&
-    intent.extensionId !== 'reactor_efficiency' &&
-    intent.extensionId !== 'reactor_ex_protection'
-  ) {
+  if (!ALL_BUILDING_EXTENSION_IDS.includes(intent.extensionId)) {
     return { ok: false, reason: 'Unbekannte Gebäudeerweiterung' };
   }
   const world = host.planets[planet];
   const building = world.buildings.find((b) => b.id === intent.buildingId && b.owner === owner);
   if (!building) return { ok: false, reason: 'Gebäude nicht gefunden' };
 
-  const res = purchaseBuildingExtension(building, intent.extensionId, economy);
+  const res = purchaseBuildingExtension(
+    building,
+    intent.extensionId,
+    economy,
+    host.planets.moon.buildings
+  );
   if (!res.ok) return { ok: false, reason: res.reason };
-  if (intent.extensionId === 'reactor_efficiency') {
-    host.syncEconomy(owner);
-  }
+  host.syncEconomy(owner);
   host.notifyOwner(owner, res.reason, 'info');
   return { ok: true };
 }

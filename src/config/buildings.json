@@ -8,7 +8,13 @@
     "maxEarthRadarsPerPlayer": 3,
     "maxMoonRadarsPerPlayer": 1,
     "lowPowerKeepsRadarBuildZone": true,
-    "wallRequiresMinPassageTiles": 1
+    "wallRequiresMinPassageTiles": 1,
+    "manualRepair": {
+      "fullRepairStrongestBuildingSec": 40,
+      "repairCostBuildingPriceRatio": 0.75,
+      "combatDelaySec": 4.0,
+      "hqRepairBaseCostFe": 1000
+    }
   },
   "upgradeRules": {
     "maxLevel": 3,
@@ -48,8 +54,9 @@
       "selfRepairExtension": {
         "id": "wall_self_repair",
         "requiredLevel": 3,
-        "costMetal": 160,
-        "healPercentMaxHpPerSec": 0.02,
+        "costMetal": 900,
+        "healPercentMaxHpPerSec": 0.015,
+        "repairCostWallPriceRatio": 0.5,
         "combatDelaySec": 4.0,
         "requiresPositiveEnergy": true
       }
@@ -99,7 +106,32 @@
       "switchTimeSec": 5.0,
       "switchCooldownSec": 10.0,
       "switchCostFe": 40,
-      "energyModeExtraMw": 10
+      "energyModeExtraMw": 10,
+      "extensions": {
+        "turret_ground": {
+          "id": "turret_ground_weapon_type",
+          "name": "Waffentyp (Boden-Türme)",
+          "costHe3": 160
+        },
+        "turret_aa": {
+          "id": "turret_aa_weapon_type",
+          "name": "Waffentyp (Luft-Türme)",
+          "costHe3": 160
+        }
+      }
+    },
+    "recruitmentRegen": {
+      "requiredLevel": 2,
+      "radiusTiles": 5,
+      "fullHealStrongestUnitSec": 20,
+      "healCostUnitPriceRatio": 0.5,
+      "combatDelaySec": 4.0,
+      "costsMetal": {
+        "barracks": 260,
+        "factory": 420,
+        "airfield": 480,
+        "spaceport": 550
+      }
     }
   },
   "buildings": {

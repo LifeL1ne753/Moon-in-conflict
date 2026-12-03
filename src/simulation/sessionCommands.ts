@@ -21,6 +21,7 @@ import { syncMoonHe3Stock } from './economy';
 import { getBuildingCenterPx, issueManualAttackOrder } from './combat';
 import type { PlanetWorldState } from './matchState';
 import { activateReactorOverclock, startTurretModeSwitch } from './reactorAndTurretMechanics';
+import { toggleManualBuildingRepair } from './repairAndHealing';
 import { toggleUnitsStealth } from './stealth';
 import {
   launchOrbitalMission,
@@ -276,6 +277,17 @@ export function cmdToggleSellBuilding(host: CommandHost, buildingId: number): vo
   else if (state === 'cancelled') host.notify('Gebäude-Abriss abgebrochen', 'info');
 }
 
+export function cmdToggleRepairBuilding(
+  host: CommandHost,
+  buildingId: number,
+  nowMs: number
+): void {
+  const b = host.getActiveWorld().buildings.find((item) => item.id === buildingId && item.owner === 'player');
+  if (!b) return;
+  const res = toggleManualBuildingRepair(b, host.economies.player, nowMs);
+  host.notify(res.reason, res.ok ? 'info' : 'danger');
+}
+
 export function cmdUpgradeBuilding(host: CommandHost, buildingId: number): void {
   const b = host.getActiveWorld().buildings.find((item) => item.id === buildingId && item.owner === 'player');
   if (!b) return;
@@ -285,6 +297,7 @@ export function cmdUpgradeBuilding(host: CommandHost, buildingId: number): void 
     host.planets.earth.buildings,
     host.planets.moon.buildings
   );
+  if (res.ok) host.syncEconomy('player');
   host.notify(res.reason, res.ok ? 'info' : 'danger');
 }
 
@@ -295,8 +308,13 @@ export function cmdBuyBuildingExtension(
 ): void {
   const b = host.getActiveWorld().buildings.find((item) => item.id === buildingId && item.owner === 'player');
   if (!b) return;
-  const res = purchaseBuildingExtension(b, extensionId, host.economies.player);
-  if (res.ok && extensionId === 'reactor_efficiency') {
+  const res = purchaseBuildingExtension(
+    b,
+    extensionId,
+    host.economies.player,
+    host.planets.moon.buildings
+  );
+  if (res.ok) {
     host.syncEconomy('player');
   }
   host.notify(res.reason, res.ok ? 'info' : 'danger');
@@ -347,7 +365,7 @@ export function cmdToggleSelectedUnitsStealth(host: CommandHost, enabled?: boole
   const world = host.getActiveWorld();
   const selected = host.getSelectedUnits();
   if (selected.length === 0) return;
-  const res = toggleUnitsStealth(selected, enabled);
+  const res = toggleUnitsStealth(selected, host.economies.player, enabled);
   if (res.ok) world.fog.player.dirty = true;
   host.notify(res.reason, res.ok ? 'info' : 'danger');
 }
@@ -363,7 +381,10 @@ export function cmdBuyTechUpgrade(
     host.planets.earth.buildings,
     host.planets.moon.buildings,
     host.getActiveWorld().planet,
-    buildingId
+    buildingId,
+    host.planets.earth.units,
+    host.planets.moon.units
   );
+  if (res.ok) host.syncEconomy('player');
   host.notify(res.reason, res.ok ? 'info' : 'danger');
 }

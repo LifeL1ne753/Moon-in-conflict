@@ -82,6 +82,7 @@ export function applyPlanetSnapshotToWorld(
     if (
       world.planet === state.activePlanet &&
       u.owner === 'player' &&
+      u.hp > 0 &&
       state.selectedUnitIds.has(u.id)
     ) {
       u.selected = true;

@@ -253,6 +253,8 @@ export function placeWallChain(
       footprint: makeFootprintAABB(seg.tile, 1, 1),
       hp: def.hp,
       maxHp: def.hp,
+      shield: 0,
+      maxShield: 0,
       status: 'constructing',
       level: 1,
       upgradingToLevel: null,

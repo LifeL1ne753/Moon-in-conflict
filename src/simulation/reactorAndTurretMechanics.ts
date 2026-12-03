@@ -112,6 +112,7 @@ export function describeReactorExtensions(
           : `+${pct2} % Basis-MW aktiv · +${pct3} % bei Ausbau auf St. 3`
         : `+${pct2} % MW auf St. 2, insgesamt +${pct3} % MW ab St. 3 (dauerhaft)`,
       costMetal: effCfg.costMetal,
+      costHe3: 0,
       installed: effInstalled,
       unlocked: effUnlock.unlocked,
       affordable: effAffordable,
@@ -125,6 +126,7 @@ export function describeReactorExtensions(
         ? 'Alle bestehenden & künftigen Reaktoren sind explosionssicher'
         : `Deaktiviert Reaktor-Explosion (${blastRadius}F · ${blastDmg} DMG) dauerhaft für alle Reaktoren`,
       costMetal: exCfg.costMetal,
+      costHe3: 0,
       installed: exInstalled,
       unlocked: exUnlock.unlocked,
       affordable: exAffordable,

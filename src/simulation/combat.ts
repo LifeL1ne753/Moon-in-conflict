@@ -1,5 +1,4 @@
 import {
-  BUILDINGS_CONFIG,
   getBuildingDefinition,
   getDamageMultiplier,
   getUnitDefinition,
@@ -31,7 +30,6 @@ import {
   findBestAutoTarget,
   findBlockingEnemyWallOnLine,
   getBuildingCenterPx,
-  repairAirUnitsNearAirfields,
   resolveManualTarget,
   type CombatTarget
 } from './combatTargeting';
@@ -41,6 +39,11 @@ import {
   resolveDestroyedEntities,
   WEAPON_FIRE_INTERVAL
 } from './combatWeapons';
+import {
+  updateManualBuildingRepairs,
+  updateRecruitmentBuildingHealing,
+  updateSelfHealingWalls
+} from './repairAndHealing';
 import { getUnitEffectiveSight, revealUnitByCombat } from './stealth';
 import { getTeamOfOwner } from './teams';
 import { rotateToward } from './units';
@@ -115,8 +118,9 @@ export function updatePlanetCombat(
   const he3Cfg = MAP_ECONOMY_CONFIG.economy.he3Boost;
   const lowPowerTurretMult = MAP_ECONOMY_CONFIG.economy.lowPowerTurretFireRateMult ?? 0.5;
 
-  repairAirUnitsNearAirfields(dtSec, ts, units, buildings);
-  repairSelfHealingWalls(dtSec, nowMs, planet, buildings, economies);
+  updateRecruitmentBuildingHealing(dtSec, nowMs, planet, units, buildings, economies, ts);
+  updateSelfHealingWalls(dtSec, nowMs, planet, buildings, economies);
+  updateManualBuildingRepairs(dtSec, nowMs, planet, buildings, economies);
   regeneratePlanetShields(dtSec, nowMs, planet, units, buildings, economies);
   updateWeaponSwitchTimers(dtSec, units, buildings, {
     onEconomyDirty: callbacks.onEconomyDirty,
@@ -348,41 +352,5 @@ export function updatePlanetCombat(
 
   for (let i = explosions.length - 1; i >= 0; i--) {
     if (nowMs - explosions[i].createdAt > explosions[i].durationMs) explosions.splice(i, 1);
-  }
-}
-
-/**
- * Selbstreparatur-Erweiterung für Schutzmauern auf Stufe 3:
- * Regeneriert langsam Max-HP/s (Standard 2 %/s) bei positiver Planeten-Energiebilanz,
- * pausiert für `combatDelaySec` (Standard 4 s) nach dem letzten Treffer.
- */
-function repairSelfHealingWalls(
-  dtSec: number,
-  nowMs: number,
-  planet: PlanetId,
-  buildings: BuildingEntity[],
-  economies: Record<OwnerId, PlayerEconomy>
-): void {
-  const cfg = BUILDINGS_CONFIG.upgradeRules.wall.selfRepairExtension;
-  const delayMs = cfg.combatDelaySec * 1000;
-
-  for (let i = 0; i < buildings.length; i++) {
-    const b = buildings[i];
-    if (
-      b.type !== 'wall' ||
-      b.status !== 'completed' ||
-      b.hp <= 0 ||
-      b.hp >= b.maxHp ||
-      (b.level ?? 1) < cfg.requiredLevel ||
-      !b.extensions?.includes('wall_self_repair')
-    ) {
-      continue;
-    }
-    if (nowMs - b.lastDamagedAtMs < delayMs) continue;
-    const pEnergy = economies[b.owner]?.planets[planet];
-    if (cfg.requiresPositiveEnergy && (!pEnergy || pEnergy.isLowPower || pEnergy.energyBalance < 0)) {
-      continue;
-    }
-    b.hp = Math.min(b.maxHp, b.hp + b.maxHp * cfg.healPercentMaxHpPerSec * dtSec);
   }
 }

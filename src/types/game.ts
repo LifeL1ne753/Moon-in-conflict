@@ -226,7 +226,13 @@ export type BuildingLevel = 1 | 2 | 3;
 export type BuildingExtensionId =
   | 'wall_self_repair'
   | 'reactor_efficiency'
-  | 'reactor_ex_protection';
+  | 'reactor_ex_protection'
+  | 'turret_ground_weapon_type'
+  | 'turret_aa_weapon_type'
+  | 'regen_radius_barracks'
+  | 'regen_radius_factory'
+  | 'regen_radius_airfield'
+  | 'regen_radius_spaceport';
 export type TurretCombatMode = 'ground' | 'air';
 
 export interface ProductionQueueItem {
@@ -285,6 +291,8 @@ export interface BuildingEntity {
   /** Reaktor-Overclocking (ab Stufe 3) */
   overclockRemainingSec?: number;
   overclockCooldownSec?: number;
+  /** Manuelle Gebäudereparatur (pausierbar; stoppt bei Beschuss oder Fe-Mangel) */
+  repairActive?: boolean;
   lastDamagedAtMs: number;
   lastAttackerUnitId: number | null;
   lastAttackerOwner?: OwnerId;
@@ -326,6 +334,10 @@ export interface PlayerEconomy {
   hqTechLevel: BuildingLevel;
   /** Globales Ex-Schutz-Upgrade: deaktiviert Reaktor-Explosion dauerhaft für alle Reaktoren des Spielers */
   reactorExplosionProtected?: boolean;
+  /** Globales Mauer-Selbstreparatur-Upgrade: gilt für alle eigenen Mauern */
+  wallSelfRepairUnlocked?: boolean;
+  /** Dauerhaft global freigeschaltete Gebäudeerweiterungen (Ex-Schutz, Mauern, Waffentyp, Regen-Radius) */
+  globalExtensions?: BuildingExtensionId[];
   /** Dauerhaft freigeschaltete Labor- & Einheiten-Upgrades */
   techUpgrades?: TechUpgradeId[];
   planets: Record<PlanetId, PlanetEnergyState>;

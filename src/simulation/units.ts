@@ -27,9 +27,11 @@ export function createUnit(
   planet: PlanetId,
   x: number,
   y: number,
-  angle = 0
+  angle = 0,
+  shieldsUnlocked = false
 ): UnitEntity {
   const def = getUnitDefinition(type);
+  const maxShield = shieldsUnlocked ? (def.shield ?? 0) : 0;
   return {
     id: nextUnitId++,
     type,
@@ -41,8 +43,8 @@ export function createUnit(
     turretAngle: angle,
     hp: def.hp,
     maxHp: def.hp,
-    shield: def.shield ?? 0,
-    maxShield: def.shield ?? 0,
+    shield: maxShield,
+    maxShield,
     weaponMode: def.canSwitchWeaponMode ? 'kinetic' : undefined,
     weaponTargetMode: null,
     weaponSwitchRemainingSec: 0,

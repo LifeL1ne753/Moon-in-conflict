@@ -61,6 +61,7 @@ import {
   cmdSwitchTurretMode,
   cmdToggleAutoHe3Orbital,
   cmdToggleHarvesterRespawn,
+  cmdToggleRepairBuilding,
   cmdToggleSelectedUnitsStealth,
   cmdToggleSellBuilding,
   cmdUnloadMetalOrbital,
@@ -171,7 +172,7 @@ export class GameSession implements ISimulationSession {
   }
 
   getSelectedUnits(): UnitEntity[] {
-    return this.getActiveWorld().units.filter((u) => u.selected);
+    return this.getActiveWorld().units.filter((u) => u.selected && u.hp > 0);
   }
 
   getSelectedBuilding(): BuildingEntity | null {
@@ -381,6 +382,7 @@ export class GameSession implements ISimulationSession {
   cancelQueue(buildingId: number, queueIndex: number): void { cmdCancelQueue(this, buildingId, queueIndex); }
   toggleHarvesterRespawn(buildingId: number): void { cmdToggleHarvesterRespawn(this, buildingId); }
   toggleSellBuilding(buildingId: number): void { cmdToggleSellBuilding(this, buildingId); }
+  toggleRepairBuilding(buildingId: number, nowMs: number): void { cmdToggleRepairBuilding(this, buildingId, nowMs); }
   upgradeBuilding(buildingId: number): void { cmdUpgradeBuilding(this, buildingId); }
   buyBuildingExtension(buildingId: number, extensionId: BuildingExtensionId): void {
     cmdBuyBuildingExtension(this, buildingId, extensionId);

@@ -5,6 +5,7 @@ import {
   startBuildingWeaponModeSwitch,
   startUnitsWeaponModeSwitch
 } from '../simulation/combatSystems';
+import { toggleManualBuildingRepair } from '../simulation/repairAndHealing';
 import { toggleUnitsStealth } from '../simulation/stealth';
 import type { OwnerId, PlanetId, PlayerEconomy, WeaponDamageMode } from '../types/game';
 import type { IntentExecutionHost, IntentValidationOutcome } from './intentHandlers';
@@ -70,6 +71,7 @@ export function handleToggleStealthIntent(
   host: IntentExecutionHost,
   owner: OwnerId,
   planet: PlanetId,
+  economy: PlayerEconomy,
   intent: Extract<PlayerIntent, { type: 'TOGGLE_STEALTH' }>
 ): IntentValidationOutcome {
   if (!Array.isArray(intent.unitIds) || intent.unitIds.length === 0) {
@@ -86,7 +88,7 @@ export function handleToggleStealthIntent(
   );
   if (owned.length === 0) return { ok: false, reason: 'Keine eigenen Einheiten gewählt' };
 
-  const res = toggleUnitsStealth(owned, intent.enabled);
+  const res = toggleUnitsStealth(owned, economy, intent.enabled);
   if (!res.ok) return { ok: false, reason: res.reason };
   world.fog[owner].dirty = true;
   host.refreshAllFog();
@@ -114,8 +116,32 @@ export function handleBuyTechUpgradeIntent(
     host.planets.earth.buildings,
     host.planets.moon.buildings,
     planet,
-    intent.buildingId
+    intent.buildingId,
+    host.planets.earth.units,
+    host.planets.moon.units
   );
+  if (!res.ok) return { ok: false, reason: res.reason };
+  host.syncEconomy(owner);
+  host.notifyOwner(owner, res.reason, 'info');
+  return { ok: true };
+}
+
+export function handleToggleRepairBuildingIntent(
+  host: IntentExecutionHost,
+  owner: OwnerId,
+  planet: PlanetId,
+  economy: PlayerEconomy,
+  intent: Extract<PlayerIntent, { type: 'TOGGLE_REPAIR_BUILDING' }>,
+  nowMs: number
+): IntentValidationOutcome {
+  if (!Number.isInteger(intent.buildingId)) {
+    return { ok: false, reason: 'Ungültige Gebäude-ID' };
+  }
+  const world = host.planets[planet];
+  const building = world.buildings.find((b) => b.id === intent.buildingId && b.owner === owner);
+  if (!building) return { ok: false, reason: 'Gebäude nicht gefunden' };
+
+  const res = toggleManualBuildingRepair(building, economy, nowMs);
   if (!res.ok) return { ok: false, reason: res.reason };
   host.notifyOwner(owner, res.reason, 'info');
   return { ok: true };

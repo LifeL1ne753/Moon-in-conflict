@@ -2,21 +2,26 @@ import {
   BUILDING_DISPLAY_NAMES,
   BUILDINGS_CONFIG,
   getBuildingDefinition,
+  PRODUCTION_BUILDINGS,
   type BuildingTypeId
 } from '../config';
 import type {
   BuildingEntity,
-  BuildingExtensionId,
   BuildingLevel,
   OwnerId,
-  PlanetId,
   PlayerEconomy
 } from '../types/game';
-import { getPlanetMetal, spendMetal, syncMoonHe3Stock } from './economy';
 import { computeBuildingMaxShield } from './combatSystems';
-import { describeReactorExtensions } from './reactorAndTurretMechanics';
+import { canAffordHe3, getPlanetMetal, spendHe3, spendMetal } from './economy';
+import { hasEnergyShieldsUnlocked } from './techUpgrades';
 
 export { findResponsibleZoneBuilding, isBuildZoneProvider } from '../map/zones';
+export {
+  ALL_BUILDING_EXTENSION_IDS,
+  describeBuildingExtensions,
+  purchaseBuildingExtension,
+  type BuildingExtensionSpec
+} from './buildingExtensions';
 
 export interface BuildingUpgradeSpec {
   currentLevel: BuildingLevel;
@@ -33,18 +38,6 @@ export interface BuildingUpgradeSpec {
   canStart: boolean;
   lockedReason: string | null;
   effectText: string;
-}
-
-export interface BuildingExtensionSpec {
-  id: BuildingExtensionId;
-  name: string;
-  description: string;
-  costMetal: number;
-  installed: boolean;
-  unlocked: boolean;
-  affordable: boolean;
-  canPurchase: boolean;
-  lockedReason: string | null;
 }
 
 export function isCommandBaseType(type: BuildingTypeId): boolean {
@@ -124,55 +117,10 @@ export function getBuildingTotalInvestedFe(building: BuildingEntity): number {
   const level = building.level ?? 1;
   if (level >= 2) total += getBuildingUpgradeCosts(building.type, 2).costMetal;
   if (level >= 3) total += getBuildingUpgradeCosts(building.type, 3).costMetal;
-  if (building.extensions?.includes('wall_self_repair')) {
-    total += BUILDINGS_CONFIG.upgradeRules.wall.selfRepairExtension.costMetal;
-  }
   if (building.extensions?.includes('reactor_efficiency')) {
     total += BUILDINGS_CONFIG.upgradeRules.reactor.efficiencyExtension.costMetal;
   }
   return total;
-}
-
-export function canAffordUpgradeHe3(
-  economy: PlayerEconomy,
-  costHe3: number,
-  planet: PlanetId
-): boolean {
-  if (costHe3 <= 0) return true;
-  if (planet === 'earth') return economy.he3Earth >= costHe3;
-  return economy.he3Moon >= costHe3 || economy.he3Earth >= costHe3;
-}
-
-function spendHe3ForUpgrade(
-  economy: PlayerEconomy,
-  costHe3: number,
-  planet: PlanetId,
-  moonBuildings: BuildingEntity[]
-): boolean {
-  if (costHe3 <= 0) return true;
-  if (planet === 'moon' && economy.he3Moon >= costHe3) {
-    let remaining = costHe3;
-    for (const b of moonBuildings) {
-      if (
-        b.owner === economy.owner &&
-        (b.type === 'he3_extractor' || b.type === 'moon_outpost') &&
-        b.status === 'completed' &&
-        b.storedHe3 > 0
-      ) {
-        const take = Math.min(b.storedHe3, remaining);
-        b.storedHe3 -= take;
-        remaining -= take;
-        if (remaining <= 0.001) break;
-      }
-    }
-    syncMoonHe3Stock(economy, moonBuildings);
-    return true;
-  }
-  if (economy.he3Earth >= costHe3) {
-    economy.he3Earth = Math.max(0, economy.he3Earth - costHe3);
-    return true;
-  }
-  return false;
 }
 
 export function describeBuildingUpgrade(
@@ -239,7 +187,7 @@ export function describeBuildingUpgrade(
   }
 
   const hasMetal = getPlanetMetal(economy, building.planet) >= costs.costMetal;
-  const hasHe3 = canAffordUpgradeHe3(economy, costs.costHe3, building.planet);
+  const hasHe3 = canAffordHe3(economy, costs.costHe3, building.planet);
   const affordable = hasMetal && hasHe3;
 
   let effectText = `HP ${building.maxHp} → ${nextMaxHp}`;
@@ -249,7 +197,7 @@ export function describeBuildingUpgrade(
         ? `HP ${building.maxHp} → ${nextMaxHp} · Raumhafen & Gebäude St. 2`
         : `HP ${building.maxHp} → ${nextMaxHp} · Gebäude St. 3`;
   } else if (building.type === 'wall' && nextLevel === 3) {
-    effectText = `HP ${building.maxHp} → ${nextMaxHp} · Schaltet Selbstreparatur frei`;
+    effectText = `HP ${building.maxHp} → ${nextMaxHp} · Schaltet globale Selbstreparatur frei`;
   } else if (building.type === 'reactor') {
     if (nextLevel === 2) {
       effectText = `HP ${building.maxHp} → ${nextMaxHp} · Schaltet Effizienz & Ex-Schutz frei`;
@@ -259,6 +207,8 @@ export function describeBuildingUpgrade(
         ? `HP ${building.maxHp} → ${nextMaxHp} · +25 % MW (Eff.) · Schaltet Overclocking frei`
         : `HP ${building.maxHp} → ${nextMaxHp} · Schaltet Overclocking frei`;
     }
+  } else if (PRODUCTION_BUILDINGS.includes(building.type) && nextLevel === 2) {
+    effectText = `HP ${building.maxHp} → ${nextMaxHp} · Schaltet 5F HP-Regen & Einheiten-Upgrades frei`;
   }
 
   return {
@@ -279,50 +229,6 @@ export function describeBuildingUpgrade(
   };
 }
 
-export function describeBuildingExtensions(
-  building: BuildingEntity,
-  economy: PlayerEconomy
-): BuildingExtensionSpec[] {
-  if (building.type === 'reactor') {
-    return describeReactorExtensions(building, economy);
-  }
-  if (building.type !== 'wall') return [];
-
-  const cfg = BUILDINGS_CONFIG.upgradeRules.wall.selfRepairExtension;
-  const installed = building.extensions?.includes('wall_self_repair') ?? false;
-  const level = building.level ?? 1;
-  const planetMetal = getPlanetMetal(economy, building.planet);
-  const affordable = planetMetal >= cfg.costMetal;
-
-  let unlocked = building.status === 'completed' && level >= cfg.requiredLevel;
-  let lockedReason: string | null = null;
-  if (building.status !== 'completed') {
-    unlocked = false;
-    lockedReason = 'Gebäude noch im Bau';
-  } else if (building.sellingRemainingSec !== null) {
-    unlocked = false;
-    lockedReason = 'Abriss aktiv';
-  } else if (level < cfg.requiredLevel) {
-    unlocked = false;
-    lockedReason = `Benötigt: Mauer Stufe ${cfg.requiredLevel}`;
-  }
-
-  const pctPerSec = Math.round(cfg.healPercentMaxHpPerSec * 100);
-  return [
-    {
-      id: 'wall_self_repair',
-      name: 'Selbstreparatur',
-      description: `+${pctPerSec} % Max-HP/s bei pos. Energie (${cfg.combatDelaySec} s nach Treffer)`,
-      costMetal: cfg.costMetal,
-      installed,
-      unlocked,
-      affordable,
-      canPurchase: !installed && unlocked && affordable,
-      lockedReason
-    }
-  ];
-}
-
 export function startBuildingUpgrade(
   building: BuildingEntity,
   economy: PlayerEconomy,
@@ -338,13 +244,15 @@ export function startBuildingUpgrade(
   if (!spec.unlocked) {
     return { ok: false, reason: spec.lockedReason ?? 'Ausbau derzeit nicht möglich' };
   }
-  if (spec.costMetal > 0 && !spendMetal(economy, spec.costMetal, building.planet)) {
+  if (spec.costMetal > 0 && getPlanetMetal(economy, building.planet) < spec.costMetal) {
     const feLabel = building.planet === 'moon' ? 'Mond-Fe' : 'Fe';
     return { ok: false, reason: `Nicht genug ${feLabel} (${spec.costMetal} Fe benötigt)` };
   }
-  if (spec.costHe3 > 0 && !spendHe3ForUpgrade(economy, spec.costHe3, building.planet, moonBuildings)) {
+  if (spec.costHe3 > 0 && !canAffordHe3(economy, spec.costHe3, building.planet)) {
     return { ok: false, reason: `Nicht genug ³He (${spec.costHe3} ³He benötigt)` };
   }
+  if (spec.costMetal > 0) spendMetal(economy, spec.costMetal, building.planet);
+  if (spec.costHe3 > 0) spendHe3(economy, spec.costHe3, building.planet, moonBuildings);
 
   building.upgradingToLevel = spec.nextLevel;
   building.upgradeProgressSec = 0;
@@ -365,17 +273,24 @@ export function completeBuildingUpgrade(
   const oldMaxHp = building.maxHp;
   const newMaxHp = computeBuildingMaxHp(building.type, newLevel);
   const hpGain = Math.max(0, newMaxHp - oldMaxHp);
-  const oldMaxShield = building.maxShield ?? 0;
-  const newMaxShield = computeBuildingMaxShield(building.type, newLevel);
-  const shieldGain = Math.max(0, newMaxShield - oldMaxShield);
 
   building.level = newLevel;
   building.maxHp = newMaxHp;
   building.hp = Math.min(newMaxHp, building.hp + hpGain);
-  if (newMaxShield > 0) {
-    building.maxShield = newMaxShield;
-    building.shield = Math.min(newMaxShield, (building.shield ?? 0) + shieldGain);
+
+  if (hasEnergyShieldsUnlocked(economy)) {
+    const oldMaxShield = building.maxShield ?? 0;
+    const newMaxShield = computeBuildingMaxShield(building.type, newLevel);
+    const shieldGain = Math.max(0, newMaxShield - oldMaxShield);
+    if (newMaxShield > 0) {
+      building.maxShield = newMaxShield;
+      building.shield = Math.min(newMaxShield, (building.shield ?? 0) + shieldGain);
+    }
+  } else {
+    building.maxShield = 0;
+    building.shield = 0;
   }
+
   building.upgradingToLevel = null;
   building.upgradeProgressSec = 0;
   building.upgradeTimeSec = 0;
@@ -385,41 +300,4 @@ export function completeBuildingUpgrade(
   }
 
   return newLevel;
-}
-
-export function purchaseBuildingExtension(
-  building: BuildingEntity,
-  extensionId: BuildingExtensionId,
-  economy: PlayerEconomy
-): { ok: boolean; reason: string } {
-  const specs = describeBuildingExtensions(building, economy);
-  const spec = specs.find((s) => s.id === extensionId);
-  if (!spec) {
-    return { ok: false, reason: 'Erweiterung für dieses Gebäude nicht verfügbar' };
-  }
-  if (spec.installed) {
-    return { ok: false, reason: `${spec.name} ist bereits installiert` };
-  }
-  if (!spec.unlocked) {
-    return { ok: false, reason: spec.lockedReason ?? 'Voraussetzung nicht erfüllt' };
-  }
-  if (!spendMetal(economy, spec.costMetal, building.planet)) {
-    const feLabel = building.planet === 'moon' ? 'Mond-Fe' : 'Fe';
-    return { ok: false, reason: `Nicht genug ${feLabel} (${spec.costMetal} Fe benötigt)` };
-  }
-
-  if (extensionId === 'reactor_ex_protection') {
-    economy.reactorExplosionProtected = true;
-    return {
-      ok: true,
-      reason: 'Ex-Schutz-Upgrade aktiv – alle Reaktoren sind dauerhaft explosionssicher'
-    };
-  }
-
-  if (!building.extensions) building.extensions = [];
-  building.extensions.push(extensionId);
-  return {
-    ok: true,
-    reason: `${spec.name} für ${BUILDING_DISPLAY_NAMES[building.type]} aktiviert`
-  };
 }

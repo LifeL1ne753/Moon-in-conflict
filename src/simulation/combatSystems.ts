@@ -14,18 +14,28 @@ import type {
   WeaponDamageMode
 } from '../types/game';
 import { getPlanetMetal, spendMetal } from './economy';
-import { hasTechUpgrade } from './techUpgrades';
+import {
+  hasEnergyShieldsUnlocked,
+  hasTechUpgrade,
+  hasTurretWeaponTypeExtension
+} from './techUpgrades';
 
 export {
   describeTechUpgradesForBuilding,
   getEffectiveUnitCost,
   getUnitFirepowerMultiplier,
+  hasEnergyShieldsUnlocked,
+  hasGlobalBuildingExtension,
+  hasRecruitmentRegenExtension,
+  hasStealthUnlocked,
   hasTechUpgrade,
+  hasTurretWeaponTypeExtension,
   purchaseTechUpgrade,
   type TechUpgradeSpec
 } from './techUpgrades';
 
 export interface BuildingWeaponModeSwitchSpec {
+  extensionUnlocked: boolean;
   currentMode: WeaponDamageMode;
   nextMode: WeaponDamageMode;
   targetMode: WeaponDamageMode | null;
@@ -144,8 +154,21 @@ export function regeneratePlanetShields(
 
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
+    if (u.hp <= 0) continue;
+    const econ = economies[u.owner];
+    if (!hasEnergyShieldsUnlocked(econ)) {
+      if ((u.maxShield ?? 0) !== 0 || (u.shield ?? 0) !== 0) {
+        u.maxShield = 0;
+        u.shield = 0;
+      }
+      continue;
+    }
+    const baseShield = getUnitDefinition(u.type).shield ?? 0;
+    if (baseShield <= 0) continue;
+    if ((u.maxShield ?? 0) !== baseShield) {
+      u.maxShield = baseShield;
+    }
     const maxS = u.maxShield ?? 0;
-    if (maxS <= 0 || u.hp <= 0) continue;
     const curS = u.shield ?? 0;
     if (curS >= maxS || nowMs - u.lastDamagedAtMs < delayMs) continue;
     u.shield = Math.min(maxS, curS + maxS * cfg.regenPercentPerSec * dtSec);
@@ -153,13 +176,26 @@ export function regeneratePlanetShields(
 
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
-    const maxS = b.maxShield ?? 0;
-    if (maxS <= 0 || b.status !== 'completed' || b.hp <= 0) continue;
+    if (b.hp <= 0) continue;
+    const econ = economies[b.owner];
+    if (!hasEnergyShieldsUnlocked(econ)) {
+      if ((b.maxShield ?? 0) !== 0 || (b.shield ?? 0) !== 0) {
+        b.maxShield = 0;
+        b.shield = 0;
+      }
+      continue;
+    }
+    if (b.status !== 'completed') continue;
+    const expectedMax = computeBuildingMaxShield(b.type, b.level ?? 1);
+    if (expectedMax <= 0) continue;
+    if ((b.maxShield ?? 0) !== expectedMax) {
+      b.maxShield = expectedMax;
+    }
     const curS = b.shield ?? 0;
-    if (curS >= maxS || nowMs - b.lastDamagedAtMs < delayMs) continue;
-    const pEnergy = economies[b.owner]?.planets[planet];
+    if (curS >= expectedMax || nowMs - b.lastDamagedAtMs < delayMs) continue;
+    const pEnergy = econ?.planets[planet];
     if (pEnergy?.isLowPower) continue;
-    b.shield = Math.min(maxS, curS + maxS * cfg.regenPercentPerSec * dtSec);
+    b.shield = Math.min(expectedMax, curS + expectedMax * cfg.regenPercentPerSec * dtSec);
   }
 }
 
@@ -170,6 +206,7 @@ export function describeBuildingWeaponModeSwitch(
   if (!canBuildingSwitchWeaponMode(building)) return null;
   const cfg = BUILDINGS_CONFIG.upgradeRules.turretWeaponModes;
   const def = getBuildingDefinition(building.type);
+  const extensionUnlocked = hasTurretWeaponTypeExtension(economy, building.type);
   const currentMode = getEffectiveWeaponMode(building);
   const nextMode: WeaponDamageMode = currentMode === 'kinetic' ? 'energy' : 'kinetic';
   const switchRemainingSec = Math.max(0, building.weaponSwitchRemainingSec ?? 0);
@@ -180,10 +217,12 @@ export function describeBuildingWeaponModeSwitch(
   let lockedReason: string | null = null;
   if (building.status !== 'completed') lockedReason = 'Turm noch im Bau';
   else if (building.sellingRemainingSec !== null) lockedReason = 'Abriss aktiv';
+  else if (!extensionUnlocked) lockedReason = 'Benötigt Erweiterung: Waffentyp (³He)';
   else if (switchRemainingSec > 0) lockedReason = `Umrüstung läuft (${switchRemainingSec.toFixed(1)}s)`;
   else if (cooldownRemainingSec > 0) lockedReason = `Waffen-Cooldown (${Math.ceil(cooldownRemainingSec)}s)`;
 
   return {
+    extensionUnlocked,
     currentMode,
     nextMode,
     targetMode,
@@ -194,7 +233,7 @@ export function describeBuildingWeaponModeSwitch(
     switchCostFe: cfg.switchCostFe,
     energyExtraMw: def.energyModeExtraMw ?? cfg.energyModeExtraMw,
     affordable,
-    canSwitch: lockedReason === null && affordable,
+    canSwitch: extensionUnlocked && lockedReason === null && affordable,
     lockedReason
   };
 }

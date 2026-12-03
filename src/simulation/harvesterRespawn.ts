@@ -7,6 +7,7 @@ import type {
   UnitEntity
 } from '../types/game';
 import { findFreeAdjacentTile } from './buildings';
+import { hasEnergyShieldsUnlocked } from './combatSystems';
 import { spendMetal } from './economy';
 import { findBestDepositForRefinery } from './harvesterRouting';
 import { createUnit } from './units';
@@ -17,7 +18,8 @@ import { createUnit } from './units';
 export function spawnHarvesterForRefinery(
   refinery: BuildingEntity,
   map: GameMapData,
-  units: UnitEntity[]
+  units: UnitEntity[],
+  economy?: PlayerEconomy
 ): UnitEntity | null {
   const nearestDeposit = findBestDepositForRefinery(refinery, map, units);
   const hintWorld = nearestDeposit
@@ -35,7 +37,9 @@ export function spawnHarvesterForRefinery(
     refinery.owner,
     'earth',
     (spawnTile.tx + 0.5) * map.tileSize,
-    (spawnTile.ty + 0.5) * map.tileSize
+    (spawnTile.ty + 0.5) * map.tileSize,
+    0,
+    hasEnergyShieldsUnlocked(economy)
   );
 
   unit.harvester = {
@@ -102,7 +106,7 @@ export function updateRefineryAutoRespawn(
     b.harvesterRespawnTimer += dtSec * prodMult;
 
     if (b.harvesterRespawnTimer >= respawnTimeSec && spendMetal(econ, respawnCost, 'earth')) {
-      const spawned = spawnHarvesterForRefinery(b, map, units);
+      const spawned = spawnHarvesterForRefinery(b, map, units, econ);
       if (!spawned) {
         econ.metalEarth += respawnCost;
         b.harvesterRespawnTimer = respawnTimeSec - 0.5;

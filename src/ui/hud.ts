@@ -339,11 +339,12 @@ export class HudController {
     economy: PlayerEconomy,
     activePlanet: PlanetId,
     hasMoonOutpost = false,
-    allBuildings: BuildingEntity[] = []
+    allBuildings: BuildingEntity[] = [],
+    nowMs = performance.now()
   ): void {
     if (selectedBuilding) {
       this.selectedUnitsPanel.clear();
-      this.renderBuildingSelection(selectedBuilding, economy, activePlanet, allBuildings);
+      this.renderBuildingSelection(selectedBuilding, economy, activePlanet, allBuildings, nowMs);
       return;
     }
 
@@ -372,7 +373,7 @@ export class HudController {
       return;
     }
 
-    const unitCtxKey = buildUnitContextKey(selectedUnits, economy, hasMoonOutpost);
+    const unitCtxKey = buildUnitContextKey(selectedUnits, economy, hasMoonOutpost, allBuildings);
     if (unitCtxKey !== this.lastContextKey) {
       this.lastContextKey = unitCtxKey;
       renderUnitContextActions(
@@ -380,7 +381,8 @@ export class HudController {
         selectedUnits,
         economy,
         this.callbacks,
-        hasMoonOutpost
+        hasMoonOutpost,
+        allBuildings
       );
     }
   }
@@ -396,7 +398,8 @@ export class HudController {
     building: BuildingEntity,
     economy: PlayerEconomy,
     activePlanet: PlanetId,
-    allBuildings: BuildingEntity[]
+    allBuildings: BuildingEntity[],
+    nowMs: number
   ): void {
     this.btnDeselect.disabled = false;
     this.selectionCountBadge.classList.add('hidden');
@@ -414,10 +417,10 @@ export class HudController {
         : `${name} (Stufe ${building.level ?? 1})`;
     this.selectionMeta.textContent = formatBuildingSelectionMeta(building, economy, activePlanet);
 
-    const contextKey = buildBuildingContextKey(building, economy);
+    const contextKey = buildBuildingContextKey(building, economy, nowMs);
     if (contextKey !== this.lastContextKey) {
       this.lastContextKey = contextKey;
-      renderBuildingContextActions(this.contextActions, building, economy, this.callbacks);
+      renderBuildingContextActions(this.contextActions, building, economy, this.callbacks, nowMs);
     }
 
     this.recruitment.sync(building, economy);

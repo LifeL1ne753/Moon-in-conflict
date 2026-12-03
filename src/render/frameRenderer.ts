@@ -79,6 +79,7 @@ export class BattlefieldRenderer {
         opponent: Boolean(session.economies.opponent.reactorExplosionProtected),
         opponent2: Boolean(session.economies.opponent2.reactorExplosionProtected)
       },
+      ownerEconomies: session.economies,
       playerFog: world.fog.player,
       revealEnemyMoonHq
     });

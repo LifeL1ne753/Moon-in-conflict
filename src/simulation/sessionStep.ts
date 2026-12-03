@@ -86,7 +86,9 @@ export function runSessionStep(
   for (const world of [earth, moon]) {
     updateBuildings(dtSec, world.map, world.buildings, world.units, ctx.economies, world.pathfinder, {
       onBuildingCompleted: (b) => {
-        if (b.type === 'metal_refinery') spawnHarvesterForRefinery(b, world.map, world.units);
+        if (b.type === 'metal_refinery') {
+          spawnHarvesterForRefinery(b, world.map, world.units, ctx.economies[b.owner]);
+        }
         emitNotify(b.owner, `Fertiggestellt: ${BUILDING_DISPLAY_NAMES[b.type]}`, 'info');
       },
       onBuildingUpgraded: (b, newLevel) => {

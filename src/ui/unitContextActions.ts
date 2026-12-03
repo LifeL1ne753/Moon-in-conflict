@@ -10,14 +10,16 @@ import {
   canUnitSwitchWeaponMode,
   getEffectiveWeaponMode,
   getUnitFirepowerMultiplier,
+  hasStealthUnlocked,
   hasTechUpgrade
 } from '../simulation/combatSystems';
 import { getPlanetMetal } from '../simulation/economy';
 import { HARVESTER_STATE_LABELS } from '../simulation/harvester';
 import { canUnitStealth } from '../simulation/stealth';
 import { formatSupplyCargoLabel } from '../simulation/teamSupply';
+import { hasRequiredBuildingForTechUpgrade } from '../simulation/techUpgrades';
 import { getTransportCapacityInfo } from '../simulation/transport';
-import type { PlayerEconomy, UnitEntity, WeaponDamageMode } from '../types/game';
+import type { BuildingEntity, PlayerEconomy, UnitEntity, WeaponDamageMode } from '../types/game';
 import { renderOrbitalContextButtons } from './orbitalUnitContextActions';
 
 /**
@@ -123,7 +125,8 @@ export interface UnitContextCallbacks {
 export function buildUnitContextKey(
   selectedUnits: UnitEntity[],
   economy: PlayerEconomy,
-  hasMoonOutpost = false
+  hasMoonOutpost = false,
+  allBuildings: BuildingEntity[] = []
 ): string {
   if (selectedUnits.length === 0) return '';
   const first = selectedUnits[0];
@@ -148,12 +151,14 @@ export function buildUnitContextKey(
     first.planet,
     stealthUnits.length,
     stealthOnCount,
+    hasStealthUnlocked(economy) ? 'st1' : 'st0',
     switchUnits.length,
     energyCount,
     Math.ceil(maxSwRem * 2),
     Math.ceil(maxSwCd),
     hasTechUpgrade(economy, 'energy_weapons') ? 'ew1' : 'ew0',
     hasTechUpgrade(economy, 'vehicle_transport') ? 'vt1' : 'vt0',
+    hasRequiredBuildingForTechUpgrade('vehicle_transport', 'player', allBuildings) ? 'vtr1' : 'vtr0',
     cap?.usedSlots ?? 0,
     orb?.hasMoonHqKit ? 'kit' : '-',
     orb?.he3Cargo ?? 0,
@@ -172,7 +177,8 @@ export function renderUnitContextActions(
   selectedUnits: UnitEntity[],
   economy: PlayerEconomy,
   callbacks: UnitContextCallbacks,
-  hasMoonOutpost = false
+  hasMoonOutpost = false,
+  allBuildings: BuildingEntity[] = []
 ): void {
   if (selectedUnits.length === 0) {
     container.classList.add('hidden');
@@ -211,17 +217,28 @@ export function renderUnitContextActions(
     container.appendChild(btn);
   };
 
-  // 1. Tarnmodus-Umschalter für Aufklärer & Buggy
+  // 1. Tarnmodus-Umschalter für Aufklärer & Buggy (ab Kaserne/Fabrik Stufe 2 freischaltbar)
   if (stealthUnits.length > 0) {
-    const anyUnstealthed = stealthUnits.some((u) => !u.stealthed);
-    const allStealthed = !anyUnstealthed;
-    addBtn(
-      allStealthed ? 'Tarnmodus: AN' : 'Tarnmodus: AUS',
-      allStealthed ? 'btn-stealth-on' : 'btn-stealth-off',
-      false,
-      () => callbacks.onToggleStealth(anyUnstealthed),
-      'Langsamer, +4 Sichtfeld, kein Auto-Angriff, erkennt getarnte Feinde auf 6 F'
-    );
+    const stealthUnlocked = hasStealthUnlocked(economy);
+    if (!stealthUnlocked) {
+      addBtn(
+        'Tarnmodus (St. 2 Upgrade nötig)',
+        'btn-weapon-locked',
+        true,
+        () => {},
+        'Tarnmodus in Kaserne oder Fahrzeugfabrik ab Stufe 2 freischalten'
+      );
+    } else {
+      const anyUnstealthed = stealthUnits.some((u) => !u.stealthed);
+      const allStealthed = !anyUnstealthed;
+      addBtn(
+        allStealthed ? 'Tarnmodus: AN' : 'Tarnmodus: AUS',
+        allStealthed ? 'btn-stealth-on' : 'btn-stealth-off',
+        false,
+        () => callbacks.onToggleStealth(anyUnstealthed),
+        'Langsamer, +4 Sichtfeld, kein Auto-Angriff, erkennt getarnte Feinde auf 6 F'
+      );
+    }
   }
 
   // 2. Kinetik / Energie-Waffenwechsel für Kampfeinheiten
@@ -291,19 +308,36 @@ export function renderUnitContextActions(
     );
     if (single.type === 'tactical_dropship' && !hasTechUpgrade(economy, 'vehicle_transport')) {
       const vt = getTechUpgradeDefinition('vehicle_transport');
+      const hasReqBuilding = hasRequiredBuildingForTechUpgrade(
+        'vehicle_transport',
+        'player',
+        allBuildings
+      );
       const affordable = getPlanetMetal(economy, single.planet) >= vt.costMetal;
       addBtn(
-        `Fahrzeugtransport (${vt.costMetal} Fe)`,
-        'btn-orbital-action',
-        !affordable,
+        hasReqBuilding
+          ? `Fahrzeugtransport (${vt.costMetal} Fe)`
+          : 'Fahrzeugtransport (Flugfeld/Raumh. St. 2)',
+        hasReqBuilding ? 'btn-orbital-action' : 'btn-weapon-locked',
+        !hasReqBuilding || !affordable,
         () => callbacks.onBuyTechUpgrade('vehicle_transport'),
-        vt.description
+        hasReqBuilding
+          ? vt.description
+          : 'Benötigt Flugfeld oder Raumhafen auf Stufe 2'
       );
     }
     return;
   }
 
   if (single.type === 'orbital_transporter' && single.orbital) {
-    renderOrbitalContextButtons(single, cap, economy, callbacks, hasMoonOutpost, addBtn);
+    renderOrbitalContextButtons(
+      single,
+      cap,
+      economy,
+      callbacks,
+      hasMoonOutpost,
+      addBtn,
+      allBuildings
+    );
   }
 }

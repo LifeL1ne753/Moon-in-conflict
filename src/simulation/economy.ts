@@ -57,6 +57,8 @@ export function createPlayerEconomy(owner: OwnerId): PlayerEconomy {
     recentOreMetalPerSec: 0,
     hqTechLevel: 1,
     reactorExplosionProtected: false,
+    wallSelfRepairUnlocked: false,
+    globalExtensions: [],
     techUpgrades: [],
     planets: {
       earth: createEmptyPlanetEnergy(),
@@ -369,6 +371,49 @@ export function refundMetal(
 ): void {
   if (planet === 'earth') economy.metalEarth += amount;
   else economy.metalMoon += amount;
+}
+
+export function canAffordHe3(
+  economy: PlayerEconomy,
+  costHe3: number,
+  planet: PlanetId = 'earth'
+): boolean {
+  if (costHe3 <= 0) return true;
+  if (planet === 'earth') return economy.he3Earth >= costHe3;
+  return economy.he3Moon >= costHe3 || economy.he3Earth >= costHe3;
+}
+
+export function spendHe3(
+  economy: PlayerEconomy,
+  costHe3: number,
+  planet: PlanetId,
+  moonBuildings: BuildingEntity[]
+): boolean {
+  if (costHe3 <= 0) return true;
+  if (planet === 'moon' && economy.he3Moon >= costHe3) {
+    let remaining = costHe3;
+    for (const b of moonBuildings) {
+      if (
+        b.owner === economy.owner &&
+        (b.type === 'he3_extractor' || b.type === 'moon_outpost') &&
+        b.status === 'completed' &&
+        b.hp > 0 &&
+        b.storedHe3 > 0
+      ) {
+        const take = Math.min(b.storedHe3, remaining);
+        b.storedHe3 -= take;
+        remaining -= take;
+        if (remaining <= 0.001) break;
+      }
+    }
+    syncMoonHe3Stock(economy, moonBuildings);
+    return true;
+  }
+  if (economy.he3Earth >= costHe3) {
+    economy.he3Earth = Math.max(0, economy.he3Earth - costHe3);
+    return true;
+  }
+  return false;
 }
 
 export function addMetal(

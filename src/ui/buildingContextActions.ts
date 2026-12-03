@@ -10,7 +10,11 @@ import { getBuildingTotalInvestedFe } from '../simulation/buildingUpgrades';
 import {
   getEffectiveWeaponMode,
   getTurretWeaponModeExtraMw,
-  hasTechUpgrade
+  hasEnergyShieldsUnlocked,
+  hasGlobalBuildingExtension,
+  hasRecruitmentRegenExtension,
+  hasTechUpgrade,
+  hasTurretWeaponTypeExtension
 } from '../simulation/combatSystems';
 import {
   computeReactorEffectiveEnergy,
@@ -22,6 +26,7 @@ import {
   getEffectiveTurretMode,
   getTurretModeWeaponSpec
 } from '../simulation/reactorAndTurretMechanics';
+import { describeManualBuildingRepair } from '../simulation/repairAndHealing';
 import type {
   BuildingEntity,
   BuildingExtensionId,
@@ -65,14 +70,18 @@ export function formatBuildingSelectionMeta(
     (building.maxShield ?? 0) > 0
       ? ` · Schild ${Math.ceil(building.shield ?? 0)}/${building.maxShield}`
       : '';
-  const hpText = `St. ${level}/3 · HP ${Math.ceil(building.hp)}/${building.maxHp}${shieldText}${upgradeNote}`;
+  const repairNote = building.repairActive ? ' · Reparatur AKTIV' : '';
+  const hpText = `St. ${level}/3 · HP ${Math.ceil(building.hp)}/${building.maxHp}${shieldText}${upgradeNote}${repairNote}`;
 
   if (building.status === 'constructing') {
     return `Bauzeit ${building.buildTimeSec}s${pEnergy.isLowPower ? ' (Energiemangel: -25 % Bau)' : ''} · ${hpText}`;
   }
   if (getProducibleUnitsForBuilding(building.type).length > 0) {
     const lowNote = pEnergy.isLowPower ? ' · Energiemangel: -50 % Rekrutierung' : '';
-    return `${hpText} · ${energyLabel}${lowNote} · Kurzes Tippen auf Karte setzt Sammelpunkt`;
+    const regenNote = hasRecruitmentRegenExtension(economy, building.type)
+      ? ' · HP-Regen 5F AKTIV'
+      : '';
+    return `${hpText} · ${energyLabel}${lowNote}${regenNote} · Kurzes Tippen auf Karte setzt Sammelpunkt`;
   }
   if (building.type === 'metal_refinery') {
     const harvStatus = building.harvesterId
@@ -90,13 +99,14 @@ export function formatBuildingSelectionMeta(
     return `${hpText} · ${energyLabel} · Lager: ${Math.floor(building.storedHe3)} ³He · Katapult in ${nextPodSec}s${lowNote}`;
   }
   if (building.type === 'fusion_reactor') {
-    const energyResearch = hasTechUpgrade(economy, 'energy_weapons')
-      ? 'Energiewaffen (Einheiten) AKTIV'
-      : 'Schaltet Energiewaffen & Upgrades frei';
+    const shieldStatus = hasEnergyShieldsUnlocked(economy) ? 'Schilde AN' : 'Schilde AUS';
+    const weaponStatus = hasTechUpgrade(economy, 'energy_weapons')
+      ? 'Energiewaffen AN'
+      : 'Energiewaffen AUS';
     const fusionStatus = economy.he3BoostActive
       ? '³He-Boost AKTIV (+25 % Reaktor-MW · +30 % Turm-Feuerrate)'
       : 'Grundbetrieb +20 MW';
-    return `${hpText} · ${energyLabel} · ${energyResearch} · ${fusionStatus}`;
+    return `${hpText} · ${energyLabel} · ${shieldStatus} · ${weaponStatus} · ${fusionStatus}`;
   }
   if (building.type === 'reactor') {
     const extras: string[] = [];
@@ -129,14 +139,16 @@ export function formatBuildingSelectionMeta(
         : switchCd > 0
           ? `Modus: ${modeLabel} · Umschalt-CD ${Math.ceil(switchCd)}s`
           : `Modus: ${modeLabel}`;
+    const wUnlocked = hasTurretWeaponTypeExtension(economy, building.type);
     const wMode = getEffectiveWeaponMode(building);
     const wRem = building.weaponSwitchRemainingSec ?? 0;
-    const weaponTag =
-      wRem > 0
-        ? `Waffe → ${building.weaponTargetMode === 'energy' ? 'Energie' : 'Kinetik'} (${wRem.toFixed(1)}s)`
+    const weaponTag = !wUnlocked
+      ? 'Waffentyp: Kinetik (Erw. ³He)'
+      : wRem > 0
+        ? `Waffentyp → ${building.weaponTargetMode === 'energy' ? 'Energie' : 'Kinetik'} (${wRem.toFixed(1)}s)`
         : wMode === 'energy'
-          ? `Energie (+${extraWeaponMw} MW)`
-          : 'Kinetik';
+          ? `Waffentyp: Energie (+${extraWeaponMw} MW)`
+          : 'Waffentyp: Kinetik';
     const fireEnergy = building.isFiring
       ? `${effectiveDisplayEnergy - spike} MW (FEUERT +${spike} MW)`
       : `${energyLabel} (+${spike} MW im Feuer)`;
@@ -144,11 +156,11 @@ export function formatBuildingSelectionMeta(
     return `${hpText} · ${modeStatus} · ${weaponTag} · ${fireEnergy} · RW ${modeSpec.range}F${lowPowerNote}`;
   }
   if (building.type === 'wall') {
-    const hasSelfRepair = building.extensions?.includes('wall_self_repair') ?? false;
+    const hasSelfRepair = hasGlobalBuildingExtension(economy, 'wall_self_repair');
     const repairText = hasSelfRepair
       ? pEnergy.isLowPower
         ? ' · Selbstreparatur pausiert (Energiemangel)'
-        : ' · Selbstreparatur AKTIV (+2 %/s)'
+        : ' · Globale Selbstreparatur AKTIV'
       : '';
     return `${hpText} · 0 MW · Blockiert Bodentruppen & lenkt Bodenfeuer um${repairText}`;
   }
@@ -172,6 +184,7 @@ export interface BuildingContextCallbacks {
   onCancelQueueItem: (buildingId: number, queueIndex: number) => void;
   onToggleHarvesterRespawn: (buildingId: number) => void;
   onToggleSellBuilding: (buildingId: number) => void;
+  onToggleRepairBuilding: (buildingId: number) => void;
   onUpgradeBuilding: (buildingId: number) => void;
   onBuyBuildingExtension: (buildingId: number, extensionId: BuildingExtensionId) => void;
   onActivateReactorOverclock: (buildingId: number) => void;
@@ -184,11 +197,19 @@ export interface BuildingContextCallbacks {
  * Schlüssel ausschließlich für die festen unteren Gebäude-Schaltflächen (ohne Warteschlangen-Fortschritt),
  * damit Rekrutierungsbuttons beim Hinzufügen oder Trainieren weder verrutschen noch neu gebaut werden.
  */
-export function buildBuildingContextKey(building: BuildingEntity, economy: PlayerEconomy): string {
+export function buildBuildingContextKey(
+  building: BuildingEntity,
+  economy: PlayerEconomy,
+  nowMs: number
+): string {
   const sellKey = building.sellingRemainingSec !== null ? building.sellingRemainingSec.toFixed(0) : '-';
   const planetMetal = getPlanetMetal(economy, building.planet);
   const extCount = building.extensions?.length ?? 0;
-  return `B|${building.id}|${building.status}|${building.level ?? 1}|${extCount}|${building.autoRespawnEnabled}|${sellKey}|${Math.floor(planetMetal / 20)}`;
+  const repairSpec = describeManualBuildingRepair(building, economy, nowMs);
+  const repairKey = repairSpec
+    ? `${repairSpec.active ? 1 : 0}:${repairSpec.canToggle ? 1 : 0}:${Math.ceil(repairSpec.combatCooldownSec)}:${Math.ceil(repairSpec.estimatedRemainingFe / 5)}`
+    : '-';
+  return `B|${building.id}|${building.status}|${building.level ?? 1}|${extCount}|${building.autoRespawnEnabled}|${sellKey}|${repairKey}|${Math.floor(planetMetal / 20)}`;
 }
 
 /**
@@ -214,13 +235,37 @@ export function buildProductionQueueKey(building: BuildingEntity): string {
 export function renderBuildingContextActions(
   container: HTMLElement,
   building: BuildingEntity,
-  _economy: PlayerEconomy,
-  callbacks: BuildingContextCallbacks
+  economy: PlayerEconomy,
+  callbacks: BuildingContextCallbacks,
+  nowMs: number
 ): void {
   const def = getBuildingDefinition(building.type);
   container.innerHTML = '';
 
   let hasAny = false;
+
+  const repairSpec = describeManualBuildingRepair(building, economy, nowMs);
+  if (repairSpec) {
+    const repairBtn = document.createElement('button');
+    repairBtn.type = 'button';
+    repairBtn.className = repairSpec.active
+      ? 'hud-btn btn-repair-active'
+      : repairSpec.canToggle
+        ? 'hud-btn btn-repair'
+        : 'hud-btn btn-repair-locked';
+    repairBtn.disabled = !repairSpec.canToggle;
+    repairBtn.textContent = repairSpec.active
+      ? `Reparatur pausieren (~${repairSpec.estimatedRemainingFe} Fe)`
+      : repairSpec.combatCooldownSec > 0
+        ? `Reparieren (Beschuss ${Math.ceil(repairSpec.combatCooldownSec)}s)`
+        : `Reparieren (~${repairSpec.estimatedRemainingFe} Fe)`;
+    repairBtn.title = repairSpec.active
+      ? 'Erneut klicken zum Pausieren · Stoppt automatisch bei Beschuss (4 s) oder Fe-Mangel'
+      : 'Manuelle Gebäudereparatur (75 % Gebäudepreis für 100 % HP · pausierbar · 4 s nach Beschuss)';
+    repairBtn.addEventListener('click', () => callbacks.onToggleRepairBuilding(building.id));
+    container.appendChild(repairBtn);
+    hasAny = true;
+  }
 
   if (building.type === 'metal_refinery' && building.status === 'completed') {
     const toggleBtn = document.createElement('button');

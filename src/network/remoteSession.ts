@@ -119,7 +119,7 @@ export class RemoteGameSession implements ISimulationSession {
   }
 
   getSelectedUnits(): UnitEntity[] {
-    return this.getActiveWorld().units.filter((u) => u.selected);
+    return this.getActiveWorld().units.filter((u) => u.selected && u.hp > 0);
   }
 
   getSelectedBuilding(): BuildingEntity | null {
@@ -403,6 +403,7 @@ export class RemoteGameSession implements ISimulationSession {
   cancelQueue(buildingId: number, queueIndex: number): void { this.wsClient.sendIntent(this.activePlanet, { type: 'CANCEL_PRODUCTION', buildingId, queueIndex }); }
   toggleHarvesterRespawn(buildingId: number): void { this.wsClient.sendIntent(this.activePlanet, { type: 'TOGGLE_RESPAWN', buildingId }); }
   toggleSellBuilding(buildingId: number): void { this.wsClient.sendIntent(this.activePlanet, { type: 'SELL_BUILDING', buildingId }); }
+  toggleRepairBuilding(buildingId: number, _nowMs: number): void { this.wsClient.sendIntent(this.activePlanet, { type: 'TOGGLE_REPAIR_BUILDING', buildingId }); }
   upgradeBuilding(buildingId: number): void { this.wsClient.sendIntent(this.activePlanet, { type: 'UPGRADE_BUILDING', buildingId }); }
   buyBuildingExtension(buildingId: number, extensionId: BuildingExtensionId): void {
     this.wsClient.sendIntent(this.activePlanet, { type: 'BUY_BUILDING_EXTENSION', buildingId, extensionId });

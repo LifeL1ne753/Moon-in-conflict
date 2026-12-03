@@ -53,6 +53,7 @@ import {
   handleBuyTechUpgradeIntent,
   handleSwitchBuildingWeaponModeIntent,
   handleSwitchUnitWeaponModeIntent,
+  handleToggleRepairBuildingIntent,
   handleToggleStealthIntent
 } from './intentV3cHandlers';
 
@@ -199,6 +200,9 @@ export function executeAuthoritativeIntent(
       return { ok: true };
     }
 
+    case 'TOGGLE_REPAIR_BUILDING':
+      return handleToggleRepairBuildingIntent(host, owner, planet, economy, intent, nowMs);
+
     case 'UPGRADE_BUILDING':
       return handleUpgradeBuildingIntent(host, owner, planet, economy, intent);
 
@@ -218,7 +222,7 @@ export function executeAuthoritativeIntent(
       return handleSwitchUnitWeaponModeIntent(host, owner, planet, economy, intent);
 
     case 'TOGGLE_STEALTH':
-      return handleToggleStealthIntent(host, owner, planet, intent);
+      return handleToggleStealthIntent(host, owner, planet, economy, intent);
 
     case 'BUY_TECH_UPGRADE':
       return handleBuyTechUpgradeIntent(host, owner, planet, economy, intent);

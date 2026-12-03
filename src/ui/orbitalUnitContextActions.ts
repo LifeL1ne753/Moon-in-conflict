@@ -1,8 +1,9 @@
 import { getTechUpgradeDefinition, getUnitDefinition } from '../config';
 import { hasTechUpgrade } from '../simulation/combatSystems';
 import { getPlanetMetal } from '../simulation/economy';
+import { hasRequiredBuildingForTechUpgrade } from '../simulation/techUpgrades';
 import type { TransportCapacityInfo } from '../simulation/transport';
-import type { PlayerEconomy, UnitEntity } from '../types/game';
+import type { BuildingEntity, PlayerEconomy, UnitEntity } from '../types/game';
 import type { UnitContextCallbacks } from './unitContextActions';
 
 export type ContextBtnAdder = (
@@ -23,7 +24,8 @@ export function renderOrbitalContextButtons(
   economy: PlayerEconomy,
   callbacks: UnitContextCallbacks,
   hasMoonOutpost: boolean,
-  addBtn: ContextBtnAdder
+  addBtn: ContextBtnAdder,
+  allBuildings: BuildingEntity[] = []
 ): void {
   if (!unit.orbital) return;
   const def = getUnitDefinition('orbital_transporter');
@@ -45,13 +47,20 @@ export function renderOrbitalContextButtons(
 
   if (!hasTechUpgrade(economy, 'vehicle_transport')) {
     const vt = getTechUpgradeDefinition('vehicle_transport');
+    const hasReqBuilding = hasRequiredBuildingForTechUpgrade(
+      'vehicle_transport',
+      'player',
+      allBuildings
+    );
     const affordable = getPlanetMetal(economy, unit.planet) >= vt.costMetal;
     addBtn(
-      `Fahrzeugtransport (${vt.costMetal} Fe)`,
-      'btn-orbital-action',
-      !affordable,
+      hasReqBuilding
+        ? `Fahrzeugtransport (${vt.costMetal} Fe)`
+        : 'Fahrzeugtransport (Flugfeld/Raumh. St. 2)',
+      hasReqBuilding ? 'btn-orbital-action' : 'btn-weapon-locked',
+      !hasReqBuilding || !affordable,
       () => callbacks.onBuyTechUpgrade('vehicle_transport'),
-      vt.description
+      hasReqBuilding ? vt.description : 'Benötigt Flugfeld oder Raumhafen auf Stufe 2'
     );
   }
 

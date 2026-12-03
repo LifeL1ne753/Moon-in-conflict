@@ -20,6 +20,7 @@ import {
 } from './economy';
 import type { PlanetWorldState } from './matchState';
 import { getTeammateInActiveSlots } from './teams';
+import { hasEnergyShieldsUnlocked } from './combatSystems';
 import { createUnit } from './units';
 
 export const TEAM_SUPPLY_METAL_AMOUNTS = [200, 500] as const;
@@ -173,7 +174,15 @@ export function dispatchTeamSupply(
   const toPos = getBuildingCenterPx(recipientHq, world.map.tileSize);
   const angle = Math.atan2(toPos.y - fromPos.y, toPos.x - fromPos.x);
 
-  const unit = createUnit('team_supply_transporter', sender, planet, fromPos.x, fromPos.y, angle);
+  const unit = createUnit(
+    'team_supply_transporter',
+    sender,
+    planet,
+    fromPos.x,
+    fromPos.y,
+    angle,
+    hasEnergyShieldsUnlocked(senderEcon)
+  );
   unit.supply = {
     senderOwner: sender,
     recipientOwner: recipient,

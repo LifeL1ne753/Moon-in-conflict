@@ -285,6 +285,7 @@ export function resolveDestroyedEntities(
       const u = units[i];
       if (u.hp > 0) continue;
       changed = true;
+      u.selected = false;
       explosions.push({
         x: u.x,
         y: u.y,

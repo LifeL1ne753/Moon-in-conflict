@@ -18,7 +18,8 @@ import type {
   GameMapData,
   OwnerId,
   PlacementPreviewState,
-  PlanetId
+  PlanetId,
+  PlayerEconomy
 } from '../types/game';
 import { drawHe3Vein, drawOreDeposit } from './depositRenderer';
 import { StructureRenderer } from './structureRenderer';
@@ -41,6 +42,7 @@ export interface TerrainRenderOptions {
   opponentLowPower: boolean;
   ownerLowPower?: Partial<Record<OwnerId, boolean>>;
   ownerReactorProtected?: Partial<Record<OwnerId, boolean>>;
+  ownerEconomies?: Record<OwnerId, PlayerEconomy>;
   playerFog: FogOfWarState;
   revealEnemyMoonHq: boolean;
 }
@@ -149,6 +151,7 @@ export class TerrainRenderer {
         options.ownerLowPower?.[b.owner] ??
         (b.owner === 'player' ? options.playerLowPower : options.opponentLowPower);
       const reactorProtected = Boolean(options.ownerReactorProtected?.[b.owner]);
+      const ownerEconomy = options.ownerEconomies?.[b.owner];
       this.structureRenderer.drawBuilding(
         ctx,
         b,
@@ -158,7 +161,8 @@ export class TerrainRenderer {
         options.timeSec,
         selected,
         isLowPower,
-        reactorProtected
+        reactorProtected,
+        ownerEconomy
       );
     }
 

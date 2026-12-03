@@ -77,7 +77,7 @@ function bootstrap(): void {
   );
   const battlefield = new BattlefieldRenderer(minimapCanvas, session, camera);
 
-  const syncSelectionHud = (): void => {
+  const syncSelectionHud = (nowMs = performance.now()): void => {
     const hasMoonOutpost = hasMoonOutpostOrDeploying(
       'player',
       session.planets.moon.buildings,
@@ -93,7 +93,8 @@ function bootstrap(): void {
       session.economies.player,
       session.activePlanet,
       hasMoonOutpost,
-      allBuildings
+      allBuildings,
+      nowMs
     );
   };
 
@@ -243,7 +244,11 @@ function bootstrap(): void {
       lobby.hide();
       syncSelectionHud();
     },
-    onSnapshot: (snapshot) => remoteSession?.applySnapshot(snapshot, performance.now()),
+    onSnapshot: (snapshot) => {
+      const now = performance.now();
+      remoteSession?.applySnapshot(snapshot, now);
+      if (inMatch) syncSelectionHud(now);
+    },
     onPauseState: (pause) => {
       pauseState = pause.paused ? pause : null;
       if (inMatch && session.isOnline) {
@@ -357,6 +362,11 @@ function bootstrap(): void {
     onCancelQueueItem: (id, idx) => { session.cancelQueue(id, idx); syncSelectionHud(); },
     onToggleHarvesterRespawn: (id) => { session.toggleHarvesterRespawn(id); syncSelectionHud(); },
     onToggleSellBuilding: (id) => { session.toggleSellBuilding(id); syncSelectionHud(); },
+    onToggleRepairBuilding: (id) => {
+      const now = performance.now();
+      session.toggleRepairBuilding(id, now);
+      syncSelectionHud(now);
+    },
     onUpgradeBuilding: (id) => { session.upgradeBuilding(id); syncSelectionHud(); },
     onBuyBuildingExtension: (id, extId) => {
       session.buyBuildingExtension(id, extId);
@@ -458,6 +468,7 @@ function bootstrap(): void {
 
   let lastFrameMs = performance.now();
   let lastSelectedBuildingId: number | null = null;
+  let hadSelectedUnits = false;
   const frame = (nowMs: number): void => {
     const dtSec = Math.min(0.05, Math.max(0.001, (nowMs - lastFrameMs) / 1000));
     lastFrameMs = nowMs;
@@ -509,14 +520,17 @@ function bootstrap(): void {
       session.getPlacementPreview()
     );
 
+    const hasSelectedUnits = world.units.some((u) => u.selected && u.hp > 0);
     if (
       inMatch &&
       (session.selectedBuildingId !== null ||
         session.selectedBuildingId !== lastSelectedBuildingId ||
-        world.units.some((u) => u.selected))
+        hasSelectedUnits ||
+        hadSelectedUnits)
     ) {
       lastSelectedBuildingId = session.selectedBuildingId;
-      syncSelectionHud();
+      hadSelectedUnits = hasSelectedUnits;
+      syncSelectionHud(nowMs);
     }
     requestAnimationFrame(frame);
   };

@@ -95,7 +95,7 @@ export class BuildingUpgradePanelController {
       ? `${turretSwitch.currentMode}:${turretSwitch.targetMode ?? '-'}:${Math.ceil(turretSwitch.reconfigureRemainingSec * 5)}:${Math.ceil(turretSwitch.cooldownRemainingSec)}:${turretSwitch.canSwitch ? 1 : 0}`
       : '-';
     const weaponKey = weaponSwitch
-      ? `${weaponSwitch.currentMode}:${weaponSwitch.targetMode ?? '-'}:${Math.ceil(weaponSwitch.switchRemainingSec * 5)}:${Math.ceil(weaponSwitch.cooldownRemainingSec)}:${weaponSwitch.canSwitch ? 1 : 0}`
+      ? `${weaponSwitch.extensionUnlocked ? 1 : 0}:${weaponSwitch.currentMode}:${weaponSwitch.targetMode ?? '-'}:${Math.ceil(weaponSwitch.switchRemainingSec * 5)}:${Math.ceil(weaponSwitch.cooldownRemainingSec)}:${weaponSwitch.canSwitch ? 1 : 0}`
       : '-';
 
     const key = [
@@ -110,6 +110,8 @@ export class BuildingUpgradePanelController {
       spec.lockedReason ?? '',
       economy.hqTechLevel ?? 1,
       economy.reactorExplosionProtected ? 1 : 0,
+      economy.wallSelfRepairUnlocked ? 1 : 0,
+      (economy.globalExtensions ?? []).join(','),
       metalBucket,
       he3EarthBucket,
       he3MoonBucket,
@@ -238,10 +240,19 @@ export class BuildingUpgradePanelController {
         extBtn.disabled = !ext.canPurchase;
         extBtn.title = ext.description;
 
+        const extCostClass =
+          ext.costHe3 > 0 && ext.costMetal <= 0 ? 'upgrade-cost-he3' : 'upgrade-cost-fe';
+        const extCostText =
+          ext.costHe3 > 0 && ext.costMetal > 0
+            ? `${ext.costMetal} Fe · ${ext.costHe3} ³He`
+            : ext.costHe3 > 0
+              ? `${ext.costHe3} ³He`
+              : `${ext.costMetal} Fe`;
+
         extBtn.innerHTML = `
           <div class="upgrade-btn-top">
             <span class="upgrade-btn-name">${ext.name}</span>
-            <span class="upgrade-btn-cost upgrade-cost-fe">${ext.costMetal} Fe</span>
+            <span class="upgrade-btn-cost ${extCostClass}">${extCostText}</span>
           </div>
           <div class="upgrade-btn-sub">
             <span class="upgrade-btn-effect">${ext.description}</span>

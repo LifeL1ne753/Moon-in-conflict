@@ -219,7 +219,8 @@ export function drawBuildingShieldAndWeaponMode(
   w: number,
   h: number,
   timeSec: number,
-  isSelected: boolean
+  isSelected: boolean,
+  weaponTypeUnlocked = false
 ): void {
   const maxShield = building.maxShield ?? 0;
   const shield = Math.max(0, building.shield ?? 0);
@@ -247,7 +248,9 @@ export function drawBuildingShieldAndWeaponMode(
   const swCd = Math.max(0, building.weaponSwitchCooldownSec ?? 0);
   const cfg = BUILDINGS_CONFIG.upgradeRules.turretWeaponModes;
 
-  // Kompaktes Waffenart-Abzeichen unten rechts: E (Violett/Cyan) vs. K (Stahl/Amber)
+  if (!weaponTypeUnlocked && mode !== 'energy' && swRem <= 0 && swCd <= 0) return;
+
+  // Kompaktes Waffentyp-Abzeichen unten rechts: E (Violett/Cyan) vs. K (Stahl/Amber)
   const isEnergy = mode === 'energy';
   const badgeW = 13;
   const badgeH = 12;

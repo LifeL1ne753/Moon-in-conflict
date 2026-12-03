@@ -75,6 +75,7 @@ export interface ISimulationSession {
   cancelQueue(buildingId: number, queueIndex: number): void;
   toggleHarvesterRespawn(buildingId: number): void;
   toggleSellBuilding(buildingId: number): void;
+  toggleRepairBuilding(buildingId: number, nowMs: number): void;
   upgradeBuilding(buildingId: number): void;
   buyBuildingExtension(buildingId: number, extensionId: BuildingExtensionId): void;
   activateReactorOverclock(buildingId: number): void;

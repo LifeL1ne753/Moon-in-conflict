@@ -11,6 +11,8 @@ export interface TechUpgradeDefinition {
   name: string;
   description: string;
   costMetal: number;
+  costHe3?: number;
+  requiredBuildingLevel?: number;
   buildings: BuildingTypeId[];
   affectedUnits: UnitTypeId[];
   dpsBonusRatio: number;

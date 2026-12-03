@@ -20,9 +20,11 @@ export function renderTurretWeaponModeSection(
   ws: BuildingWeaponModeSwitchSpec,
   callbacks: TechAndWeaponSectionCallbacks
 ): void {
+  if (!ws.extensionUnlocked) return;
+
   const header = document.createElement('div');
   header.className = 'upgrade-section-label';
-  header.textContent = 'WAFFENART (SCHILDE vs. HP)';
+  header.textContent = 'WAFFENTYP (KINETIK / ENERGIE)';
   container.appendChild(header);
 
   const isEnergy = ws.currentMode === 'energy';
@@ -141,10 +143,17 @@ export function renderTechUpgradesSection(
       .join(' ');
     btn.disabled = !up.canPurchase;
     btn.title = up.description;
+    const costClass = up.costHe3 > 0 && up.costMetal <= 0 ? 'upgrade-cost-he3' : 'upgrade-cost-fe';
+    const costText =
+      up.costHe3 > 0 && up.costMetal > 0
+        ? `${up.costMetal} Fe · ${up.costHe3} ³He`
+        : up.costHe3 > 0
+          ? `${up.costHe3} ³He`
+          : `${up.costMetal} Fe`;
     btn.innerHTML = `
       <div class="upgrade-btn-top">
         <span class="upgrade-btn-name">${up.name}</span>
-        <span class="upgrade-btn-cost upgrade-cost-fe">${up.costMetal} Fe</span>
+        <span class="upgrade-btn-cost ${costClass}">${costText}</span>
       </div>
       <div class="upgrade-btn-sub">
         <span class="upgrade-btn-effect">${up.description}</span>

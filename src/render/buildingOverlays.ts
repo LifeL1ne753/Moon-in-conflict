@@ -70,7 +70,7 @@ export function drawLevelRankBars(
 }
 
 /**
- * Zeichnet das Selbstreparatur-Symbol auf Stufe-3-Schutzmauern.
+ * Zeichnet das Selbstreparatur-Symbol auf Schutzmauern.
  */
 export function drawWallSelfRepairOverlay(
   ctx: CanvasRenderingContext2D,
@@ -94,6 +94,76 @@ export function drawWallSelfRepairOverlay(
   ctx.fillStyle = isLowPower ? '#94A3B8' : '#22C55E';
   ctx.fillRect(cx - 4, cy - 1.5, 8, 3);
   ctx.fillRect(cx - 1.5, cy - 4, 3, 8);
+  ctx.restore();
+}
+
+/**
+ * Zeichnet die HP-Regenerierungs-Aura (5 Felder) um ein ausgewähltes Rekrutierungsgebäude
+ * sowie das kompakte grüne `+`-Abzeichen auf dem Gebäude.
+ */
+export function drawRecruitmentRegenOverlay(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  tileSize: number,
+  timeSec: number,
+  isSelected: boolean
+): void {
+  const bx = x + w - 16;
+  const by = y + 4;
+  ctx.fillStyle = 'rgba(11, 15, 23, 0.88)';
+  ctx.fillRect(bx, by, 12, 12);
+  ctx.strokeStyle = '#22C55E';
+  ctx.lineWidth = 1.1;
+  ctx.strokeRect(bx + 0.5, by + 0.5, 11, 11);
+  ctx.fillStyle = '#4ADE80';
+  ctx.fillRect(bx + 3, by + 5, 6, 2);
+  ctx.fillRect(bx + 5, by + 3, 2, 6);
+
+  if (!isSelected) return;
+  const radiusPx = BUILDINGS_CONFIG.upgradeRules.recruitmentRegen.radiusTiles * tileSize;
+  const pulse = 0.52 + 0.18 * Math.sin(timeSec * 3.2);
+  ctx.save();
+  ctx.strokeStyle = `rgba(74, 222, 128, ${pulse})`;
+  ctx.fillStyle = 'rgba(34, 197, 94, 0.06)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([8, 6]);
+  ctx.beginPath();
+  ctx.roundRect(x - radiusPx, y - radiusPx, w + radiusPx * 2, h + radiusPx * 2, radiusPx);
+  ctx.fill();
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+
+/**
+ * Zeichnet ein pulsierendes grünes Reparatur-Abzeichen auf manuell reparierten Gebäuden.
+ */
+export function drawManualRepairOverlay(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  timeSec: number
+): void {
+  const cx = x + w * 0.5;
+  const cy = y + h * 0.5;
+  const pulse = 0.65 + 0.35 * Math.sin(timeSec * 8);
+  ctx.save();
+  ctx.globalAlpha = pulse;
+  ctx.fillStyle = 'rgba(11, 15, 23, 0.82)';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 10, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#4ADE80';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  ctx.fillStyle = '#4ADE80';
+  ctx.fillRect(cx - 5, cy - 1.6, 10, 3.2);
+  ctx.fillRect(cx - 1.6, cy - 5, 3.2, 10);
   ctx.restore();
 }
 

@@ -1,13 +1,20 @@
 import { TACTICAL_COLORS, type PlanetTheme, type TeamColorPreset } from '../config/themes';
 import {
+  hasGlobalBuildingExtension,
+  hasRecruitmentRegenExtension,
+  hasTurretWeaponTypeExtension
+} from '../simulation/combatSystems';
+import {
   getEffectiveTurretMode,
   isSwitchableTurret
 } from '../simulation/reactorAndTurretMechanics';
-import type { BuildingEntity, GameMapData, PlacementPreviewState } from '../types/game';
+import type { BuildingEntity, GameMapData, PlacementPreviewState, PlayerEconomy } from '../types/game';
 import {
   drawBuildingProgressBar,
   drawLevelRankBars,
+  drawManualRepairOverlay,
   drawReactorStatusOverlay,
+  drawRecruitmentRegenOverlay,
   drawTurretModeOverlay,
   drawWallSelfRepairOverlay
 } from './buildingOverlays';
@@ -32,7 +39,8 @@ export class StructureRenderer {
     timeSec: number,
     isSelected: boolean,
     isLowPower: boolean,
-    reactorProtected = false
+    reactorProtected = false,
+    ownerEconomy?: PlayerEconomy
   ): void {
     this.ensureHazardPattern(ctx);
 
@@ -74,16 +82,22 @@ export class StructureRenderer {
 
     ctx.globalAlpha = 1;
 
-    // 90°-Top-Down Gebäudestufe (1–3 Rang-Balken), Mauer-Selbstreparatur, Reaktor- & Turm-Overlays
+    // 90°-Top-Down Gebäudestufe (1–3 Rang-Balken), Mauer-Selbstreparatur, Reaktor-, Turm- & Regen-Overlays
     if (building.status === 'completed') {
       drawLevelRankBars(ctx, x, y, w, building.level ?? 1, color);
-      if (building.type === 'wall' && building.extensions?.includes('wall_self_repair')) {
+      if (building.type === 'wall' && hasGlobalBuildingExtension(ownerEconomy, 'wall_self_repair')) {
         drawWallSelfRepairOverlay(ctx, x, y, w, h, timeSec, building.hp < building.maxHp, isLowPower);
       } else if (building.type === 'reactor') {
         drawReactorStatusOverlay(ctx, building, x, y, w, h, timeSec, reactorProtected);
       } else if (isSwitchableTurret(building.type)) {
         drawTurretModeOverlay(ctx, building, x, y, w, h, timeSec);
+      } else if (hasRecruitmentRegenExtension(ownerEconomy, building.type)) {
+        drawRecruitmentRegenOverlay(ctx, x, y, w, h, ts, timeSec, isSelected);
       }
+    }
+
+    if (building.repairActive) {
+      drawManualRepairOverlay(ctx, x, y, w, h, timeSec);
     }
 
     // HP-Balken bei beschädigten oder ausgewählten Gebäuden (docs/05 Abschnitt 4)
@@ -94,8 +108,19 @@ export class StructureRenderer {
       drawBuildingProgressBar(ctx, x + 4, y - 9, w - 8, 5, hpRatio, hpColor);
     }
 
-    // Energieschild-Rahmen, Schildbalken & Kinetik/Energie-Turmmodus
-    drawBuildingShieldAndWeaponMode(ctx, building, x, y, w, h, timeSec, isSelected);
+    // Energieschild-Rahmen, Schildbalken & Waffentyp-Anzeige
+    const weaponTypeUnlocked = hasTurretWeaponTypeExtension(ownerEconomy, building.type);
+    drawBuildingShieldAndWeaponMode(
+      ctx,
+      building,
+      x,
+      y,
+      w,
+      h,
+      timeSec,
+      isSelected,
+      weaponTypeUnlocked
+    );
 
     // ³He-Extraktor: Katapult-Ladebalken
     if (building.type === 'he3_extractor' && building.status === 'completed') {

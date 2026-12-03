@@ -344,26 +344,6 @@ export function chaseTarget(
   });
 }
 
-export function repairAirUnitsNearAirfields(
-  dtSec: number,
-  ts: number,
-  units: UnitEntity[],
-  buildings: BuildingEntity[]
-): void {
-  for (const b of buildings) {
-    if (b.type !== 'airfield' || b.status !== 'completed') continue;
-    const c = getBuildingCenterPx(b, ts);
-    const repairRangePx = ts * 4.5;
-    for (const u of units) {
-      if (u.owner !== b.owner || u.hp <= 0 || u.hp >= u.maxHp) continue;
-      if (getUnitDefinition(u.type).domain !== 'air') continue;
-      if (Math.hypot(u.x - c.x, u.y - c.y) <= repairRangePx) {
-        u.hp = Math.min(u.maxHp, u.hp + 18 * dtSec);
-      }
-    }
-  }
-}
-
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }

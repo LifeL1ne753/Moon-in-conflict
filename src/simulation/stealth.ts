@@ -4,10 +4,12 @@ import type {
   FogOfWarState,
   GameMapData,
   OwnerId,
+  PlayerEconomy,
   UnitEntity
 } from '../types/game';
 import { isUnitVisibleTo } from './fogOfWar';
 import { areAllies, areEnemies } from './teams';
+import { hasStealthUnlocked } from './techUpgrades';
 
 export function canUnitStealth(unit: UnitEntity): boolean {
   return Boolean(getUnitDefinition(unit.type).canStealth);
@@ -27,6 +29,7 @@ export function getUnitEffectiveSpeed(unit: UnitEntity): number {
 
 export function toggleUnitsStealth(
   units: UnitEntity[],
+  economy?: PlayerEconomy,
   explicitEnabled?: boolean
 ): { ok: boolean; changedCount: number; enabled: boolean; reason: string } {
   const eligible = units.filter((u) => u.hp > 0 && canUnitStealth(u));
@@ -41,6 +44,15 @@ export function toggleUnitsStealth(
 
   const nextEnabled =
     explicitEnabled !== undefined ? explicitEnabled : eligible.some((u) => !u.stealthed);
+
+  if (nextEnabled && !hasStealthUnlocked(economy)) {
+    return {
+      ok: false,
+      changedCount: 0,
+      enabled: false,
+      reason: 'Benötigt Upgrade: Tarnmodus (Kaserne oder Fabrik Stufe 2)'
+    };
+  }
 
   let changedCount = 0;
   for (const u of eligible) {

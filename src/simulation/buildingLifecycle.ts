@@ -39,8 +39,8 @@ export function createInitialHqBuildings(map: GameMapData): BuildingEntity[] {
     footprint: { ...hq.footprint },
     hp: hqDef.hp,
     maxHp: hqDef.hp,
-    shield: hqDef.shield ?? 0,
-    maxShield: hqDef.shield ?? 0,
+    shield: 0,
+    maxShield: 0,
     status: 'completed',
     level: 1,
     upgradingToLevel: null,
@@ -76,9 +76,11 @@ export function createDeployedMoonOutpost(
   moonMap: GameMapData,
   moonBuildings: BuildingEntity[],
   moonUnits: UnitEntity[],
-  pathfinder: AStarPathfinder
+  pathfinder: AStarPathfinder,
+  shieldsUnlocked = false
 ): BuildingEntity {
   const outpostDef = getBuildingDefinition('moon_outpost');
+  const maxShield = shieldsUnlocked ? (outpostDef.shield ?? 0) : 0;
   const id = allocateBuildingId();
   const footprint = makeFootprintAABB(topLeft, outpostDef.size[0], outpostDef.size[1]);
   const centerTx = topLeft.tx + 1;
@@ -109,8 +111,8 @@ export function createDeployedMoonOutpost(
     footprint,
     hp: outpostDef.hp,
     maxHp: outpostDef.hp,
-    shield: outpostDef.shield ?? 0,
-    maxShield: outpostDef.shield ?? 0,
+    shield: maxShield,
+    maxShield,
     status: 'completed',
     level: 1,
     upgradingToLevel: null,

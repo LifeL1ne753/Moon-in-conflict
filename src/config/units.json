@@ -23,12 +23,36 @@
     "defaultSightBonus": 4
   },
   "techUpgrades": {
+    "energy_shields": {
+      "name": "Energieschilde",
+      "description": "Schaltet regenerierende Energieschilde für eigene Einheiten und Verteidigungsanlagen frei.",
+      "costMetal": 0,
+      "costHe3": 140,
+      "requiredBuildingLevel": 1,
+      "buildings": ["fusion_reactor"],
+      "affectedUnits": [],
+      "dpsBonusRatio": 0,
+      "recruitCostIncreaseFe": 0
+    },
     "energy_weapons": {
       "name": "Energiewaffen (Einheiten)",
       "description": "Schaltet kinetisch/energetisch-Wechsel für Kampfeinheiten frei (stark vs. Schilde).",
-      "costMetal": 300,
+      "costMetal": 0,
+      "costHe3": 120,
+      "requiredBuildingLevel": 1,
       "buildings": ["fusion_reactor"],
       "affectedUnits": [],
+      "dpsBonusRatio": 0,
+      "recruitCostIncreaseFe": 0
+    },
+    "stealth_mode": {
+      "name": "Tarnmodus (Aufklärer & Buggy)",
+      "description": "Schaltet Tarnmodus für Aufklärer & Buggy frei (langsamer, +4 Sicht, kein Auto-Angriff, enttarnt auf 6 F).",
+      "costMetal": 200,
+      "costHe3": 0,
+      "requiredBuildingLevel": 2,
+      "buildings": ["barracks", "factory"],
+      "affectedUnits": ["recon_scout", "recon_buggy"],
       "dpsBonusRatio": 0,
       "recruitCostIncreaseFe": 0
     },
@@ -36,7 +60,9 @@
       "name": "Fahrzeugtransport-Upgrade",
       "description": "Dropship lädt 2 Bodenfahrzeuge (leer), Orbitaltransporter 4 Fahrzeuge (2×).",
       "costMetal": 350,
-      "buildings": ["airfield", "spaceport", "fusion_reactor"],
+      "costHe3": 0,
+      "requiredBuildingLevel": 2,
+      "buildings": ["airfield", "spaceport"],
       "affectedUnits": ["tactical_dropship", "orbital_transporter"],
       "dpsBonusRatio": 0,
       "recruitCostIncreaseFe": 40
@@ -44,8 +70,10 @@
     "infantry_firepower": {
       "name": "Infanterie-Feuerkraft (+20 %)",
       "description": "+20 % Schaden für Sturminfanterie, Raketentrupp & Aufklärer (Rekrutierung +15 Fe).",
-      "costMetal": 260,
-      "buildings": ["barracks", "fusion_reactor"],
+      "costMetal": 450,
+      "costHe3": 0,
+      "requiredBuildingLevel": 2,
+      "buildings": ["barracks"],
       "affectedUnits": ["storm_infantry", "rocket_squad", "recon_scout"],
       "dpsBonusRatio": 0.2,
       "recruitCostIncreaseFe": 15
@@ -53,8 +81,10 @@
     "vehicle_firepower": {
       "name": "Fahrzeug-Feuerkraft (+20 %)",
       "description": "+20 % Schaden für Buggy, Kampfpanzer & Flak-Panzer (Rekrutierung +35 Fe).",
-      "costMetal": 400,
-      "buildings": ["factory", "fusion_reactor"],
+      "costMetal": 650,
+      "costHe3": 0,
+      "requiredBuildingLevel": 2,
+      "buildings": ["factory"],
       "affectedUnits": ["recon_buggy", "battle_tank", "flak_tank"],
       "dpsBonusRatio": 0.2,
       "recruitCostIncreaseFe": 35
@@ -62,8 +92,10 @@
     "air_firepower": {
       "name": "Luftwaffen-Feuerkraft (+20 %)",
       "description": "+20 % Schaden für Gunship & Abfangjäger (Rekrutierung +40 Fe).",
-      "costMetal": 420,
-      "buildings": ["airfield", "fusion_reactor"],
+      "costMetal": 700,
+      "costHe3": 0,
+      "requiredBuildingLevel": 2,
+      "buildings": ["airfield"],
       "affectedUnits": ["gunship", "interceptor"],
       "dpsBonusRatio": 0.2,
       "recruitCostIncreaseFe": 40
