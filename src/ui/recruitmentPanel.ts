@@ -102,7 +102,7 @@ export class RecruitmentPanelController {
       btn.type = 'button';
       btn.className = affordable ? 'recruit-card' : 'recruit-card unaffordable';
       btn.disabled = !affordable;
-      btn.title = `${UNIT_SHORT_NAMES[unitType]} · ${cost} Metall · ${def.buildTime ?? 0}s Bauzeit`;
+      btn.title = `${UNIT_SHORT_NAMES[unitType]} · ${cost} Fe · ${def.buildTime ?? 0}s Bauzeit`;
 
       btn.innerHTML = `
         <div class="recruit-card-icon">
@@ -111,7 +111,7 @@ export class RecruitmentPanelController {
         <div class="recruit-card-body">
           <span class="recruit-card-name">${UNIT_SHORT_NAMES[unitType]}</span>
           <span class="recruit-card-meta">
-            <span class="recruit-card-cost">${cost} M</span>
+            <span class="recruit-card-cost">${cost} Fe</span>
             <span class="recruit-card-time">${def.buildTime ?? 0}s</span>
           </span>
         </div>

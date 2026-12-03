@@ -1,10 +1,10 @@
 import { getBuildingDefinition, getUnitDefinition } from '../config';
 import type { BuildingEntity, PlayerEconomy, UnitEntity } from '../types/game';
-import { spendMetal } from './economy';
+import { addMetal, spendMetal } from './economy';
 import { hasMoonOutpostOrDeploying } from './moonOutpostRules';
 
 /**
- * Lädt das Mond-Außenposten-Kit (1.000 Erd-Metall) in einen freien Orbital-Transporter auf der Erde.
+ * Lädt das Mond-Außenposten-Kit (1.000 Erd-Fe) in einen freien Orbital-Transporter auf der Erde.
  */
 export function loadMoonHqKitOntoTransporter(
   transporter: UnitEntity,
@@ -46,16 +46,16 @@ export function loadMoonHqKitOntoTransporter(
   const unitDef = getUnitDefinition('orbital_transporter');
   const kitCost = outpostDef.moonKitCost ?? unitDef.moonHqKitCost ?? 1000;
   if (!spendMetal(economy, kitCost, 'earth')) {
-    return { ok: false, reason: `Nicht genug Erd-Metall (${kitCost} M benötigt)` };
+    return { ok: false, reason: `Nicht genug Erd-Fe (${kitCost} Fe benötigt)` };
   }
 
   transporter.orbital.autoHe3Transport = false;
   transporter.orbital.hasMoonHqKit = true;
-  return { ok: true, reason: `Mond-Außenposten-Kit geladen (-${kitCost} Erd-M)` };
+  return { ok: true, reason: `Mond-Außenposten-Kit geladen (-${kitCost} Erd-Fe)` };
 }
 
 /**
- * Lädt 500 Erd-Metall in einen freien Orbital-Transporter auf der Erde für den Transport zum Mond.
+ * Lädt 500 Erd-Fe in einen freien Orbital-Transporter auf der Erde für den Transport zum Mond.
  */
 export function loadMetalOntoOrbitalTransporter(
   transporter: UnitEntity,
@@ -65,13 +65,13 @@ export function loadMetalOntoOrbitalTransporter(
     return { ok: false, loaded: 0, reason: 'Kein Orbital-Transporter' };
   }
   if (transporter.planet !== 'earth') {
-    return { ok: false, loaded: 0, reason: 'Metall-Verladung ist nur auf der Erde möglich' };
+    return { ok: false, loaded: 0, reason: 'Fe-Verladung ist nur auf der Erde möglich' };
   }
   if ((transporter.orbital.metalCargo ?? 0) > 0) {
     return {
       ok: false,
       loaded: 0,
-      reason: `${transporter.orbital.metalCargo} Erd-Metall sind bereits geladen`
+      reason: `${transporter.orbital.metalCargo} Erd-Fe sind bereits geladen`
     };
   }
   if (
@@ -84,7 +84,7 @@ export function loadMetalOntoOrbitalTransporter(
 
   const cargoAmount = getUnitDefinition('orbital_transporter').cargoMetal ?? 500;
   if (!spendMetal(economy, cargoAmount, 'earth')) {
-    return { ok: false, loaded: 0, reason: `Nicht genug Erd-Metall (${cargoAmount} M benötigt)` };
+    return { ok: false, loaded: 0, reason: `Nicht genug Erd-Fe (${cargoAmount} Fe benötigt)` };
   }
 
   transporter.orbital.autoHe3Transport = false;
@@ -92,7 +92,39 @@ export function loadMetalOntoOrbitalTransporter(
   return {
     ok: true,
     loaded: cargoAmount,
-    reason: `${cargoAmount} Erd-Metall geladen – bereit für Mond-Transit (15s)`
+    reason: `${cargoAmount} Erd-Fe geladen – bereit für Mond-Transit (15s)`
+  };
+}
+
+/**
+ * Entlädt geladene Fe-Fracht (500 Fe) eines auf der Erde gelandeten Orbital-Transporters
+ * zurück ins Erd-Lager (feEarth), damit z. B. das 1.000-Fe-Mond-Außenposten-Kit geladen werden kann.
+ */
+export function unloadMetalFromOrbitalTransporter(
+  transporter: UnitEntity,
+  economy: PlayerEconomy
+): { ok: boolean; unloaded: number; reason: string } {
+  if (transporter.type !== 'orbital_transporter' || !transporter.orbital) {
+    return { ok: false, unloaded: 0, reason: 'Kein Orbital-Transporter' };
+  }
+  if (transporter.planet !== 'earth') {
+    return {
+      ok: false,
+      unloaded: 0,
+      reason: 'Fe kann nur entladen werden, solange der Transporter auf der Erde gelandet ist'
+    };
+  }
+  const amount = transporter.orbital.metalCargo ?? 0;
+  if (amount <= 0) {
+    return { ok: false, unloaded: 0, reason: 'Kein Fe im Frachtraum geladen' };
+  }
+
+  transporter.orbital.metalCargo = 0;
+  addMetal(economy, amount, 'earth');
+  return {
+    ok: true,
+    unloaded: amount,
+    reason: `${amount} Fe zurück ins Erd-Lager entladen`
   };
 }
 

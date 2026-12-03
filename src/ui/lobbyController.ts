@@ -1,9 +1,8 @@
 import {
-  EARTH_CONTINENT_LIST,
   TEAM_COLOR_LIST,
   type EarthContinentId
 } from '../config/themes';
-import type { LobbyState } from '../network/protocol';
+import type { LobbyPlayerInfo, LobbyState } from '../network/protocol';
 import {
   clearStoredReconnectInfo,
   getDefaultWsUrl,
@@ -11,13 +10,20 @@ import {
   type ConnectionState,
   type StoredReconnectInfo
 } from '../network/wsClient';
-import type { MatchMode, OwnerId, TeamColorId, TeamId } from '../types/game';
+import { deriveMatchModeFromSlots, getTeamOfOwner } from '../simulation/teams';
+import type {
+  BotDifficulty,
+  MatchSlotSetup,
+  OwnerId,
+  SlotKind,
+  TeamColorId,
+  TeamId
+} from '../types/game';
 import { renderRoomLobbyView, type RoomLobbyDomRefs } from './lobbyRoomView';
 
 export interface LobbyCallbacks {
-  onStartLocalMatch: (color: TeamColorId, continent: EarthContinentId) => void;
+  onStartLocalMatch: (slots: MatchSlotSetup[], continent: EarthContinentId) => void;
   onCreateOnlineRoom: (
-    mode: MatchMode,
     wsUrl: string,
     playerName: string,
     preferredColor: TeamColorId,
@@ -27,6 +33,13 @@ export interface LobbyCallbacks {
   onReconnectStored: (info: StoredReconnectInfo) => void;
   onSelectOnlineColor: (color: TeamColorId) => void;
   onSelectOnlineTeam: (team: TeamId) => void;
+  onSelectOnlineSlot: (slot: OwnerId) => void;
+  onConfigureOnlineSlot: (
+    slot: OwnerId,
+    kind: SlotKind,
+    botDifficulty?: BotDifficulty,
+    color?: TeamColorId
+  ) => void;
   onSelectOnlineContinent: (continent: EarthContinentId) => void;
   onToggleReady: (ready: boolean) => void;
   onHostStartMatch: () => void;
@@ -34,9 +47,16 @@ export interface LobbyCallbacks {
   onToast: (message: string, variant?: 'info' | 'danger') => void;
 }
 
+const BOT_LABELS: Record<BotDifficulty, string> = {
+  easy: 'Leicht',
+  medium: 'Mittel',
+  hard: 'Schwer'
+};
+
 /**
- * Steuert das mobile-taugliche Startmenü (1vComputer, 1v1 & 2v2 Online-Multiplayer)
- * und delegiert das Rendern der synchronisierten Raum-Lobby an `lobbyRoomView.ts`.
+ * Steuert das Startmenü sowie die einheitliche 4-Slot-Lobby (lokal & online):
+ * - Lokales Spiel erstellt direkt eine 4-Slot-Lobby (Standard: Spieler vs. Bot Mittel, frei konfigurierbar).
+ * - Online-Spiel erstellt immer einen 4-Slot-Raum (Spieler + optionale Bots, Start ab 2 Slots).
  */
 export class LobbyController {
   private readonly callbacks: LobbyCallbacks;
@@ -51,12 +71,7 @@ export class LobbyController {
   private readonly btnResumeMatch = document.getElementById('btn-resume-match') as HTMLButtonElement;
   private readonly btnDismissResume = document.getElementById('btn-dismiss-resume') as HTMLButtonElement;
 
-  private readonly localColorGrid = document.getElementById('local-color-grid') as HTMLDivElement;
-  private readonly localContinentGrid = document.getElementById('local-continent-grid') as HTMLDivElement;
-  private readonly btnStartLocal = document.getElementById('btn-start-local') as HTMLButtonElement;
-
-  private readonly btnMode1v1 = document.getElementById('btn-mode-1v1') as HTMLButtonElement;
-  private readonly btnMode2v2 = document.getElementById('btn-mode-2v2') as HTMLButtonElement;
+  private readonly btnOpenLocalLobby = document.getElementById('btn-start-local') as HTMLButtonElement;
   private readonly mpNameInput = document.getElementById('mp-name-input') as HTMLInputElement;
   private readonly mpCodeInput = document.getElementById('mp-code-input') as HTMLInputElement;
   private readonly mpServerInput = document.getElementById('mp-server-input') as HTMLInputElement;
@@ -65,13 +80,12 @@ export class LobbyController {
 
   private readonly btnCopyCode = document.getElementById('btn-copy-code') as HTMLButtonElement;
   private readonly btnCopyLink = document.getElementById('btn-copy-link') as HTMLButtonElement;
-  private readonly btnLeaveLobby = document.getElementById('btn-lobby-leave') as HTMLButtonElement;
   private readonly roomDom: RoomLobbyDomRefs;
 
-  private localColor: TeamColorId = 'cyan';
-  private localContinent: EarthContinentId = 'europa';
-  private onlineMode: MatchMode = '1v1';
+  private isLocalLobby = false;
   private isBusy = false;
+  private localContinent: EarthContinentId = 'europa';
+  private localSlots: Record<OwnerId, LobbyPlayerInfo | null> = this.createDefaultLocalSlots();
   private currentLobby: LobbyState | null = null;
   private selfSlot: OwnerId | null = null;
   private storedReconnect: StoredReconnectInfo | null = null;
@@ -80,12 +94,16 @@ export class LobbyController {
     this.callbacks = callbacks;
     this.roomDom = {
       modeBadge: document.getElementById('lobby-mode-badge') as HTMLSpanElement,
+      roomCodeBox: document.getElementById('lobby-room-code-box') as HTMLDivElement,
+      roomCodeLabel: document.getElementById('lobby-room-code-label') as HTMLSpanElement,
       roomCodeValue: document.getElementById('lobby-room-code') as HTMLSpanElement,
+      copyActions: document.getElementById('lobby-copy-actions') as HTMLDivElement,
       statusBanner: document.getElementById('lobby-status-banner') as HTMLDivElement,
       playersGrid: document.getElementById('lobby-players-grid') as HTMLDivElement,
       onlineColorGrid: document.getElementById('lobby-color-grid') as HTMLDivElement,
       onlineContinentGrid: document.getElementById('lobby-continent-grid') as HTMLDivElement,
       continentHint: document.getElementById('lobby-continent-hint') as HTMLSpanElement,
+      btnLeave: document.getElementById('btn-lobby-leave') as HTMLButtonElement,
       btnReady: document.getElementById('btn-lobby-ready') as HTMLButtonElement,
       btnHostStart: document.getElementById('btn-lobby-start') as HTMLButtonElement
     };
@@ -98,15 +116,56 @@ export class LobbyController {
     if (urlRoom) this.mpCodeInput.value = urlRoom.trim().toUpperCase().slice(0, 6);
 
     const versionEl = document.getElementById('lobby-app-version');
-    if (versionEl) versionEl.textContent = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.0';
+    if (versionEl) versionEl.textContent = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.1';
 
     this.bindEvents();
-    this.renderLocalPickers();
-    this.syncOnlineModeButtons();
     this.refreshReconnectBanner();
   }
 
+  private createDefaultLocalSlots(): Record<OwnerId, LobbyPlayerInfo | null> {
+    return {
+      player: {
+        slot: 'player',
+        team: 'teamLeft',
+        kind: 'human',
+        name: 'Du',
+        color: 'cyan',
+        ready: true,
+        connected: true,
+        isHost: true
+      },
+      ally: null,
+      opponent: {
+        slot: 'opponent',
+        team: 'teamRight',
+        kind: 'bot',
+        botDifficulty: 'medium',
+        name: 'Bot (Mittel)',
+        color: 'crimson',
+        ready: true,
+        connected: true,
+        isHost: false
+      },
+      opponent2: null
+    };
+  }
+
+  private buildLocalLobbyState(): LobbyState {
+    const players = (['player', 'ally', 'opponent', 'opponent2'] as const)
+      .map((s) => this.localSlots[s])
+      .filter((p): p is LobbyPlayerInfo => p !== null);
+    return {
+      roomCode: 'LOCAL',
+      mode: deriveMatchModeFromSlots(players.map((p) => p.slot)),
+      continent: this.localContinent,
+      status: 'waiting',
+      countdownSec: null,
+      players
+    };
+  }
+
   showMainMenu(): void {
+    this.isLocalLobby = false;
     this.currentLobby = null;
     this.selfSlot = null;
     this.clearError();
@@ -116,7 +175,19 @@ export class LobbyController {
     this.refreshReconnectBanner();
   }
 
+  showLocalLobby(): void {
+    this.isLocalLobby = true;
+    this.selfSlot = 'player';
+    this.currentLobby = this.buildLocalLobbyState();
+    this.clearError();
+    this.menuView.classList.add('hidden');
+    this.roomView.classList.remove('hidden');
+    this.overlay.classList.remove('hidden');
+    this.renderRoom();
+  }
+
   showRoomLobby(slot: OwnerId, lobby: LobbyState): void {
+    this.isLocalLobby = false;
     this.selfSlot = slot;
     this.currentLobby = lobby;
     this.clearError();
@@ -127,6 +198,7 @@ export class LobbyController {
   }
 
   updateLobby(lobby: LobbyState): void {
+    if (this.isLocalLobby) return;
     this.currentLobby = lobby;
     if (!this.roomView.classList.contains('hidden')) this.renderRoom();
   }
@@ -148,51 +220,114 @@ export class LobbyController {
     this.isBusy = state === 'connecting';
     this.btnCreateRoom.disabled = this.isBusy;
     this.btnJoinRoom.disabled = this.isBusy;
-    this.syncOnlineModeButtons();
+    this.btnCreateRoom.textContent = this.isBusy ? 'Verbinde...' : '4-Slot-Raum erstellen';
   }
 
   private renderRoom(): void {
     if (!this.currentLobby) return;
-    renderRoomLobbyView(this.roomDom, this.currentLobby, this.selfSlot, this.callbacks);
+    renderRoomLobbyView(this.roomDom, this.currentLobby, this.selfSlot, this.isLocalLobby, {
+      onSelectColor: (color) => {
+        if (this.isLocalLobby) {
+          if (this.localSlots.player) this.localSlots.player.color = color;
+          this.currentLobby = this.buildLocalLobbyState();
+          this.renderRoom();
+        } else {
+          this.callbacks.onSelectOnlineColor(color);
+        }
+      },
+      onSelectTeam: (team) => {
+        if (!this.isLocalLobby) this.callbacks.onSelectOnlineTeam(team);
+      },
+      onSelectSlot: (slot) => {
+        if (!this.isLocalLobby) this.callbacks.onSelectOnlineSlot(slot);
+      },
+      onConfigureSlot: (slot, kind, botDifficulty, color) => {
+        if (this.isLocalLobby) {
+          this.configureLocalSlot(slot, kind, botDifficulty ?? 'medium', color);
+        } else {
+          this.callbacks.onConfigureOnlineSlot(slot, kind, botDifficulty, color);
+        }
+      },
+      onSelectContinent: (continent) => {
+        if (this.isLocalLobby) {
+          this.localContinent = continent;
+          this.currentLobby = this.buildLocalLobbyState();
+          this.renderRoom();
+        } else {
+          this.callbacks.onSelectOnlineContinent(continent);
+        }
+      }
+    });
   }
 
-  private syncOnlineModeButtons(): void {
-    this.btnMode1v1.classList.toggle('selected', this.onlineMode === '1v1');
-    this.btnMode2v2.classList.toggle('selected', this.onlineMode === '2v2');
-    this.btnCreateRoom.textContent = this.isBusy
-      ? 'Verbinde...'
-      : this.onlineMode === '2v2'
-        ? '2v2-Raum erstellen'
-        : '1v1-Raum erstellen';
+  private configureLocalSlot(
+    slot: OwnerId,
+    kind: SlotKind,
+    difficulty: BotDifficulty,
+    preferredColor?: TeamColorId
+  ): void {
+    if (slot === 'player') return;
+    if (kind === 'empty') {
+      this.localSlots[slot] = null;
+    } else if (kind === 'bot') {
+      const taken = new Set<TeamColorId>();
+      for (const s of ['player', 'ally', 'opponent', 'opponent2'] as const) {
+        if (s !== slot && this.localSlots[s]) taken.add(this.localSlots[s]!.color);
+      }
+      const existing = this.localSlots[slot];
+      const chosenColor =
+        preferredColor && !taken.has(preferredColor)
+          ? preferredColor
+          : existing && !taken.has(existing.color)
+            ? existing.color
+            : TEAM_COLOR_LIST.find((c) => !taken.has(c.id))?.id ?? 'crimson';
+
+      this.localSlots[slot] = {
+        slot,
+        team: getTeamOfOwner(slot),
+        kind: 'bot',
+        botDifficulty: difficulty,
+        name: `Bot (${BOT_LABELS[difficulty]})`,
+        color: chosenColor,
+        ready: true,
+        connected: true,
+        isHost: false
+      };
+    }
+    this.currentLobby = this.buildLocalLobbyState();
+    this.renderRoom();
+  }
+
+  private startLocalConfiguredMatch(): void {
+    const lobby = this.buildLocalLobbyState();
+    const leftCount = lobby.players.filter((p) => p.team === 'teamLeft').length;
+    const rightCount = lobby.players.filter((p) => p.team === 'teamRight').length;
+    if (lobby.players.length < 2 || leftCount === 0 || rightCount === 0) {
+      this.showError('Beide Teams benötigen mindestens 1 besetzten Slot (mind. 2 Slots gesamt).');
+      return;
+    }
+    const setups: MatchSlotSetup[] = lobby.players.map((p) => ({
+      slot: p.slot,
+      kind: p.kind,
+      name: p.name,
+      color: p.color,
+      botDifficulty: p.botDifficulty
+    }));
+    this.callbacks.onStartLocalMatch(setups, this.localContinent);
   }
 
   private bindEvents(): void {
-    this.btnStartLocal.addEventListener('click', () => {
+    this.btnOpenLocalLobby.addEventListener('click', () => {
       this.clearError();
-      this.callbacks.onStartLocalMatch(this.localColor, this.localContinent);
-    });
-
-    this.btnMode1v1.addEventListener('click', () => {
-      this.onlineMode = '1v1';
-      this.syncOnlineModeButtons();
-    });
-
-    this.btnMode2v2.addEventListener('click', () => {
-      this.onlineMode = '2v2';
-      this.syncOnlineModeButtons();
+      this.showLocalLobby();
     });
 
     this.btnCreateRoom.addEventListener('click', () => {
       this.clearError();
       const wsUrl = this.mpServerInput.value.trim() || getDefaultWsUrl();
       const name = this.mpNameInput.value.trim() || 'Host';
-      this.callbacks.onCreateOnlineRoom(
-        this.onlineMode,
-        wsUrl,
-        name,
-        this.localColor,
-        this.localContinent
-      );
+      const preferredColor = this.localSlots.player?.color ?? 'cyan';
+      this.callbacks.onCreateOnlineRoom(wsUrl, name, preferredColor, this.localContinent);
     });
 
     this.btnJoinRoom.addEventListener('click', () => {
@@ -223,13 +358,13 @@ export class LobbyController {
     });
 
     this.btnCopyCode.addEventListener('click', () => {
-      if (!this.currentLobby) return;
+      if (!this.currentLobby || this.isLocalLobby) return;
       void navigator.clipboard?.writeText(this.currentLobby.roomCode);
       this.callbacks.onToast(`Raum-Code ${this.currentLobby.roomCode} kopiert`, 'info');
     });
 
     this.btnCopyLink.addEventListener('click', () => {
-      if (!this.currentLobby) return;
+      if (!this.currentLobby || this.isLocalLobby) return;
       const url = new URL(window.location.href);
       url.searchParams.set('room', this.currentLobby.roomCode);
       const wsVal = this.mpServerInput.value.trim();
@@ -239,13 +374,20 @@ export class LobbyController {
     });
 
     this.roomDom.btnReady.addEventListener('click', () => {
-      if (!this.currentLobby || !this.selfSlot) return;
+      if (this.isLocalLobby || !this.currentLobby || !this.selfSlot) return;
       const self = this.currentLobby.players.find((p) => p.slot === this.selfSlot);
       if (self) this.callbacks.onToggleReady(!self.ready);
     });
 
-    this.roomDom.btnHostStart.addEventListener('click', () => this.callbacks.onHostStartMatch());
-    this.btnLeaveLobby.addEventListener('click', () => this.callbacks.onLeaveLobby());
+    this.roomDom.btnHostStart.addEventListener('click', () => {
+      if (this.isLocalLobby) this.startLocalConfiguredMatch();
+      else this.callbacks.onHostStartMatch();
+    });
+
+    this.roomDom.btnLeave.addEventListener('click', () => {
+      if (this.isLocalLobby) this.showMainMenu();
+      else this.callbacks.onLeaveLobby();
+    });
   }
 
   private refreshReconnectBanner(): void {
@@ -256,37 +398,5 @@ export class LobbyController {
     }
     this.resumeText.textContent = `Aktive Online-Sitzung gefunden (Raum ${this.storedReconnect.roomCode}) – innerhalb der 30s-Kulanzzeit wieder beitreten.`;
     this.resumeBanner.classList.remove('hidden');
-  }
-
-  private renderLocalPickers(): void {
-    this.localColorGrid.innerHTML = '';
-    for (const preset of TEAM_COLOR_LIST) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `preset-color-btn${preset.id === this.localColor ? ' selected' : ''}`;
-      btn.style.setProperty('--preset-primary', preset.primary);
-      btn.style.setProperty('--preset-highlight', preset.highlight);
-      btn.innerHTML = `<span class="preset-dot"></span><span>${preset.name}</span>`;
-      btn.addEventListener('click', () => {
-        this.localColor = preset.id;
-        this.renderLocalPickers();
-      });
-      this.localColorGrid.appendChild(btn);
-    }
-
-    this.localContinentGrid.innerHTML = '';
-    for (const cont of EARTH_CONTINENT_LIST) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `continent-btn${cont.id === this.localContinent ? ' selected' : ''}`;
-      btn.style.setProperty('--c-ground', cont.swatchGround);
-      btn.style.setProperty('--c-mountain', cont.swatchMountain);
-      btn.innerHTML = `<span class="continent-swatch"></span><span><div class="continent-name">${cont.name}</div><div class="continent-sub">${cont.subtitle}</div></span>`;
-      btn.addEventListener('click', () => {
-        this.localContinent = cont.id;
-        this.renderLocalPickers();
-      });
-      this.localContinentGrid.appendChild(btn);
-    }
   }
 }

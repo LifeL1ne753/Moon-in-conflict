@@ -1,5 +1,6 @@
 import { MAP_ECONOMY_CONFIG } from '../config';
-import type { GameMapData, GridAABB, He3Vein, MatchMode, MoonCrater, TileCoord } from '../types/game';
+import { getActiveOwners, isClassic1v1Slots } from '../simulation/teams';
+import type { GameMapData, GridAABB, He3Vein, MatchMode, MoonCrater, OwnerId, TileCoord } from '../types/game';
 import { isTileInAABB, mirrorQuadTopLeft2x2 } from './zones';
 
 interface CraterRidgeSeed {
@@ -40,7 +41,13 @@ function mirrorPointTopLeft2x2(topLeft: TileCoord, cols: number, rows: number): 
  *   ³He-Ader je Quadrant + 1 umkämpften Zentrums-Ader, offenem Verbündeten-Korridor je Seite
  *   und 4 breiten Durchgängen zur Mitte.
  */
-export function generateMoonMap(mode: MatchMode = '1v1'): GameMapData {
+export function generateMoonMap(
+  mode: MatchMode = '1v1',
+  activeSlots?: readonly OwnerId[]
+): GameMapData {
+  const occupiedSlots = getActiveOwners(mode, activeSlots);
+  const useQuadLayout = !isClassic1v1Slots(occupiedSlots);
+  const layoutMode: MatchMode = useQuadLayout ? '2v2' : '1v1';
   const mapCfg = MAP_ECONOMY_CONFIG.map;
   const cols = mapCfg.gridCols;
   const rows = mapCfg.gridRows;
@@ -50,14 +57,14 @@ export function generateMoonMap(mode: MatchMode = '1v1'): GameMapData {
   const blocked = new Uint8Array(totalTiles);
   const terrainVariant = new Uint8Array(totalTiles);
   const mountainLevel = new Uint8Array(totalTiles);
-  const rng = mulberry32(mode === '2v2' ? 20260712 : 20260711);
+  const rng = mulberry32(layoutMode === '2v2' ? 20260712 : 20260711);
 
   const halfX = (cols - 1) * 0.5;
   const halfY = (rows - 1) * 0.5;
   for (let ty = 0; ty < rows; ty++) {
     for (let tx = 0; tx < cols; tx++) {
-      const dx = mode === '2v2' ? Math.abs(tx - halfX) : tx - halfX;
-      const dy = mode === '2v2' ? Math.abs(ty - halfY) : ty - halfY;
+      const dx = layoutMode === '2v2' ? Math.abs(tx - halfX) : tx - halfX;
+      const dy = layoutMode === '2v2' ? Math.abs(ty - halfY) : ty - halfY;
       const v =
         Math.sin(dx * 0.07 - dy * 0.05) * Math.cos(dy * 0.09 + dx * 0.04) +
         Math.cos(dx * 0.14 + dy * 0.11) * 0.4;
@@ -68,7 +75,7 @@ export function generateMoonMap(mode: MatchMode = '1v1'): GameMapData {
   const he3Veins: He3Vein[] = [];
   const centerTopLeft: TileCoord = { tx: 99, ty: 74 };
 
-  if (mode === '2v2') {
+  if (layoutMode === '2v2') {
     const nearQuad = mirrorQuadTopLeft2x2({ tx: 40, ty: 38 }, cols, rows);
     const midQuad = mirrorQuadTopLeft2x2({ tx: 72, ty: 24 }, cols, rows);
     const quadEntries: Array<[string, TileCoord]> = [
@@ -107,7 +114,7 @@ export function generateMoonMap(mode: MatchMode = '1v1'): GameMapData {
     { minX: 147, maxX: 189, minY: 8, maxY: 52 },
     { minX: 86, maxX: 113, minY: 62, maxY: 87 }
   ];
-  if (mode === '2v2') {
+  if (layoutMode === '2v2') {
     mountainFreeZones.push(
       { minX: 10, maxX: 52, minY: 8, maxY: 52 },
       { minX: 147, maxX: 189, minY: 97, maxY: 141 },
@@ -132,7 +139,7 @@ export function generateMoonMap(mode: MatchMode = '1v1'): GameMapData {
     return false;
   };
 
-  if (mode === '2v2') {
+  if (layoutMode === '2v2') {
     const quadSeeds: CraterRidgeSeed[] = [
       { cx: 11, cy: 65, rx: 5.5, ry: 7.5, angle: 0.25 },
       { cx: 59, cy: 62, rx: 8.5, ry: 6.2, angle: -0.22 },
@@ -154,7 +161,7 @@ export function generateMoonMap(mode: MatchMode = '1v1'): GameMapData {
   const craters: MoonCrater[] = [];
   const worldW = cols * tileSize;
   const worldH = rows * tileSize;
-  if (mode === '2v2') {
+  if (layoutMode === '2v2') {
     for (let i = 0; i < 32; i++) {
       const x = rng() * (worldW * 0.5);
       const y = rng() * (worldH * 0.5);

@@ -45,7 +45,7 @@ export function formatUnitSelectionSummary(selectedUnits: UnitEntity[]): {
     const orbitalExtra =
       first.type === 'orbital_transporter' && first.orbital
         ? (first.orbital.metalCargo ?? 0) > 0
-          ? ` · Metall: ${first.orbital.metalCargo} M`
+          ? ` · Fe: ${first.orbital.metalCargo} Fe`
           : first.orbital.autoHe3Transport
             ? ` · Auto-³He: AN (${first.orbital.he3Cargo}/${firstDef.cargoHe3 ?? 150})`
             : first.orbital.he3Cargo > 0
@@ -72,6 +72,7 @@ export interface UnitContextCallbacks {
   onUnloadTransport: (unitId: number) => void;
   onLoadMoonHqKit: (unitId: number) => void;
   onLoadMetalOrbital: (unitId: number) => void;
+  onUnloadMetalOrbital: (unitId: number) => void;
   onLoadHe3Orbital: (unitId: number) => void;
   onLaunchOrbital: (unitId: number) => void;
   onToggleAutoHe3: (unitId: number) => void;
@@ -173,7 +174,7 @@ export function renderUnitContextActions(
         ? 'Außenposten-Kit geladen'
         : hasMoonOutpost
           ? 'Max. 1 Mond-Außenposten'
-          : `Mond-Außenposten-Kit (${kitCost} M)`;
+          : `Mond-Außenposten-Kit (${kitCost} Fe)`;
       addBtn(
         kitLabel,
         'btn-orbital-action',
@@ -184,18 +185,24 @@ export function renderUnitContextActions(
           economy.metalEarth < kitCost,
         () => callbacks.onLoadMoonHqKit(unit.id)
       );
-      addBtn(
-        currentMetalCargo > 0
-          ? `${currentMetalCargo} M geladen`
-          : `Metall laden (${metalCargoAmount} M)`,
-        'btn-orbital-action',
-        currentMetalCargo > 0 ||
+      if (currentMetalCargo > 0) {
+        addBtn(
+          `Fe entladen (${currentMetalCargo} Fe)`,
+          'btn-orbital-action',
+          false,
+          () => callbacks.onUnloadMetalOrbital(unit.id)
+        );
+      } else {
+        addBtn(
+          `Fe laden (${metalCargoAmount} Fe)`,
+          'btn-orbital-action',
           unit.orbital.hasMoonHqKit ||
-          unit.cargo.length > 0 ||
-          unit.orbital.he3Cargo > 0 ||
-          economy.metalEarth < metalCargoAmount,
-        () => callbacks.onLoadMetalOrbital(unit.id)
-      );
+            unit.cargo.length > 0 ||
+            unit.orbital.he3Cargo > 0 ||
+            economy.metalEarth < metalCargoAmount,
+          () => callbacks.onLoadMetalOrbital(unit.id)
+        );
+      }
       addBtn(
         `Truppen laden (${cap.usedSlots}/${cap.maxSlots})`,
         'btn-transport',

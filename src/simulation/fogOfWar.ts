@@ -9,7 +9,7 @@ import type {
 import { areAllies, getTeamCode } from './teams';
 
 const CIRCLE_OFFSET_CACHE = new Map<number, Int16Array>();
-const PRECOMPUTED_RADII = [4, 5, 6, 7, 8, 9, 10, 12, 14, 18];
+const PRECOMPUTED_RADII = [4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18];
 
 function buildCircleOffsets(radiusTiles: number): Int16Array {
   const r = Math.max(1, Math.round(radiusTiles));

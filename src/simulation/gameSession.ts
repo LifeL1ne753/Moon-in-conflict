@@ -9,7 +9,9 @@ import {
 import type {
   BuildingEntity,
   CombatAlarmEvent,
+  MatchMode,
   MatchResult,
+  MatchSlotSetup,
   MatchStats,
   OrbitalTransitMission,
   OwnerId,
@@ -17,6 +19,7 @@ import type {
   PlanetAlert,
   PlanetId,
   PlayerEconomy,
+  SupplyCargoKind,
   TileCoord,
   UnitEntity,
   Vec2
@@ -28,7 +31,7 @@ import { syncFogOfWarIfDirty } from './fogOfWar';
 import {
   createInitialMatchStats,
   createPlanetWorld,
-  hasNoEarthHq,
+  getRevealedEnemyMoonOwners,
   type PlanetWorldState
 } from './matchState';
 import { PlacementPlanner } from './placementPlanner';
@@ -49,11 +52,17 @@ import {
   cmdToggleAutoHe3Orbital,
   cmdToggleHarvesterRespawn,
   cmdToggleSellBuilding,
+  cmdUnloadMetalOrbital,
   cmdUnloadTransport
 } from './sessionCommands';
 import { runSessionStep } from './sessionStep';
 import type { ISimulationSession } from './sessionInterface';
-import { createOwnerRecord } from './teams';
+import {
+  createOwnerRecord,
+  deriveMatchModeFromSlots,
+  getTeamOfOwner
+} from './teams';
+import { dispatchTeamSupply } from './teamSupply';
 import { rerouteUnitsForRevealedObstacles, resetUnitIdCounter } from './units';
 import { placeWallChain } from './wallChainPlacement';
 
@@ -61,8 +70,13 @@ export type ToastNotifier = (message: string, variant?: 'info' | 'danger') => vo
 
 const FOG_UPDATE_INTERVAL_SEC = 0.18;
 
+const DEFAULT_LOCAL_SLOTS: MatchSlotSetup[] = [
+  { slot: 'player', kind: 'human', name: 'Du', color: 'cyan' },
+  { slot: 'opponent', kind: 'bot', name: 'Bot (Mittel)', color: 'crimson', botDifficulty: 'medium' }
+];
+
 /**
- * Zentrale Simulations-Session für lokalen 1vComputer-Modus:
+ * Zentrale Simulations-Session für lokale Gefechte (1vBot, 1v2-Bots, 2v1, 2v2 mit bis zu 3 Bots):
  * Verwaltet beide Planeten (Erde & Mond), Auswahl, Platzierung und Fog of War.
  */
 export class GameSession implements ISimulationSession {
@@ -73,9 +87,10 @@ export class GameSession implements ISimulationSession {
   readonly stats: MatchStats;
   readonly notify: ToastNotifier;
   readonly isOnline = false;
-  readonly matchMode = '1v1' as const;
+  readonly matchMode: MatchMode;
+  readonly activeSlots: OwnerId[];
 
-  private readonly botAi = new SkirmishBotAI();
+  private readonly bots: SkirmishBotAI[];
   private readonly planner = new PlacementPlanner();
 
   activePlanet: PlanetId = 'earth';
@@ -103,19 +118,27 @@ export class GameSession implements ISimulationSession {
   private fogAccumulatorSec = FOG_UPDATE_INTERVAL_SEC;
   private pendingCombatAlarms: CombatAlarmEvent[] = [];
 
-  constructor(notify: ToastNotifier) {
+  constructor(notify: ToastNotifier, slotSetups: MatchSlotSetup[] = DEFAULT_LOCAL_SLOTS) {
     this.notify = notify;
     resetBuildingIdCounters();
     resetUnitIdCounter();
 
+    const effectiveSetups = slotSetups.length >= 2 ? slotSetups : DEFAULT_LOCAL_SLOTS;
+    this.activeSlots = effectiveSetups.map((s) => s.slot);
+    this.matchMode = deriveMatchModeFromSlots(this.activeSlots);
+    this.bots = effectiveSetups
+      .filter((s) => s.kind === 'bot')
+      .map((s) => new SkirmishBotAI(s.slot, s.botDifficulty ?? 'medium'));
+
     this.planets = {
-      earth: createPlanetWorld('earth'),
-      moon: createPlanetWorld('moon')
+      earth: createPlanetWorld('earth', this.matchMode, this.activeSlots),
+      moon: createPlanetWorld('moon', this.matchMode, this.activeSlots)
     };
     this.economies = createOwnerRecord((o) => createPlayerEconomy(o));
     this.stats = createInitialMatchStats();
-    this.syncEconomy('player');
-    this.syncEconomy('opponent');
+    for (const owner of this.activeSlots) {
+      this.syncEconomy(owner);
+    }
     this.refreshAllFog();
   }
 
@@ -290,6 +313,7 @@ export class GameSession implements ISimulationSession {
   unloadTransport(id: number): void { cmdUnloadTransport(this, id); }
   loadMoonHqKit(id: number): void { cmdLoadMoonHqKit(this, id); }
   loadMetalIntoOrbital(id: number): void { cmdLoadMetalOrbital(this, id); }
+  unloadMetalFromOrbital(id: number): void { cmdUnloadMetalOrbital(this, id); }
   loadHe3IntoOrbital(id: number): void { cmdLoadHe3Orbital(this, id); }
   launchOrbital(id: number): void { cmdLaunchOrbital(this, id); }
   toggleAutoHe3Transport(id: number): void { cmdToggleAutoHe3Orbital(this, id); }
@@ -298,6 +322,20 @@ export class GameSession implements ISimulationSession {
   cancelQueue(buildingId: number, queueIndex: number): void { cmdCancelQueue(this, buildingId, queueIndex); }
   toggleHarvesterRespawn(buildingId: number): void { cmdToggleHarvesterRespawn(this, buildingId); }
   toggleSellBuilding(buildingId: number): void { cmdToggleSellBuilding(this, buildingId); }
+  sendTeamSupply(cargoKind: SupplyCargoKind, amount: number): void {
+    const res = dispatchTeamSupply(
+      'player',
+      this.activePlanet,
+      cargoKind,
+      amount,
+      this.matchMode,
+      this.planets.earth,
+      this.planets.moon,
+      this.economies,
+      this.activeSlots
+    );
+    this.notify(res.reason, res.ok ? 'info' : 'danger');
+  }
 
   consumeCombatAlarmEvents(): CombatAlarmEvent[] {
     if (this.pendingCombatAlarms.length === 0) return [];
@@ -307,7 +345,10 @@ export class GameSession implements ISimulationSession {
   }
 
   isEnemyMoonHqRevealedToPlayer(): boolean {
-    return hasNoEarthHq('opponent', this.planets.earth.buildings);
+    return (
+      getRevealedEnemyMoonOwners('teamLeft', this.matchMode, this.planets.earth.buildings, this.activeSlots)
+        .size > 0
+    );
   }
 
   step(dtSec: number, nowMs: number): void {
@@ -317,12 +358,14 @@ export class GameSession implements ISimulationSession {
 
     this.matchResult = runSessionStep(
       {
+        matchMode: this.matchMode,
+        activeSlots: this.activeSlots,
         planets: this.planets,
         economies: this.economies,
         orbitalMissions: this.orbitalMissions,
         planetAlerts: this.planetAlerts,
         stats: this.stats,
-        botAi: this.botAi,
+        bots: this.bots,
         activePlanet: this.activePlanet,
         selectedBuildingId: this.selectedBuildingId,
         unloadModeTransportId: this.unloadModeTransportId,
@@ -359,19 +402,39 @@ export class GameSession implements ISimulationSession {
   }
 
   private refreshAllFog(): void {
-    const revealEnemyMoonToPlayer = hasNoEarthHq('opponent', this.planets.earth.buildings);
-    const revealPlayerMoonToEnemy = hasNoEarthHq('player', this.planets.earth.buildings);
+    const revealToLeft = getRevealedEnemyMoonOwners(
+      'teamLeft',
+      this.matchMode,
+      this.planets.earth.buildings,
+      this.activeSlots
+    );
+    const revealToRight = getRevealedEnemyMoonOwners(
+      'teamRight',
+      this.matchMode,
+      this.planets.earth.buildings,
+      this.activeSlots
+    );
 
     for (const world of [this.planets.earth, this.planets.moon]) {
+      const lowPowerMap: Record<OwnerId, boolean> = {
+        player: this.economies.player.planets[world.planet].isLowPower,
+        ally: this.economies.ally.planets[world.planet].isLowPower,
+        opponent: this.economies.opponent.planets[world.planet].isLowPower,
+        opponent2: this.economies.opponent2.planets[world.planet].isLowPower
+      };
       syncFogOfWarIfDirty(
         world.fog.player,
         'player',
         world.map,
         world.buildings,
         world.units,
-        this.economies.player.planets[world.planet].isLowPower,
-        revealEnemyMoonToPlayer,
-        () => rerouteUnitsForRevealedObstacles(world.units, 'player', world.map, world.pathfinder)
+        lowPowerMap,
+        revealToLeft,
+        () => {
+          for (const member of this.activeSlots.filter((o) => getTeamOfOwner(o) === 'teamLeft')) {
+            rerouteUnitsForRevealedObstacles(world.units, member, world.map, world.pathfinder);
+          }
+        }
       );
       syncFogOfWarIfDirty(
         world.fog.opponent,
@@ -379,9 +442,13 @@ export class GameSession implements ISimulationSession {
         world.map,
         world.buildings,
         world.units,
-        this.economies.opponent.planets[world.planet].isLowPower,
-        revealPlayerMoonToEnemy,
-        () => rerouteUnitsForRevealedObstacles(world.units, 'opponent', world.map, world.pathfinder)
+        lowPowerMap,
+        revealToRight,
+        () => {
+          for (const member of this.activeSlots.filter((o) => getTeamOfOwner(o) === 'teamRight')) {
+            rerouteUnitsForRevealedObstacles(world.units, member, world.map, world.pathfinder);
+          }
+        }
       );
     }
   }

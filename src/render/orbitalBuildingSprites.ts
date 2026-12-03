@@ -41,7 +41,7 @@ export function drawOrbitalBuildingSprite(
   }
 }
 
-/** Raumhafen (3×3): Startpad mit leuchtender Startgrube und 4 symmetrischen Haltearmen */
+/** Raumhafen (6×6): Großes Orbital-Startkomplex-Deck mit Warnstreifen, 4 Haltearmen, Treibstoffbunkern & Startgrube */
 function drawSpaceport(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -54,37 +54,111 @@ function drawSpaceport(
   hazardPattern: CanvasPattern | null,
   timeSec: number
 ): void {
+  const s = Math.min(w, h);
+  const stripH = Math.max(8, s * 0.055);
   if (hazardPattern) {
     ctx.fillStyle = hazardPattern;
-    ctx.fillRect(x + 10, y + 6, w - 20, 8);
-    ctx.fillRect(x + 10, y + h - 14, w - 20, 8);
+    ctx.fillRect(x + s * 0.09, y + s * 0.03, w - s * 0.18, stripH);
+    ctx.fillRect(x + s * 0.09, y + h - s * 0.03 - stripH, w - s * 0.18, stripH);
   }
 
-  const pitR = Math.min(w, h) * 0.3;
-  ctx.fillStyle = '#0B1220';
+  // Gepanzertes Startdeck + seitliche Treibstoff-/Telemetrie-Buchten
+  ctx.fillStyle = TACTICAL_COLORS.hullMid;
+  ctx.strokeStyle = TACTICAL_COLORS.outline;
+  ctx.lineWidth = Math.max(2, s * 0.012);
+  ctx.fillRect(x + s * 0.07, y + s * 0.1, w - s * 0.14, h - s * 0.2);
+  ctx.strokeRect(x + s * 0.07, y + s * 0.1, w - s * 0.14, h - s * 0.2);
+
+  // 4 Eck-Treibstofftanks / Abgas-Deflektoren
+  const podOff = s * 0.145;
+  const podR = s * 0.068;
+  for (const [px, py] of [
+    [x + podOff, y + podOff],
+    [x + w - podOff, y + podOff],
+    [x + podOff, y + h - podOff],
+    [x + w - podOff, y + h - podOff]
+  ]) {
+    ctx.fillStyle = TACTICAL_COLORS.hullLight;
+    ctx.beginPath();
+    ctx.arc(px, py, podR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = TACTICAL_COLORS.outline;
+    ctx.lineWidth = Math.max(1.8, s * 0.01);
+    ctx.stroke();
+
+    ctx.fillStyle = color.highlight;
+    ctx.beginPath();
+    ctx.arc(px, py, podR * 0.34, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Äußerer Orbital-Landering (gestrichelt in Teamfarbe)
+  const outerR = s * 0.36;
+  ctx.strokeStyle = color.primary;
+  ctx.lineWidth = Math.max(2.2, s * 0.014);
+  ctx.setLineDash([s * 0.06, s * 0.04]);
+  ctx.beginPath();
+  ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Tiefe Startgrube mit pulsierendem Triebwerkskern
+  const pitR = s * 0.27;
+  ctx.fillStyle = '#09101D';
   ctx.beginPath();
   ctx.arc(cx, cy, pitR, 0, Math.PI * 2);
   ctx.fill();
   ctx.strokeStyle = color.glow;
-  ctx.lineWidth = 3;
+  ctx.lineWidth = Math.max(2.8, s * 0.018);
   ctx.stroke();
 
-  const pulse = 0.7 + 0.3 * Math.sin(timeSec * 3.0);
+  const pulse = 0.68 + 0.32 * Math.sin(timeSec * 3.0);
   ctx.fillStyle = color.primary;
-  ctx.globalAlpha = 0.45 * pulse;
+  ctx.globalAlpha = 0.44 * pulse;
   ctx.beginPath();
-  ctx.arc(cx, cy, pitR * 0.65, 0, Math.PI * 2);
+  ctx.arc(cx, cy, pitR * 0.68, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = color.highlight;
+  ctx.globalAlpha = 0.65 * pulse;
+  ctx.beginPath();
+  ctx.arc(cx, cy, pitR * 0.3, 0, Math.PI * 2);
   ctx.fill();
   ctx.globalAlpha = 1;
 
-  ctx.strokeStyle = TACTICAL_COLORS.hullTrim;
-  ctx.lineWidth = 6;
+  // 4 schwere diagonale Startturm-Haltearme mit Leuchtspitzen
   for (let i = 0; i < 4; i++) {
     const a = i * (Math.PI * 0.5) + Math.PI * 0.25;
+    const x1 = cx + Math.cos(a) * (outerR + s * 0.04);
+    const y1 = cy + Math.sin(a) * (outerR + s * 0.04);
+    const x2 = cx + Math.cos(a) * (pitR * 0.62);
+    const y2 = cy + Math.sin(a) * (pitR * 0.62);
+    ctx.strokeStyle = TACTICAL_COLORS.outline;
+    ctx.lineWidth = Math.max(6, s * 0.052);
     ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(a) * (pitR + 14), cy + Math.sin(a) * (pitR + 14));
-    ctx.lineTo(cx + Math.cos(a) * (pitR * 0.65), cy + Math.sin(a) * (pitR * 0.65));
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
     ctx.stroke();
+
+    ctx.strokeStyle = TACTICAL_COLORS.hullTrim;
+    ctx.lineWidth = Math.max(3.5, s * 0.03);
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+    ctx.fillStyle = color.highlight;
+    ctx.beginPath();
+    ctx.arc(x2, y2, Math.max(2.5, s * 0.018), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Taktische Bodenbeschriftung
+  if (s >= 110) {
+    ctx.fillStyle = color.highlight;
+    ctx.font = `800 ${Math.max(10, Math.round(s * 0.048))}px ui-monospace, monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('ORBITAL PAD', cx, y + h - s * 0.14);
   }
 }
 

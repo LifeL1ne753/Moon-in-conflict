@@ -19,7 +19,7 @@ import {
   syncMoonHe3Stock
 } from './economy';
 import type { PlanetWorldState } from './matchState';
-import { getTeammateOwner } from './teams';
+import { getTeammateInActiveSlots } from './teams';
 import { createUnit } from './units';
 
 export const TEAM_SUPPLY_METAL_AMOUNTS = [200, 500] as const;
@@ -57,9 +57,9 @@ export function findCommandHqOnPlanet(
 }
 
 export function formatSupplyCargoLabel(cargoKind: SupplyCargoKind, amount: number): string {
-  if (cargoKind === 'metal') return `${amount} Metall`;
+  if (cargoKind === 'metal') return `${amount} Fe`;
   if (cargoKind === 'he3') return `${amount} ³He`;
-  return `+${amount} Energie (${TEAM_SUPPLY_CAPACITOR_DURATION_SEC}s)`;
+  return `+${amount} MW (${TEAM_SUPPLY_CAPACITOR_DURATION_SEC}s)`;
 }
 
 /**
@@ -75,14 +75,16 @@ export function dispatchTeamSupply(
   mode: MatchMode,
   earthWorld: PlanetWorldState,
   moonWorld: PlanetWorldState,
-  economies: Record<OwnerId, PlayerEconomy>
+  economies: Record<OwnerId, PlayerEconomy>,
+  activeSlots?: readonly OwnerId[]
 ): TeamSupplyDispatchResult {
-  if (mode !== '2v2') {
-    return { ok: false, reason: 'Team-Versorgung ist nur im 2v2-Modus verfügbar' };
-  }
-  const recipient = getTeammateOwner(sender, mode);
+  const recipient = activeSlots
+    ? getTeammateInActiveSlots(sender, activeSlots)
+    : mode === '2v2'
+      ? getTeammateInActiveSlots(sender)
+      : null;
   if (!recipient) {
-    return { ok: false, reason: 'Kein Teamkollege gefunden' };
+    return { ok: false, reason: 'Kein Verbündeter im eigenen Team vorhanden' };
   }
 
   const world = planet === 'earth' ? earthWorld : moonWorld;
@@ -113,11 +115,11 @@ export function dispatchTeamSupply(
 
   if (cargoKind === 'metal') {
     if (!TEAM_SUPPLY_METAL_AMOUNTS.includes(requestedAmount as 200 | 500)) {
-      return { ok: false, reason: 'Ungültige Metall-Menge für Team-Lieferung' };
+      return { ok: false, reason: 'Ungültige Fe-Menge für Team-Lieferung' };
     }
     if (getPlanetMetal(senderEcon, planet) < amount || !spendMetal(senderEcon, amount, planet)) {
-      const label = planet === 'moon' ? 'Mond-Metall' : 'Metall';
-      return { ok: false, reason: `Nicht genug ${label} (${amount} benötigt)` };
+      const label = planet === 'moon' ? 'Mond-Fe' : 'Fe';
+      return { ok: false, reason: `Nicht genug ${label} (${amount} Fe benötigt)` };
     }
   } else if (cargoKind === 'he3') {
     if (!TEAM_SUPPLY_HE3_AMOUNTS.includes(requestedAmount as 50 | 100)) {
@@ -157,10 +159,10 @@ export function dispatchTeamSupply(
       getPlanetMetal(senderEcon, planet) < TEAM_SUPPLY_CAPACITOR_COST ||
       !spendMetal(senderEcon, TEAM_SUPPLY_CAPACITOR_COST, planet)
     ) {
-      const label = planet === 'moon' ? 'Mond-Metall' : 'Metall';
+      const label = planet === 'moon' ? 'Mond-Fe' : 'Fe';
       return {
         ok: false,
-        reason: `Nicht genug ${label} für Kondensator-Schub (${TEAM_SUPPLY_CAPACITOR_COST} M)`
+        reason: `Nicht genug ${label} für Kondensator-Schub (${TEAM_SUPPLY_CAPACITOR_COST} Fe)`
       };
     }
   } else {
@@ -233,7 +235,7 @@ export function updateTeamSupplyTransporters(
 
     if (supply.cargoKind === 'metal') {
       addMetal(recipientEcon, supply.amount, world.planet);
-      floatText = `+${supply.amount} M (Team)`;
+      floatText = `+${supply.amount} Fe (Team)`;
       floatColor = '#FDE68A';
     } else if (supply.cargoKind === 'he3') {
       if (world.planet === 'earth') {
@@ -254,7 +256,7 @@ export function updateTeamSupplyTransporters(
         earthBuildings,
         moonBuildings
       );
-      floatText = `+${supply.amount}⚡ (${dur}s)`;
+      floatText = `+${supply.amount} MW (${dur}s)`;
       floatColor = '#4ADE80';
       callbacks.onEconomyDirty(recipientOwner);
     }

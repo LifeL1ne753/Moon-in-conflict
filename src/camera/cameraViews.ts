@@ -32,9 +32,40 @@ export function getOwnHqJumpTarget(session: ISimulationSession, localSlot: Owner
     (b) => b.owner === 'player' && (b.type === 'hq' || b.type === 'moon_outpost')
   );
   const fb = getSlotHqCenter(localSlot);
-  const tx = ownHq ? ownHq.footprint.minX + 1.5 : fb.tx + 0.5;
-  const ty = ownHq ? ownHq.footprint.minY + 1.5 : fb.ty + 0.5;
+  const tx = ownHq ? (ownHq.footprint.minX + ownHq.footprint.maxX + 1) * 0.5 : fb.tx + 0.5;
+  const ty = ownHq ? (ownHq.footprint.minY + ownHq.footprint.maxY + 1) * 0.5 : fb.ty + 0.5;
   return { x: tx * world.map.tileSize, y: ty * world.map.tileSize };
+}
+
+export function getAllyHqJumpTarget(
+  session: ISimulationSession
+): { planet: PlanetId; pos: Vec2; found: boolean } {
+  const active = session.activePlanet;
+  const other: PlanetId = active === 'earth' ? 'moon' : 'earth';
+
+  for (const planet of [active, other] as const) {
+    const world = session.planets[planet];
+    const allyHq = world.buildings.find(
+      (b) => b.owner === 'ally' && (b.type === 'hq' || b.type === 'moon_outpost') && b.hp > 0
+    );
+    if (allyHq) {
+      const tx = (allyHq.footprint.minX + allyHq.footprint.maxX + 1) * 0.5;
+      const ty = (allyHq.footprint.minY + allyHq.footprint.maxY + 1) * 0.5;
+      return {
+        planet,
+        pos: { x: tx * world.map.tileSize, y: ty * world.map.tileSize },
+        found: true
+      };
+    }
+  }
+
+  // Falls kein Verbündeter (z. B. Solo-Spieler im 1v2) oder kein verbündetes HQ mehr existiert -> Zentrum
+  const curMap = session.getActiveWorld().map;
+  return {
+    planet: active,
+    pos: { x: curMap.worldWidth * 0.5, y: curMap.worldHeight * 0.5 },
+    found: false
+  };
 }
 
 export function getEnemyJumpTarget(

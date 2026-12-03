@@ -70,7 +70,10 @@ export function drawPlacementPreview(
     ctx.strokeRect(ox + 1, oy + 1, ow - 2, oh - 2);
     ctx.setLineDash([]);
 
-    const outpostLabel = 'RADAR-AUSSENPOSTEN 12×12 (MAX. 10 TÜRME · 2 RAFF.)';
+    const outpostLabel =
+      map.planet === 'moon'
+        ? 'RADAR-AUSSENPOSTEN 12×12 (SCHÜRFER · MAUER · TÜRME)'
+        : 'RADAR-AUSSENPOSTEN 12×12 (MAX. 10 TÜRME · 2 RAFF.)';
     ctx.font = '700 11px ui-monospace, monospace';
     const labelW = Math.ceil(ctx.measureText(outpostLabel).width + 14);
     ctx.fillStyle = 'rgba(11, 15, 23, 0.85)';
@@ -205,7 +208,7 @@ export function drawPlacementPreview(
   ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
 
   const cost = def.cost ?? 0;
-  const label = `${BUILDING_SHORT_NAMES[buildingType]} (${wt}×${ht}) · ${cost} M`;
+  const label = `${BUILDING_SHORT_NAMES[buildingType]} (${wt}×${ht}) · ${cost} Fe`;
   ctx.font = '700 11px ui-monospace, monospace';
   const boxW = Math.max(w, Math.ceil(ctx.measureText(label).width + 14));
   ctx.fillStyle = 'rgba(11, 15, 23, 0.90)';
@@ -227,9 +230,8 @@ function drawEligibleBuildZoneHints(
   zoom: number
 ): void {
   const allowOutpost =
-    map.planet === 'earth' &&
     buildingType !== 'radar' &&
-    isBuildingAllowedInRadarOutpost(buildingType);
+    isBuildingAllowedInRadarOutpost(buildingType, map.planet);
   const pulse = 0.55 + 0.35 * Math.sin(timeSec * 4.5);
 
   ctx.save();

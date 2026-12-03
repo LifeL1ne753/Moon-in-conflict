@@ -25,7 +25,8 @@ export { toggleAutoHe3Transport } from './orbitalAutoHe3';
 export {
   loadHe3FromMoonExtractors,
   loadMetalOntoOrbitalTransporter,
-  loadMoonHqKitOntoTransporter
+  loadMoonHqKitOntoTransporter,
+  unloadMetalFromOrbitalTransporter
 } from './orbitalCargo';
 
 let nextMissionId = 1;
@@ -182,10 +183,11 @@ export function updateOrbitalAndHe3(
   for (const b of moonBuildings) {
     if (b.type !== 'he3_extractor' || b.status !== 'completed') continue;
     const econ = economies[b.owner];
-    const moonSpeed = econ.planets.moon.speedMultiplier;
+    const moonHarvestMult =
+      econ.planets.moon.harvestMultiplier ?? econ.planets.moon.speedMultiplier;
 
-    b.storedHe3 = Math.min(180, b.storedHe3 + he3PerSec * dtSec * moonSpeed);
-    b.catapultTimerSec += dtSec * moonSpeed;
+    b.storedHe3 = Math.min(180, b.storedHe3 + he3PerSec * dtSec * moonHarvestMult);
+    b.catapultTimerSec += dtSec * moonHarvestMult;
 
     if (b.catapultTimerSec >= catapultInterval) {
       b.catapultTimerSec -= catapultInterval;

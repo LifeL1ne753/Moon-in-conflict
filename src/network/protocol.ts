@@ -1,6 +1,7 @@
 import type { BuildingTypeId, UnitTypeId } from '../config';
 import type { EarthContinentId } from '../config/themes';
 import type {
+  BotDifficulty,
   BuildingEntity,
   CombatProjectile,
   ExplosionEffect,
@@ -12,6 +13,7 @@ import type {
   OwnerId,
   PlanetId,
   PlayerEconomy,
+  SlotKind,
   SupplyCargoKind,
   TeamColorId,
   TeamId,
@@ -27,6 +29,8 @@ export const DEFAULT_WS_PORT = 8080;
 export interface LobbyPlayerInfo {
   slot: OwnerId;
   team: TeamId;
+  kind: 'human' | 'bot';
+  botDifficulty?: BotDifficulty;
   name: string;
   color: TeamColorId;
   ready: boolean;
@@ -58,6 +62,7 @@ export type PlayerIntent =
   | { type: 'UNLOAD_TRANSPORT'; transportId: number; destination?: Vec2 }
   | { type: 'LOAD_MOON_HQ_KIT'; transportId: number }
   | { type: 'LOAD_METAL_ORBITAL'; transportId: number }
+  | { type: 'UNLOAD_METAL_ORBITAL'; transportId: number }
   | { type: 'DEPLOY_MOON_HQ'; transportId: number }
   | { type: 'LAUNCH_ORBITAL'; transportId: number }
   | { type: 'TOGGLE_AUTO_HE3'; transportId: number }
@@ -76,6 +81,14 @@ export type ClientMessage =
   | { type: 'RECONNECT'; roomCode: string; sessionToken: string }
   | { type: 'SELECT_COLOR'; color: TeamColorId }
   | { type: 'SELECT_TEAM'; team: TeamId }
+  | { type: 'SELECT_SLOT'; slot: OwnerId }
+  | {
+      type: 'CONFIGURE_SLOT';
+      slot: OwnerId;
+      kind: SlotKind;
+      botDifficulty?: BotDifficulty;
+      color?: TeamColorId;
+    }
   | { type: 'SELECT_CONTINENT'; continent: EarthContinentId }
   | { type: 'SET_READY'; ready: boolean }
   | { type: 'START_MATCH' }
@@ -133,6 +146,7 @@ export type ServerMessage =
       type: 'MATCH_STARTED';
       roomCode: string;
       mode: MatchMode;
+      activeSlots: OwnerId[];
       slot: OwnerId;
       team: TeamId;
       continent: EarthContinentId;

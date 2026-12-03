@@ -5,9 +5,10 @@ import { deliverHe3ToEarth, syncMoonHe3Stock } from '../simulation/economy';
 import {
   loadHe3FromMoonExtractors,
   loadMetalOntoOrbitalTransporter,
-  toggleAutoHe3Transport
+  toggleAutoHe3Transport,
+  unloadMetalFromOrbitalTransporter
 } from '../simulation/orbital';
-import { getTeammateOwner } from '../simulation/teams';
+import { getTeammateInActiveSlots } from '../simulation/teams';
 import { dispatchTeamSupply, formatSupplyCargoLabel } from '../simulation/teamSupply';
 import { placeWallChain } from '../simulation/wallChainPlacement';
 import type { OwnerId, PlanetId, PlayerEconomy } from '../types/game';
@@ -82,6 +83,24 @@ export function handleLoadMetalOrbitalIntent(
   return res.ok ? { ok: true } : { ok: false, reason: res.reason };
 }
 
+export function handleUnloadMetalOrbitalIntent(
+  host: IntentExecutionHost,
+  owner: OwnerId,
+  economy: PlayerEconomy,
+  intent: Extract<PlayerIntent, { type: 'UNLOAD_METAL_ORBITAL' }>
+): IntentValidationOutcome {
+  const t = host.planets.earth.units.find((u) => u.id === intent.transportId && u.owner === owner);
+  if (!t) {
+    return {
+      ok: false,
+      reason: 'Fe kann nur entladen werden, solange der Transporter auf der Erde gelandet ist'
+    };
+  }
+  const res = unloadMetalFromOrbitalTransporter(t, economy);
+  if (res.ok) host.notifyOwner(owner, res.reason, 'info');
+  return res.ok ? { ok: true } : { ok: false, reason: res.reason };
+}
+
 export function handleSendHe3Intent(
   host: IntentExecutionHost,
   owner: OwnerId,
@@ -146,13 +165,14 @@ export function handleSendTeamSupplyIntent(
     host.matchMode,
     host.planets.earth,
     host.planets.moon,
-    host.economies
+    host.economies,
+    host.activeSlots
   );
   if (!res.ok) {
     return { ok: false, reason: res.reason };
   }
   host.notifyOwner(owner, res.reason, 'info');
-  const teammate = getTeammateOwner(owner, host.matchMode);
+  const teammate = getTeammateInActiveSlots(owner, host.activeSlots);
   if (teammate) {
     const label = formatSupplyCargoLabel(intent.cargoKind, res.unit?.supply?.amount ?? intent.amount);
     const pTag = planet === 'earth' ? 'Erde' : 'Mond';

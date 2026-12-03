@@ -24,14 +24,15 @@ export function formatBuildingSelectionMeta(
         ? def.energy
         : (def.energyIdle ?? 20)
       : def.energy;
-  const energyLabel = energyEff === 0 ? '0 E' : energyEff > 0 ? `+${energyEff} E` : `${energyEff} E`;
+  const energyLabel = energyEff === 0 ? '0 MW' : energyEff > 0 ? `+${energyEff} MW` : `${energyEff} MW`;
   const hpText = `HP ${Math.ceil(building.hp)}/${building.maxHp}`;
 
   if (building.status === 'constructing') {
-    return `Bauzeit ${building.buildTimeSec}s${pEnergy.isLowPower ? ' (Energiemangel: -50%)' : ''} · ${hpText}`;
+    return `Bauzeit ${building.buildTimeSec}s${pEnergy.isLowPower ? ' (Energiemangel: -25 % Bau)' : ''} · ${hpText}`;
   }
   if (getProducibleUnitsForBuilding(building.type).length > 0) {
-    return `${hpText} · ${energyLabel} · Kurzes Tippen auf Karte setzt Sammelpunkt`;
+    const lowNote = pEnergy.isLowPower ? ' · Energiemangel: -50 % Rekrutierung' : '';
+    return `${hpText} · ${energyLabel}${lowNote} · Kurzes Tippen auf Karte setzt Sammelpunkt`;
   }
   if (building.type === 'metal_refinery') {
     const harvStatus = building.harvesterId
@@ -39,39 +40,43 @@ export function formatBuildingSelectionMeta(
       : building.harvesterRespawnActive
         ? `Nachbau läuft (${Math.ceil(12 - building.harvesterRespawnTimer)}s)`
         : building.autoRespawnEnabled
-          ? 'Wartet auf 100 Metall'
+          ? 'Wartet auf 100 Fe'
           : 'Auto-Respawn pausiert';
     return `${hpText} · ${energyLabel} · ${harvStatus}`;
   }
   if (building.type === 'he3_extractor') {
     const nextPodSec = Math.max(0, Math.ceil((def.catapultIntervalSec ?? 30) - building.catapultTimerSec));
-    return `${hpText} · ${energyLabel} · Lager: ${Math.floor(building.storedHe3)} ³He · Katapult in ${nextPodSec}s`;
+    const lowNote = pEnergy.isLowPower ? ' · -50 % Förderung' : '';
+    return `${hpText} · ${energyLabel} · Lager: ${Math.floor(building.storedHe3)} ³He · Katapult in ${nextPodSec}s${lowNote}`;
   }
   if (building.type === 'fusion_reactor') {
     const status = economy.he3BoostActive
-      ? '³He-Fusionsboost AKTIV (+25% Reaktor-E · +30% Turm-Feuerrate · -25% Turm-Schaden)'
-      : 'Kein ³He auf Erde (Grundbetrieb +20 E)';
+      ? '³He-Fusionsboost AKTIV (+25 % Reaktor-MW · +30 % Turm-Feuerrate · -25 % Turm-Schaden)'
+      : 'Kein ³He auf Erde (Grundbetrieb +20 MW)';
     return `${hpText} · ${energyLabel} · ${status}`;
   }
   if (building.type === 'turret_ground' || building.type === 'turret_aa') {
     const spike = def.firingEnergySpike ?? 5;
     const fireEnergy = building.isFiring
-      ? `${energyEff - spike} E (FEUERT +${spike} E)`
-      : `${energyLabel} (+${spike} E im Feuer)`;
-    const lowPowerNote = pEnergy.isLowPower ? ' · Energiemangel: 25 % Feuerrate' : '';
+      ? `${energyEff - spike} MW (FEUERT +${spike} MW)`
+      : `${energyLabel} (+${spike} MW im Feuer)`;
+    const lowPowerNote = pEnergy.isLowPower ? ' · Energiemangel: -50 % Feuerrate' : '';
     return `${hpText} · ${fireEnergy} · RW ${def.range}F${lowPowerNote}`;
   }
   if (building.type === 'wall') {
-    return `${hpText} · 0 E · Blockiert Bodentruppen & lenkt Bodenfeuer um`;
+    return `${hpText} · 0 MW · Blockiert Bodentruppen & lenkt Bodenfeuer um`;
   }
   if (building.type === 'hq') {
-    return `${hpText} · ${energyLabel} · +${def.passiveMetalPerSec ?? 5} Erd-M/s · Boden/Luft-Turm 2×`;
+    return `${hpText} · ${energyLabel} · +${def.passiveMetalPerSec ?? 5} Erd-Fe/s · Sicht ${def.sight}F · Boden/Luft-Turm 2×`;
   }
   if (building.type === 'moon_outpost') {
-    return `${hpText} · ${energyLabel} · +${def.passiveMetalPerSec ?? 5} Mond-M/s · Boden/Luft-Turm 2× · 41×41 Zone`;
+    return `${hpText} · ${energyLabel} · +${def.passiveMetalPerSec ?? 5} Mond-Fe/s · Boden/Luft-Turm 2× · 41×41 Zone`;
   }
   if (building.type === 'moon_miner') {
-    return `${hpText} · ${energyLabel} · +${def.passiveMetalPerSec ?? 10} Mond-Metall/s (passiv · max. 2)`;
+    const effRate = pEnergy.isLowPower
+      ? (def.passiveMetalPerSec ?? 10) * (pEnergy.harvestMultiplier ?? 0.5)
+      : (def.passiveMetalPerSec ?? 10);
+    return `${hpText} · ${energyLabel} · +${effRate} Mond-Fe/s${pEnergy.isLowPower ? ' (-50 % Mangel)' : ''} (passiv · max. 2)`;
   }
   return `${hpText} · ${energyLabel} · Sicht ${def.sight}F`;
 }
@@ -131,7 +136,7 @@ export function renderBuildingContextActions(
       ? 'hud-btn btn-respawn-on'
       : 'hud-btn btn-respawn-off';
     toggleBtn.textContent = building.autoRespawnEnabled
-      ? 'Auto-Respawn: AN (100 M)'
+      ? 'Auto-Respawn: AN (100 Fe)'
       : 'Auto-Respawn: AUS';
     toggleBtn.addEventListener('click', () => callbacks.onToggleHarvesterRespawn(building.id));
     container.appendChild(toggleBtn);
@@ -147,7 +152,7 @@ export function renderBuildingContextActions(
     sellBtn.textContent =
       building.sellingRemainingSec !== null
         ? `Abriss abbrechen (${Math.ceil(building.sellingRemainingSec)}s)`
-        : `Abreißen (+${refund} M)`;
+        : `Abreißen (+${refund} Fe)`;
     sellBtn.addEventListener('click', () => callbacks.onToggleSellBuilding(building.id));
     container.appendChild(sellBtn);
     hasAny = true;
@@ -192,7 +197,7 @@ export function renderProductionQueueBand(
     } else {
       pill.textContent = `${UNIT_SHORT_NAMES[item.unitType]} ✕`;
     }
-    pill.title = 'Klicken zum Abbrechen (100 % Metall erstattet)';
+    pill.title = 'Klicken zum Abbrechen (100 % Fe erstattet)';
     pill.addEventListener('click', () => callbacks.onCancelQueueItem(building.id, idx));
     strip.appendChild(pill);
   });

@@ -155,18 +155,18 @@ export function validateWallChainPlacement(
       reason = passage.reason ?? 'Durchgangspflicht: Mindestens 1 Durchgangsfeld muss frei bleiben';
     } else if (checkCost && getPlanetMetal(economy, map.planet) < totalCost) {
       valid = false;
-      const metalLabel = map.planet === 'moon' ? 'Mond-Metall' : 'Metall';
-      reason = `Nicht genug ${metalLabel} (${totalCost} M für ${validCount}× Mauer benötigt)`;
+      const feLabel = map.planet === 'moon' ? 'Mond-Fe' : 'Fe';
+      reason = `Nicht genug ${feLabel} (${totalCost} Fe für ${validCount}× Mauer benötigt)`;
     } else {
       const blockedCount = segments.length - validCount;
       const blockedNote = blockedCount > 0 ? ` · ${blockedCount} blockiert` : '';
       const truncNote = truncated ? ` · max. ${MAX_WALL_CHAIN_TILES} Seg.` : '';
       if (!hasExplicitStart) {
-        reason = `Bereit (${validCount}× · ${totalCost} M) · 1. Tippen = Start · 2. Tippen = L-Ende`;
+        reason = `Bereit (${validCount}× · ${totalCost} Fe) · 1. Tippen = Start · 2. Tippen = L-Ende`;
       } else if (segments.length === 1) {
-        reason = `Startpunkt gesetzt (${totalCost} M) · 2. Tippen für Linie/L-Winkel`;
+        reason = `Startpunkt gesetzt (${totalCost} Fe) · 2. Tippen für Linie/L-Winkel`;
       } else {
-        reason = `${validCount}/${segments.length} Segmente bereit · ${totalCost} M${blockedNote}${truncNote}`;
+        reason = `${validCount}/${segments.length} Segmente bereit · ${totalCost} Fe${blockedNote}${truncNote}`;
       }
     }
   }
@@ -227,11 +227,11 @@ export function placeWallChain(
   }
 
   if (!spendMetal(economy, wallChain.totalCost, map.planet)) {
-    const metalLabel = map.planet === 'moon' ? 'Mond-Metall' : 'Metall';
+    const feLabel = map.planet === 'moon' ? 'Mond-Fe' : 'Fe';
     return {
       placed: [],
       totalCost: 0,
-      reason: `Nicht genug ${metalLabel} (${wallChain.totalCost} M benötigt)`
+      reason: `Nicht genug ${feLabel} (${wallChain.totalCost} Fe benötigt)`
     };
   }
 
@@ -280,7 +280,7 @@ export function placeWallChain(
     totalCost: wallChain.totalCost,
     reason:
       placed.length === 1
-        ? `Bau gestartet: Schutzmauer (${wallChain.totalCost} M)`
-        : `Bau gestartet: ${placed.length}× Schutzmauer (${wallChain.totalCost} M)`
+        ? `Bau gestartet: Schutzmauer (${wallChain.totalCost} Fe)`
+        : `Bau gestartet: ${placed.length}× Schutzmauer (${wallChain.totalCost} Fe)`
   };
 }

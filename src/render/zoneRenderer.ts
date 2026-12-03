@@ -70,9 +70,12 @@ export class ZoneRenderer {
       ctx.setLineDash([]);
       ctx.globalAlpha = 1;
 
+      const isMoonOnly = zone.planets.includes('moon') && !zone.planets.includes('earth');
       const label = zone.pending
         ? 'AUSSENPOSTEN 12×12 (IM BAU)'
-        : 'AUSSENPOSTEN 12×12 · RAFF. / MAUER / TÜRME';
+        : isMoonOnly
+          ? 'AUSSENPOSTEN 12×12 · SCHÜRFER / MAUER / TÜRME'
+          : 'AUSSENPOSTEN 12×12 · RAFF. / MAUER / TÜRME';
       this.drawZoneTag(ctx, x + 6, y + 6, label, color.primary, color.highlight);
     } else if (zone.kind === 'center_no_build') {
       ctx.fillStyle = this.noBuildPattern ?? theme.zoneNoBuildFill;

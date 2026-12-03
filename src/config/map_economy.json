@@ -21,13 +21,14 @@
       "hqBuildZone": { "buildingId": "hq", "moonBuildingId": "moon_outpost", "marginTiles": 19, "squareSize": 41 },
       "radarOutpostZone": {
         "buildingId": "radar",
-        "planets": ["earth"],
+        "planets": ["earth", "moon"],
         "marginTiles": 5,
         "squareSize": 12,
-        "allowedBuildings": ["metal_refinery", "wall", "turret_ground", "turret_aa"],
+        "allowedBuildings": ["metal_refinery", "moon_miner", "wall", "turret_ground", "turret_aa"],
         "requiresFriendlyUnitRadiusOutsideHq": 12,
         "maxTurretsPerOutpost": 10,
-        "maxRefineriesPerOutpost": 2
+        "maxRefineriesPerOutpost": 2,
+        "maxMoonMinersPerOutpost": 2
       },
       "centerNoBuildZone": {
         "planets": ["earth"],
@@ -64,7 +65,10 @@
     "moonOutpostStartMetal": 250,
     "startHe3": 0,
     "lowPowerPenaltyMult": 0.5,
-    "lowPowerTurretFireRateMult": 0.25,
+    "lowPowerHarvestMult": 0.5,
+    "lowPowerProductionMult": 0.5,
+    "lowPowerBuildMult": 0.75,
+    "lowPowerTurretFireRateMult": 0.5,
     "turretFiringEnergySpike": 5,
     "oreDepositsEarth": {
       "footprint": [2, 2],

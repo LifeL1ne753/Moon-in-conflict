@@ -6,13 +6,13 @@ import type { MatchMode, OwnerId } from '../types/game';
 import type { AuthoritativeSimulation } from './authoritativeSim';
 import {
   buildViewerColorAndNameMaps,
-  getOccupiedSeats,
+  getHumanSeats,
   type RoomSeat
 } from './roomSeats';
 import { buildFilteredSnapshot } from './snapshotBuilder';
 
 export function sendToSeat(seat: RoomSeat, msg: ServerMessage): void {
-  if (!seat.ws || seat.ws.readyState !== WebSocket.OPEN) return;
+  if (seat.kind !== 'human' || !seat.ws || seat.ws.readyState !== WebSocket.OPEN) return;
   seat.ws.send(JSON.stringify(msg));
 }
 
@@ -26,6 +26,7 @@ export function sendMatchStartedToSeat(
   tickCount: number,
   nowMs: number
 ): void {
+  if (seat.kind !== 'human') return;
   const snapshot = buildFilteredSnapshot(
     sim,
     seat.slot,
@@ -35,12 +36,13 @@ export function sendMatchStartedToSeat(
     true
   );
   const { ownerColors, playerNames, teammateName, primaryOpponentColor } =
-    buildViewerColorAndNameMaps(seat, seats, mode);
+    buildViewerColorAndNameMaps(seat, seats);
 
   sendToSeat(seat, {
     type: 'MATCH_STARTED',
     roomCode,
     mode,
+    activeSlots: [...sim.activeSlots],
     slot: seat.slot,
     team: seat.team,
     continent,
@@ -56,12 +58,11 @@ export function sendMatchStartedToSeat(
 export function broadcastRoomSnapshots(
   sim: AuthoritativeSimulation,
   seats: Record<OwnerId, RoomSeat | null>,
-  mode: MatchMode,
   tickCount: number,
   nowMs: number,
   forceFullFog: boolean
 ): void {
-  for (const seat of getOccupiedSeats(seats, mode)) {
+  for (const seat of getHumanSeats(seats)) {
     if (!seat.connected) continue;
     const snapshot = buildFilteredSnapshot(
       sim,
@@ -83,6 +84,7 @@ export function sendPauseStateToSeat(
   graceRemainingSec: number,
   mode: MatchMode
 ): void {
+  if (seat.kind !== 'human') return;
   const remappedDisconnected: OwnerId | null =
     disconnectedSlot === null
       ? null
@@ -91,7 +93,7 @@ export function sendPauseStateToSeat(
   const who = disconnectedName ?? 'Spieler';
   const reason = paused
     ? mode === '2v2'
-      ? `Verbindung zu ${who} unterbrochen – nach Ablauf übernimmt der Teamkollege`
+      ? `Verbindung zu ${who} unterbrochen – nach Ablauf übernimmt ggf. der Teamkollege`
       : `Verbindung zum Gegner (${who}) unterbrochen – Reconnect-Kulanzzeit läuft`
     : '';
 
@@ -126,7 +128,7 @@ export function broadcastRoomPauseState(
   disconnectedName: string | null,
   graceRemainingSec: number
 ): void {
-  for (const seat of getOccupiedSeats(seats, mode)) {
+  for (const seat of getHumanSeats(seats)) {
     if (seat.connected) {
       sendPauseStateToSeat(seat, paused, disconnectedSlot, disconnectedName, graceRemainingSec, mode);
     }
@@ -135,12 +137,11 @@ export function broadcastRoomPauseState(
 
 export function broadcastToastToRoom(
   seats: Record<OwnerId, RoomSeat | null>,
-  mode: MatchMode,
   message: string,
   variant: 'info' | 'danger' = 'info',
   excludeSeat?: RoomSeat
 ): void {
-  for (const seat of getOccupiedSeats(seats, mode)) {
+  for (const seat of getHumanSeats(seats)) {
     if (seat.connected && seat !== excludeSeat) {
       sendToSeat(seat, { type: 'TOAST', message, variant });
     }

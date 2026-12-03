@@ -8,6 +8,7 @@ import './ui/lobbyRoom.css';
 
 import { Camera2D } from './camera/camera';
 import {
+  getAllyHqJumpTarget,
   getEnemyJumpTarget,
   getOwnHqJumpTarget,
   getStartCameraViews
@@ -28,7 +29,12 @@ import { OrbitView3D } from './render/orbitView3d';
 import { GameSession } from './simulation/gameSession';
 import { hasMoonOutpostOrDeploying } from './simulation/orbital';
 import type { ISimulationSession } from './simulation/sessionInterface';
-import type { MatchMode, OwnerId, PlanetId, TeamColorId } from './types/game';
+import {
+  deriveMatchModeFromSlots,
+  formatMatchupLabel,
+  getTeammateInActiveSlots
+} from './simulation/teams';
+import type { MatchMode, MatchSlotSetup, OwnerId, PlanetId, TeamColorId } from './types/game';
 import { BuildMenuController } from './ui/buildMenu';
 import { HudController } from './ui/hud';
 import { LobbyController } from './ui/lobbyController';
@@ -45,6 +51,11 @@ function bootstrap(): void {
   let remoteSession: RemoteGameSession | null = null;
   let activeContinent: EarthContinentId = 'europa';
   let activeMode: MatchMode = '1v1';
+  let hasAllyInMatch = false;
+  let lastLocalSlots: MatchSlotSetup[] = [
+    { slot: 'player', kind: 'human', name: 'Du', color: 'cyan' },
+    { slot: 'opponent', kind: 'bot', name: 'Bot (Mittel)', color: 'crimson', botDifficulty: 'medium' }
+  ];
   let playerColorId: TeamColorId = 'cyan';
   let opponentColorId: TeamColorId = getOpponentColor('cyan').id;
   let ownerColors: OwnerColorMap = createOwnerColorMap(
@@ -101,32 +112,53 @@ function bootstrap(): void {
     syncSelectionHud();
   };
 
-  const startLocalMatch = (color: TeamColorId, continent: EarthContinentId): void => {
+  const startLocalMatch = (slots: MatchSlotSetup[], continent: EarthContinentId): void => {
     wsClient.leaveRoomOrMatch();
     remoteSession = null;
+    lastLocalSlots = slots.map((s) => ({ ...s }));
     localSlot = 'player';
-    activeMode = '1v1';
-    playerColorId = color;
-    opponentColorId = getOpponentColor(color).id;
-    ownerColors = createOwnerColorMap(
-      TEAM_COLOR_PRESETS[playerColorId],
-      TEAM_COLOR_PRESETS[opponentColorId]
-    );
+    const activeSlots = slots.map((s) => s.slot);
+    activeMode = deriveMatchModeFromSlots(activeSlots);
+    const allySlot = slots.find((s) => s.slot === 'ally') ?? null;
+    hasAllyInMatch = allySlot !== null;
+
+    const pSlot = slots.find((s) => s.slot === 'player');
+    const oppSlot = slots.find((s) => s.slot === 'opponent') ?? slots.find((s) => s.slot === 'opponent2');
+    const opp2Slot = slots.find((s) => s.slot === 'opponent2');
+
+    playerColorId = pSlot?.color ?? 'cyan';
+    opponentColorId = oppSlot?.color ?? getOpponentColor(playerColorId).id;
+    ownerColors = {
+      player: TEAM_COLOR_PRESETS[playerColorId],
+      ally: TEAM_COLOR_PRESETS[allySlot?.color ?? playerColorId],
+      opponent: TEAM_COLOR_PRESETS[opponentColorId],
+      opponent2: TEAM_COLOR_PRESETS[opp2Slot?.color ?? opponentColorId]
+    };
     activeContinent = continent;
     pauseState = null;
     inMatch = true;
 
-    session = new GameSession((msg, variant) => hud.showToast(msg, variant));
+    session = new GameSession((msg, variant) => hud.showToast(msg, variant), slots);
     resetCameraToSession('player');
     hud.setTeamColor(playerColorId);
     buildMenu.setTeamColor(TEAM_COLOR_PRESETS[playerColorId]);
-    hud.setMatchContext(false, null, activeContinent, '1v1');
+    const matchup = formatMatchupLabel(activeSlots);
+    hud.setMatchContext(
+      false,
+      null,
+      activeContinent,
+      activeMode,
+      allySlot?.name ?? null,
+      hasAllyInMatch ? ownerColors.ally : null,
+      hasAllyInMatch,
+      matchup
+    );
     hud.syncPauseState(null, false);
     hud.syncMatchResult(null, 0);
     hud.resetCombatAlarm();
     lobby.hide();
     syncSelectionHud();
-    hud.showToast('1vComputer-Gefecht gestartet', 'info');
+    hud.showToast(`Lokales Gefecht (${matchup}) gestartet`, 'info');
   };
 
   const returnToMainMenu = (): void => {
@@ -157,7 +189,14 @@ function bootstrap(): void {
     onLobbyUpdate: (lobbyState) => lobby.updateLobby(lobbyState),
     onMatchStarted: (payload) => {
       localSlot = payload.slot;
-      activeMode = payload.mode ?? '1v1';
+      const activeSlots: OwnerId[] =
+        payload.activeSlots && payload.activeSlots.length >= 2
+          ? payload.activeSlots
+          : payload.mode === '2v2'
+            ? ['player', 'ally', 'opponent', 'opponent2']
+            : ['player', 'opponent'];
+      activeMode = payload.mode ?? deriveMatchModeFromSlots(activeSlots);
+      hasAllyInMatch = getTeammateInActiveSlots(payload.slot, activeSlots) !== null;
       activeContinent = payload.continent;
       playerColorId = payload.playerColor;
       opponentColorId = payload.opponentColor;
@@ -169,8 +208,12 @@ function bootstrap(): void {
       };
       pauseState = null;
 
-      remoteSession = new RemoteGameSession(payload.slot, activeMode, wsClient, (msg, v) =>
-        hud.showToast(msg, v)
+      remoteSession = new RemoteGameSession(
+        payload.slot,
+        activeMode,
+        wsClient,
+        (msg, v) => hud.showToast(msg, v),
+        activeSlots
       );
       remoteSession.applySnapshot(payload.snapshot, performance.now());
       session = remoteSession;
@@ -185,7 +228,9 @@ function bootstrap(): void {
         activeContinent,
         activeMode,
         payload.teammateName ?? null,
-        activeMode === '2v2' ? ownerColors.ally : null
+        hasAllyInMatch ? ownerColors.ally : null,
+        hasAllyInMatch,
+        formatMatchupLabel(activeSlots)
       );
       hud.syncPauseState(null, false);
       hud.syncMatchResult(session.matchResult, session.economies.player.he3TotalHarvested);
@@ -208,10 +253,10 @@ function bootstrap(): void {
   });
 
   lobby = new LobbyController({
-    onStartLocalMatch: (color, continent) => startLocalMatch(color, continent),
-    onCreateOnlineRoom: (mode, wsUrl, name, color, continent) => {
+    onStartLocalMatch: (slots, continent) => startLocalMatch(slots, continent),
+    onCreateOnlineRoom: (wsUrl, name, color, continent) => {
       wsClient.setServerUrl(wsUrl);
-      wsClient.createRoom(mode, name, color, continent);
+      wsClient.createRoom('2v2', name, color, continent);
     },
     onJoinOnlineRoom: (wsUrl, code, name) => {
       wsClient.setServerUrl(wsUrl);
@@ -220,6 +265,9 @@ function bootstrap(): void {
     onReconnectStored: (info) => wsClient.reconnectWithStored(info),
     onSelectOnlineColor: (color) => wsClient.selectColor(color),
     onSelectOnlineTeam: (team) => wsClient.selectTeam(team),
+    onSelectOnlineSlot: (slot) => wsClient.selectSlot(slot),
+    onConfigureOnlineSlot: (slot, kind, diff, color) =>
+      wsClient.configureSlot(slot, kind, diff, color),
     onSelectOnlineContinent: (continent) => wsClient.selectContinent(continent),
     onToggleReady: (ready) => wsClient.setReady(ready),
     onHostStartMatch: () => wsClient.startMatch(),
@@ -303,6 +351,12 @@ function bootstrap(): void {
       const p = getEnemyJumpTarget(session, localSlot, activeMode);
       camera.jumpToWorld(p.x, p.y);
     },
+    onJumpAllyHq: () => {
+      const target = getAllyHqJumpTarget(session);
+      const switched = session.activePlanet !== target.planet;
+      if (switched) switchPlanetView(target.planet);
+      camera.jumpToWorld(target.pos.x, target.pos.y, switched);
+    },
     onDeselect: () => { session.deselectAll(); syncSelectionHud(); },
     onLassoHoldChange: (held) => input?.setTouchLassoHeld(held),
     onEnqueueUnit: (id, t) => { session.enqueueUnit(id, t); syncSelectionHud(); },
@@ -313,11 +367,12 @@ function bootstrap(): void {
     onUnloadTransport: (id) => { session.unloadTransport(id); syncSelectionHud(); },
     onLoadMoonHqKit: (id) => { session.loadMoonHqKit(id); syncSelectionHud(); },
     onLoadMetalOrbital: (id) => { session.loadMetalIntoOrbital(id); syncSelectionHud(); },
+    onUnloadMetalOrbital: (id) => { session.unloadMetalFromOrbital(id); syncSelectionHud(); },
     onLoadHe3Orbital: (id) => { session.loadHe3IntoOrbital(id); syncSelectionHud(); },
     onLaunchOrbital: (id) => { session.launchOrbital(id); syncSelectionHud(); },
     onToggleAutoHe3: (id) => { session.toggleAutoHe3Transport(id); syncSelectionHud(); },
     onDeployMoonHq: (id) => { session.deployMoonHq(id); syncSelectionHud(); },
-    onRestartMatch: () => startLocalMatch(playerColorId, activeContinent),
+    onRestartMatch: () => startLocalMatch(lastLocalSlots, activeContinent),
     onBackToMenu: () => returnToMainMenu(),
     onLeaveMatch: () => {
       if (session.isOnline && !session.matchResult) {
@@ -407,7 +462,7 @@ function bootstrap(): void {
     hud.setZoomPercent(camera.zoom);
     hud.syncPlanetBar(session.activePlanet, session.planetAlerts, session.orbitalMissions);
     hud.updateEconomy(session.economies.player, session.activePlanet);
-    if (inMatch && activeMode === '2v2') {
+    if (inMatch && hasAllyInMatch) {
       hud.syncTeamMenu(
         session.activePlanet,
         session.economies.player,

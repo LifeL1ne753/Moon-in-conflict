@@ -1,6 +1,6 @@
 # Moon in Conflict – 06: Kartenstruktur, Terrain-Generierung & Ökonomie (V0_1)
 
-> **Dokumenten-Status:** Abgeglichene Fassung `V0_1` + **Version 2 (V2A + V2B)** (Kartengröße `$200 \times 150$`, `$41 \times 41$` HQ-Zone, `$12 \times 12$` Radar-Außenposten, `$20 \times 20$` Zentrums-Sperrzone, strikte Nicht-Überschneidung, `180°`-Punktsymmetrie für `1v1` & **4-Quadranten-Symmetrie für `2v2`**, getrennte Planeten-Konten & -Stromnetze, geteilte Team-Sicht & Team-Versorgung)
+> **Dokumenten-Status:** Abgeglichene Fassung `V0_1` + **Version 2.1** (Kartengröße `$200 \times 150$`, Erd-HQ `$5 \times 5$` mit `$41 \times 41$` Zone, `$12 \times 12$` Radar-Außenposten auf Erde [max. 3] & Mond [max. 1], `$20 \times 20$` Zentrums-Sperrzone, dynamische 2–4-Slot-Karten mit HQs/Starter-Adern nur für besetzte Slots, Ressource **`Fe`** & Energie in **`MW`**, Energiemangel `-50 %` Abbau/Förderung/Rekrutierung/Türme & `-25 %` Bau)
 
 ---
 
@@ -118,13 +118,14 @@ Alle Metall-Erzquellen auf der Erde sind **`$2 \times 2$` Rasterfelder** groß (
       "hqBuildZone": { "buildingId": "hq", "moonBuildingId": "moon_outpost", "marginTiles": 19, "squareSize": 41 },
       "radarOutpostZone": {
         "buildingId": "radar",
-        "planets": ["earth"],
+        "planets": ["earth", "moon"],
         "marginTiles": 5,
         "squareSize": 12,
-        "allowedBuildings": ["metal_refinery", "wall", "turret_ground", "turret_aa"],
+        "allowedBuildings": ["metal_refinery", "moon_miner", "wall", "turret_ground", "turret_aa"],
         "requiresFriendlyUnitRadiusOutsideHq": 12,
         "maxTurretsPerOutpost": 10,
-        "maxRefineriesPerOutpost": 2
+        "maxRefineriesPerOutpost": 2,
+        "maxMoonMinersPerOutpost": 2
       },
       "centerNoBuildZone": {
         "planets": ["earth"],
@@ -161,7 +162,10 @@ Alle Metall-Erzquellen auf der Erde sind **`$2 \times 2$` Rasterfelder** groß (
     "moonOutpostStartMetal": 250,
     "startHe3": 0,
     "lowPowerPenaltyMult": 0.5,
-    "lowPowerTurretFireRateMult": 0.25,
+    "lowPowerHarvestMult": 0.5,
+    "lowPowerProductionMult": 0.5,
+    "lowPowerBuildMult": 0.75,
+    "lowPowerTurretFireRateMult": 0.5,
     "turretFiringEnergySpike": 5,
     "oreDepositsEarth": {
       "footprint": [2, 2],

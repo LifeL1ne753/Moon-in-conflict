@@ -6,7 +6,7 @@ import {
 } from '../config';
 import {
   computeRadarOutpostBounds,
-  countEarthRadars,
+  countRadarsOnPlanet,
   doZonesOverlap,
   findContainingRadarOutpostZone,
   getRadarOutpostBuildingCounts,
@@ -23,6 +23,7 @@ import type {
   TileCoord,
   UnitEntity
 } from '../types/game';
+import { getPlanetMetal } from './economy';
 
 export type PlacementFailFn = (
   reason: string,
@@ -34,12 +35,11 @@ export type PlacementFailFn = (
 ) => PlacementValidationResult;
 
 /**
- * Validiert Radar-Platzierung auf der Erde:
- * - Maximal 3 Radarstationen pro Spieler auf der Erde (inkl. im Bau befindlicher)
- * - In HQ-Zone: keine Außenposten-Zone
- * - Außerhalb HQ-Zone: 12×12 Außenposten-Zone ohne Überlappung + eigene Einheit im Radius <= 12 F
+ * Validiert Radar-Platzierung auf Erde (max. 3) und Mond (max. 1):
+ * - In HQ- / Mond-Außenposten-Zone: keine Außenposten-Zone
+ * - Außerhalb: 12×12 Außenposten-Zone ohne Überlappung + eigene Einheit im Radius <= 12 F
  */
-export function validateEarthRadarPlacement(
+export function validateRadarPlacement(
   owner: OwnerId,
   topLeft: TileCoord,
   footprint: GridAABB,
@@ -52,23 +52,29 @@ export function validateEarthRadarPlacement(
   fail: PlacementFailFn
 ): PlacementValidationResult {
   const def = getBuildingDefinition('radar');
-  const maxEarthRadars =
-    def.maxPerPlayerOnEarth ?? BUILDINGS_CONFIG.buildingRules.maxEarthRadarsPerPlayer ?? 3;
-  const currentRadars = countEarthRadars(owner, buildings);
-  if (currentRadars >= maxEarthRadars) {
-    return fail(`Radar-Limit erreicht (max. ${maxEarthRadars} Radarstationen auf der Erde)`, {
+  const isMoon = map.planet === 'moon';
+  const maxRadars = isMoon
+    ? (def.maxPerPlayerOnMoon ?? BUILDINGS_CONFIG.buildingRules.maxMoonRadarsPerPlayer ?? 1)
+    : (def.maxPerPlayerOnEarth ?? BUILDINGS_CONFIG.buildingRules.maxEarthRadarsPerPlayer ?? 3);
+  const currentRadars = countRadarsOnPlanet(owner, map.planet, buildings);
+  const planetWord = isMoon ? 'dem Mond' : 'der Erde';
+  const feLabel = isMoon ? 'Mond-Fe' : 'Fe';
+
+  if (currentRadars >= maxRadars) {
+    return fail(`Radar-Limit erreicht (max. ${maxRadars} Radarstation${maxRadars === 1 ? '' : 'en'} auf ${planetWord})`, {
       isInsideOwnHqZone
     });
   }
 
   const cost = def.cost ?? 0;
+  const availableFe = getPlanetMetal(economy, map.planet);
   if (isInsideOwnHqZone) {
-    if (checkCost && economy.metalEarth < cost) {
-      return fail(`Nicht genug Metall (${cost} benötigt)`, { isInsideOwnHqZone: true });
+    if (checkCost && availableFe < cost) {
+      return fail(`Nicht genug ${feLabel} (${cost} Fe benötigt)`, { isInsideOwnHqZone: true });
     }
     return {
       valid: true,
-      reason: `HQ-Zone · Radar ${currentRadars + 1}/${maxEarthRadars} (keine Außenposten-Zone)`,
+      reason: `${isMoon ? 'Mond-Außenposten-Zone' : 'HQ-Zone'} · Radar ${currentRadars + 1}/${maxRadars} (keine Außenposten-Zone)`,
       footprint,
       isInsideOwnHqZone: true,
       createsOutpostZone: false,
@@ -86,7 +92,7 @@ export function validateEarthRadarPlacement(
   }
 
   for (const zone of map.zones) {
-    if (!zone.planets.includes('earth')) continue;
+    if (!zone.planets.includes(map.planet)) continue;
     if (doZonesOverlap(outpostZoneBounds, zone.bounds)) {
       return fail('Zonen-Überschneidung! Zonen dürfen nur Kante an Kante liegen', {
         createsOutpostZone: true,
@@ -112,16 +118,20 @@ export function validateEarthRadarPlacement(
     });
   }
 
-  if (checkCost && economy.metalEarth < cost) {
-    return fail(`Nicht genug Metall (${cost} benötigt)`, {
+  if (checkCost && availableFe < cost) {
+    return fail(`Nicht genug ${feLabel} (${cost} Fe benötigt)`, {
       createsOutpostZone: true,
       outpostZoneBounds
     });
   }
 
+  const outpostSummary = isMoon
+    ? `Gültiger 12×12 Mond-Radar-Außenposten (${currentRadars + 1}/${maxRadars}) · Schürfer, Mauer, Türme`
+    : `Gültiger 12×12 Radar-Außenposten (${currentRadars + 1}/${maxRadars}) · max. 10 Türme, 2 Raff.`;
+
   return {
     valid: true,
-    reason: `Gültiger 12×12 Radar-Außenposten (${currentRadars + 1}/${maxEarthRadars}) · max. 10 Türme, 2 Raff.`,
+    reason: outpostSummary,
     footprint,
     isInsideOwnHqZone: false,
     createsOutpostZone: true,
@@ -131,10 +141,8 @@ export function validateEarthRadarPlacement(
 }
 
 /**
- * Prüft Bauzulassung und Gebäude-Limits innerhalb einer 12×12 Radar-Außenposten-Zone:
- * - Nur erlaubte Gebäude (Metall-Raffinerie, Mauer, Boden-Turm, Flak-Turm)
- * - Maximal 10 Verteidigungstürme (Boden + Flak gesamt) pro Radar-Außenposten
- * - Maximal 2 Metall-Raffinerien pro Radar-Außenposten
+ * Prüft Bauzulassung und Gebäude-Limits innerhalb einer 12×12 Radar-Außenposten-Zone
+ * auf Erde (Fe-Raffinerie, Mauer, Türme) und Mond (Mond-Erzschürfer, Mauer, Türme).
  */
 export function validateRadarOutpostBuildingRules(
   owner: OwnerId,
@@ -145,9 +153,9 @@ export function validateRadarOutpostBuildingRules(
 ): { ok: true; detail: string } | { ok: false; reason: string } {
   const def = getBuildingDefinition(buildingType);
   const allowedInOutpost =
-    map.planet === 'earth' &&
+    def.planets.includes(map.planet) &&
     def.allowedInOutpostZone === true &&
-    isBuildingAllowedInRadarOutpost(buildingType);
+    isBuildingAllowedInRadarOutpost(buildingType, map.planet);
 
   if (!allowedInOutpost) {
     return {
@@ -159,9 +167,15 @@ export function validateRadarOutpostBuildingRules(
     };
   }
 
-  const outpostZone = findContainingRadarOutpostZone(footprint, owner, map.zones, false);
+  const outpostZone = findContainingRadarOutpostZone(footprint, owner, map.zones, false, map.planet);
   if (!outpostZone) {
-    return { ok: false, reason: 'Nur in HQ-Zone oder fertigem 12×12 Radar-Außenposten baubar' };
+    return {
+      ok: false,
+      reason:
+        map.planet === 'moon'
+          ? 'Nur in Mond-Außenposten-Zone oder fertigem 12×12 Mond-Radar-Außenposten baubar'
+          : 'Nur in HQ-Zone oder fertigem 12×12 Radar-Außenposten baubar'
+    };
   }
 
   const outpostCfg = MAP_ECONOMY_CONFIG.map.zones.radarOutpostZone;

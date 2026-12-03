@@ -61,6 +61,28 @@ export class RoomManager {
         return;
       }
 
+      case 'SELECT_SLOT': {
+        const ctx = this.requireSeated(ws);
+        if (!ctx) return;
+        const err = ctx.room.selectSlot(ctx.seat, msg.slot);
+        if (err) this.sendError(ws, err);
+        return;
+      }
+
+      case 'CONFIGURE_SLOT': {
+        const ctx = this.requireSeated(ws);
+        if (!ctx) return;
+        const err = ctx.room.configureSlot(
+          ctx.seat,
+          msg.slot,
+          msg.kind,
+          msg.botDifficulty,
+          msg.color
+        );
+        if (err) this.sendError(ws, err);
+        return;
+      }
+
       case 'SELECT_CONTINENT': {
         const ctx = this.requireSeated(ws);
         if (!ctx) return;
@@ -134,8 +156,7 @@ export class RoomManager {
   ): void {
     this.detachExistingSocket(ws);
     const code = this.generateUniqueRoomCode();
-    const mode = msg.mode === '2v2' ? '2v2' : '1v1';
-    const room = new MatchRoom(code, mode, msg.continent ?? 'europa');
+    const room = new MatchRoom(code, msg.continent ?? 'europa');
     const seat = room.addSeat(ws, 'player', msg.playerName ?? 'Host', true, msg.preferredColor);
 
     this.rooms.set(code, room);

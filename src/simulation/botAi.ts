@@ -6,23 +6,26 @@ import {
 } from '../config';
 import type { AStarPathfinder } from '../pathfinding/astar';
 import type {
+  BotDifficulty,
   BuildingEntity,
+  FogOfWarState,
   GameMapData,
+  OrbitalTransitMission,
+  OwnerId,
   PlayerEconomy,
   TileCoord,
   UnitEntity
 } from '../types/game';
+import { runBotDefenseReaction, runBotStagingAndWaves } from './botCombatAndWaves';
 import {
-  checkTechRequirements,
-  findNearestValidPlacement
-} from './buildingPlacement';
+  BOT_PROFILES,
+  pickCounterUnitForHardBot,
+  runBotMoonAndFusionStep,
+  type BotDifficultyProfile
+} from './botMoonAndCounters';
+import { checkTechRequirements, findNearestValidPlacement } from './buildingPlacement';
 import { enqueueUnitProduction, placeBuilding } from './buildings';
-import { getBuildingCenterPx, issueManualAttackOrder } from './combat';
-import { issueMoveOrder } from './units';
-
-const BOT_TICK_INTERVAL_SEC = 1.5;
-const BOT_MAX_COMBAT_UNITS = 16;
-const BOT_WAVE_SIZE = 5;
+import { getSlotHqCenter } from './teams';
 
 interface BuildStep {
   type: BuildingTypeId;
@@ -30,102 +33,172 @@ interface BuildStep {
   targetCount: number;
 }
 
+export interface BotUpdateContext {
+  dtSec: number;
+  simTimeSec: number;
+  nowMs: number;
+  earthMap: GameMapData;
+  moonMap: GameMapData;
+  earthBuildings: BuildingEntity[];
+  moonBuildings: BuildingEntity[];
+  earthUnits: UnitEntity[];
+  moonUnits: UnitEntity[];
+  earthFog: FogOfWarState;
+  economy: PlayerEconomy;
+  earthPathfinder: AStarPathfinder;
+  orbitalMissions: OrbitalTransitMission[];
+}
+
 /**
- * Regelbasierter 1vComputer-Skirmish-Bot (Meilenstein 3):
- * - Feste Build-Order in der 41×41 HQ-Zone (Rechts oben bei 169, 30)
- * - Automatische Verteidigungsreaktion bei Angriffen auf eigene Gebäude / Sammler
- * - Gemischte Angriffswellen (Infanterie, Raketentrupp, Buggy, Panzer, Flak, Gunship, Jäger)
- *   Richtung Mittelquelle, Spieler-Außenposten und Spieler-HQ.
+ * Mehrslot-fähige Skirmish-Bot-KI (bis zu 3 Bots gleichzeitig in beliebigen Slots)
+ * mit 3 Schwierigkeitsgraden (`easy`, `medium`, `hard`):
+ * - Leicht (~2,8 s): kleine 3–4er-Wellen, einfache Truppenmischung, keine Mond-Expansion
+ * - Mittel (~1,5 s): gemischte Boden-/Lufttruppen, Radar-Außenposten, 5–7er-Wellen, Mond-Besiedlung
+ * - Schwer (~0,8 s): Schere-Stein-Papier-Konterproduktion, zügige 2. Raffinerie, Mond-³He-Fusionsboost,
+ *   koordinierte 8–10er-Wellen und aktive Basisverteidigung.
  */
 export class SkirmishBotAI {
-  private tickAccumulator = 0.6;
+  readonly owner: OwnerId;
+  readonly difficulty: BotDifficulty;
+  private readonly profile: BotDifficultyProfile;
+  private readonly coreBuildOrder: BuildStep[];
+  private readonly hqCenter: TileCoord;
+  private readonly dxSign: number;
+  private readonly dySign: number;
+
+  private tickAccumulator: number;
   private waveCounter = 0;
   private unitCycleIndex = 0;
 
-  private readonly coreBuildOrder: BuildStep[] = [
-    { type: 'metal_refinery', preferredTile: { tx: 150, ty: 40 }, targetCount: 1 },
-    { type: 'barracks', preferredTile: { tx: 158, ty: 36 }, targetCount: 1 },
-    { type: 'turret_ground', preferredTile: { tx: 151, ty: 46 }, targetCount: 1 },
-    { type: 'turret_aa', preferredTile: { tx: 155, ty: 48 }, targetCount: 1 },
-    { type: 'factory', preferredTile: { tx: 162, ty: 42 }, targetCount: 1 },
-    { type: 'radar', preferredTile: { tx: 175, ty: 34 }, targetCount: 1 },
-    { type: 'airfield', preferredTile: { tx: 172, ty: 42 }, targetCount: 1 },
-    { type: 'metal_refinery', preferredTile: { tx: 150, ty: 44 }, targetCount: 2 },
-    { type: 'turret_ground', preferredTile: { tx: 149, ty: 36 }, targetCount: 2 }
-  ];
+  constructor(owner: OwnerId = 'opponent', difficulty: BotDifficulty = 'medium') {
+    this.owner = owner;
+    this.difficulty = difficulty;
+    this.profile = BOT_PROFILES[difficulty];
+    this.hqCenter = getSlotHqCenter(owner);
+    this.dxSign = this.hqCenter.tx < 100 ? 1 : -1;
+    this.dySign = this.hqCenter.ty < 75 ? 1 : -1;
+    const slotOffset = owner === 'player' ? 0.1 : owner === 'ally' ? 0.35 : owner === 'opponent' ? 0.6 : 0.85;
+    this.tickAccumulator = slotOffset;
+    this.coreBuildOrder = this.buildCoreOrder();
+  }
 
-  update(
-    dtSec: number,
-    simTimeSec: number,
-    nowMs: number,
-    map: GameMapData,
-    buildings: BuildingEntity[],
-    units: UnitEntity[],
-    economy: PlayerEconomy,
-    pathfinder: AStarPathfinder
-  ): void {
-    this.tickAccumulator += dtSec;
-    if (this.tickAccumulator < BOT_TICK_INTERVAL_SEC) return;
+  private relTile(dx: number, dy: number): TileCoord {
+    return {
+      tx: Math.max(4, Math.min(194, this.hqCenter.tx + dx * this.dxSign)),
+      ty: Math.max(4, Math.min(144, this.hqCenter.ty + dy * this.dySign))
+    };
+  }
+
+  private buildCoreOrder(): BuildStep[] {
+    if (this.difficulty === 'easy') {
+      return [
+        { type: 'metal_refinery', preferredTile: this.relTile(14, 4), targetCount: 1 },
+        { type: 'barracks', preferredTile: this.relTile(8, 3), targetCount: 1 },
+        { type: 'turret_ground', preferredTile: this.relTile(15, 11), targetCount: 1 },
+        { type: 'factory', preferredTile: this.relTile(6, 9), targetCount: 1 },
+        { type: 'turret_aa', preferredTile: this.relTile(12, 13), targetCount: 1 }
+      ];
+    }
+
+    if (this.difficulty === 'hard') {
+      return [
+        { type: 'metal_refinery', preferredTile: this.relTile(14, 4), targetCount: 1 },
+        { type: 'barracks', preferredTile: this.relTile(8, 3), targetCount: 1 },
+        { type: 'metal_refinery', preferredTile: this.relTile(14, 9), targetCount: 2 },
+        { type: 'turret_ground', preferredTile: this.relTile(15, 13), targetCount: 1 },
+        { type: 'factory', preferredTile: this.relTile(5, 9), targetCount: 1 },
+        { type: 'turret_aa', preferredTile: this.relTile(11, 14), targetCount: 1 },
+        { type: 'radar', preferredTile: this.relTile(-7, 5), targetCount: 1 },
+        { type: 'airfield', preferredTile: this.relTile(-4, 11), targetCount: 1 },
+        { type: 'turret_ground', preferredTile: this.relTile(15, -4), targetCount: 2 },
+        { type: 'turret_aa', preferredTile: this.relTile(7, 15), targetCount: 2 }
+      ];
+    }
+
+    return [
+      { type: 'metal_refinery', preferredTile: this.relTile(14, 4), targetCount: 1 },
+      { type: 'barracks', preferredTile: this.relTile(8, 3), targetCount: 1 },
+      { type: 'turret_ground', preferredTile: this.relTile(15, 12), targetCount: 1 },
+      { type: 'turret_aa', preferredTile: this.relTile(11, 14), targetCount: 1 },
+      { type: 'factory', preferredTile: this.relTile(5, 9), targetCount: 1 },
+      { type: 'radar', preferredTile: this.relTile(-7, 5), targetCount: 1 },
+      { type: 'airfield', preferredTile: this.relTile(-4, 11), targetCount: 1 },
+      { type: 'metal_refinery', preferredTile: this.relTile(14, 9), targetCount: 2 },
+      { type: 'turret_ground', preferredTile: this.relTile(15, -3), targetCount: 2 }
+    ];
+  }
+
+  update(ctx: BotUpdateContext): void {
+    this.tickAccumulator += ctx.dtSec;
+    if (this.tickAccumulator < this.profile.tickIntervalSec) return;
     this.tickAccumulator = 0;
 
-    const ownBuildings = buildings.filter((b) => b.owner === 'opponent');
+    const {
+      simTimeSec,
+      nowMs,
+      earthMap,
+      moonMap,
+      earthBuildings,
+      moonBuildings,
+      earthUnits,
+      moonUnits,
+      earthFog,
+      economy,
+      earthPathfinder,
+      orbitalMissions
+    } = ctx;
+
+    const ownBuildings = earthBuildings.filter((b) => b.owner === this.owner && b.hp > 0);
     if (ownBuildings.length === 0) return;
 
     const isConstructingAny = ownBuildings.some((b) => b.status === 'constructing');
-    const earthEnergy = economy.planets.earth;
-
-    // Phase 1: Energie-Wächter (bei Energie < 20 automatisch Kraftwerk bauen)
     const reactorConstructing = ownBuildings.some(
       (b) => b.type === 'reactor' && b.status === 'constructing'
     );
-    if (earthEnergy.energyBalance < 20 && !reactorConstructing) {
+    const minEnergyBuffer = this.difficulty === 'hard' ? 25 : 20;
+
+    if (economy.planets.earth.energyBalance < minEnergyBuffer && !reactorConstructing) {
       const reactorCost = getBuildingDefinition('reactor').cost ?? 180;
       if (economy.metalEarth >= reactorCost) {
         const spot = findNearestValidPlacement(
-          'opponent',
+          this.owner,
           'reactor',
-          { tx: 174, ty: 24 },
+          this.relTile(-6, -6),
           14,
-          map,
-          buildings,
-          units,
+          earthMap,
+          earthBuildings,
+          earthUnits,
           economy,
           true
         );
         if (spot) {
-          placeBuilding('opponent', 'reactor', spot, map, buildings, units, economy);
+          placeBuilding(this.owner, 'reactor', spot, earthMap, earthBuildings, earthUnits, economy);
           return;
         }
       }
     }
 
-    // Phase 2: Feste Build-Order in der 41×41 HQ-Zone
     let allCoreBuilt = true;
     if (!isConstructingAny) {
       for (const step of this.coreBuildOrder) {
-        const currentCount = ownBuildings.filter((b) => b.type === step.type).length;
-        if (currentCount >= step.targetCount) continue;
-
+        if (ownBuildings.filter((b) => b.type === step.type).length >= step.targetCount) continue;
         allCoreBuilt = false;
-        const tech = checkTechRequirements('opponent', step.type, buildings);
-        if (!tech.unlocked) break;
-
-        const cost = getBuildingDefinition(step.type).cost ?? 0;
-        if (economy.metalEarth < cost) break;
+        if (!checkTechRequirements(this.owner, step.type, earthBuildings, 'earth').unlocked) break;
+        if (economy.metalEarth < (getBuildingDefinition(step.type).cost ?? 0)) break;
 
         const spot = findNearestValidPlacement(
-          'opponent',
+          this.owner,
           step.type,
           step.preferredTile,
-          12,
-          map,
-          buildings,
-          units,
+          14,
+          earthMap,
+          earthBuildings,
+          earthUnits,
           economy,
           true
         );
         if (spot) {
-          placeBuilding('opponent', step.type, spot, map, buildings, units, economy);
+          placeBuilding(this.owner, step.type, spot, earthMap, earthBuildings, earthUnits, economy);
           return;
         }
         break;
@@ -134,95 +207,53 @@ export class SkirmishBotAI {
       allCoreBuilt = false;
     }
 
-    // Phase 3: Radar-Außenposten + Raffinerie an Stufe-2-Mittelquelle
-    if (allCoreBuilt && simTimeSec >= 75 && !isConstructingAny) {
-      this.tryOutpostExpansion(map, buildings, units, economy);
+    if (this.profile.useOutpost && allCoreBuilt && simTimeSec >= 75 && !isConstructingAny) {
+      this.tryOutpostExpansion(earthMap, earthBuildings, earthUnits, economy);
     }
 
-    // Phase 4: Einheitenproduktion
-    this.manageUnitProduction(ownBuildings, units, economy, allCoreBuilt);
+    if (this.profile.useMoon && allCoreBuilt) {
+      runBotMoonAndFusionStep(
+        this.owner,
+        this.profile,
+        simTimeSec,
+        earthMap,
+        moonMap,
+        earthBuildings,
+        moonBuildings,
+        earthUnits,
+        moonUnits,
+        economy,
+        orbitalMissions
+      );
+    }
 
-    // Phase 5: Verteidigungsreaktion auf Angriffe (höchste Priorität)
-    const defended = this.reactToAttacks(nowMs, ownBuildings, buildings, units, map, pathfinder);
+    this.manageUnitProduction(ownBuildings, earthMap, earthFog, earthUnits, economy, allCoreBuilt);
 
-    // Phase 6: Sammelpunkte & Angriffswellen Richtung Spieler
+    const defended = runBotDefenseReaction(
+      this.owner,
+      this.profile,
+      nowMs,
+      ownBuildings,
+      earthBuildings,
+      earthUnits,
+      earthMap,
+      earthPathfinder
+    );
+
     if (!defended) {
-      this.manageStagingAndWaves(ownBuildings, buildings, units, map, pathfinder);
-    }
-  }
-
-  private reactToAttacks(
-    nowMs: number,
-    ownBuildings: BuildingEntity[],
-    allBuildings: BuildingEntity[],
-    units: UnitEntity[],
-    map: GameMapData,
-    pathfinder: AStarPathfinder
-  ): boolean {
-    const ts = map.tileSize;
-    const recentWindowMs = 6000;
-
-    // Prüfen, ob ein eigenes Gebäude oder eigener Erzsammler gerade angegriffen wird
-    let distressPos: { x: number; y: number } | null = null;
-    for (const b of ownBuildings) {
-      if (nowMs - b.lastDamagedAtMs <= recentWindowMs) {
-        distressPos = getBuildingCenterPx(b, ts);
-        break;
-      }
-    }
-    if (!distressPos) {
-      const damagedHarv = units.find(
-        (u) =>
-          u.owner === 'opponent' &&
-          u.type === 'ore_harvester' &&
-          nowMs - u.lastDamagedAtMs <= recentWindowMs
+      this.waveCounter = runBotStagingAndWaves(
+        this.owner,
+        this.profile,
+        this.hqCenter,
+        this.relTile(23, 20),
+        this.waveCounter,
+        ownBuildings,
+        earthBuildings,
+        earthUnits,
+        earthMap,
+        earthPathfinder
       );
-      if (damagedHarv) {
-        distressPos = { x: damagedHarv.x, y: damagedHarv.y };
-      }
     }
-    if (!distressPos) return false;
-
-    // Nächstgelegenen Angreifer des Spielers nahe dem Schadensort suchen
-    const nearbyEnemy = units
-      .filter(
-        (u) =>
-          u.owner === 'player' &&
-          Math.hypot(u.x - distressPos!.x, u.y - distressPos!.y) <= 18 * ts
-      )
-      .sort(
-        (a, b) =>
-          Math.hypot(a.x - distressPos!.x, a.y - distressPos!.y) -
-          Math.hypot(b.x - distressPos!.x, b.y - distressPos!.y)
-      )[0];
-
-    const defenders = units.filter((u) => {
-      if (u.owner !== 'opponent') return false;
-      const def = getUnitDefinition(u.type);
-      if (!def.controllable || def.dps <= 0) return false;
-      return Math.hypot(u.x - distressPos!.x, u.y - distressPos!.y) <= 55 * ts;
-    });
-
-    if (defenders.length === 0) return false;
-
-    if (nearbyEnemy) {
-      issueManualAttackOrder(defenders, { kind: 'unit', unit: nearbyEnemy });
-    } else {
-      const enemyBuilding = allBuildings.find(
-        (b) =>
-          b.owner === 'player' &&
-          Math.hypot(
-            getBuildingCenterPx(b, ts).x - distressPos!.x,
-            getBuildingCenterPx(b, ts).y - distressPos!.y
-          ) <= 20 * ts
-      );
-      if (enemyBuilding) {
-        issueManualAttackOrder(defenders, { kind: 'building', building: enemyBuilding });
-      } else {
-        issueMoveOrder(defenders, distressPos, map, pathfinder);
-      }
-    }
-    return true;
   }
 
   private tryOutpostExpansion(
@@ -232,17 +263,28 @@ export class SkirmishBotAI {
     economy: PlayerEconomy
   ): void {
     const outpostZone = map.zones.find(
-      (z) => z.kind === 'radar_outpost' && z.owner === 'opponent'
+      (z) => z.kind === 'radar_outpost' && z.owner === this.owner
     );
 
     if (!outpostZone) {
-      const radarCost = getBuildingDefinition('radar').cost ?? 350;
-      if (economy.metalEarth < radarCost) return;
+      if (economy.metalEarth < (getBuildingDefinition('radar').cost ?? 350)) return;
+      const ownMidDep =
+        map.oreDeposits
+          .filter((d) => d.tier === 'tier2_mid')
+          .sort(
+            (a, b) =>
+              Math.hypot(a.topLeft.tx - this.hqCenter.tx, a.topLeft.ty - this.hqCenter.ty) -
+              Math.hypot(b.topLeft.tx - this.hqCenter.tx, b.topLeft.ty - this.hqCenter.ty)
+          )[0] ?? null;
+
+      const pref: TileCoord = ownMidDep
+        ? { tx: ownMidDep.topLeft.tx - this.dxSign * 4, ty: ownMidDep.topLeft.ty - this.dySign * 4 }
+        : this.relTile(36, 26);
 
       const spot = findNearestValidPlacement(
-        'opponent',
+        this.owner,
         'radar',
-        { tx: 130, ty: 56 },
+        pref,
         8,
         map,
         buildings,
@@ -250,9 +292,7 @@ export class SkirmishBotAI {
         economy,
         true
       );
-      if (spot) {
-        placeBuilding('opponent', 'radar', spot, map, buildings, units, economy);
-      }
+      if (spot) placeBuilding(this.owner, 'radar', spot, map, buildings, units, economy);
       return;
     }
 
@@ -260,7 +300,7 @@ export class SkirmishBotAI {
 
     const hasOutpostRefinery = buildings.some(
       (b) =>
-        b.owner === 'opponent' &&
+        b.owner === this.owner &&
         b.type === 'metal_refinery' &&
         b.topLeft.tx >= outpostZone.bounds.minX &&
         b.topLeft.tx <= outpostZone.bounds.maxX &&
@@ -268,12 +308,9 @@ export class SkirmishBotAI {
         b.topLeft.ty <= outpostZone.bounds.maxY
     );
 
-    if (!hasOutpostRefinery) {
-      const refCost = getBuildingDefinition('metal_refinery').cost ?? 300;
-      if (economy.metalEarth < refCost) return;
-
+    if (!hasOutpostRefinery && economy.metalEarth >= (getBuildingDefinition('metal_refinery').cost ?? 300)) {
       const spot = findNearestValidPlacement(
-        'opponent',
+        this.owner,
         'metal_refinery',
         { tx: outpostZone.bounds.minX + 1, ty: outpostZone.bounds.maxY - 2 },
         5,
@@ -283,39 +320,64 @@ export class SkirmishBotAI {
         economy,
         true
       );
-      if (spot) {
-        placeBuilding('opponent', 'metal_refinery', spot, map, buildings, units, economy);
-      }
+      if (spot) placeBuilding(this.owner, 'metal_refinery', spot, map, buildings, units, economy);
     }
   }
 
   private manageUnitProduction(
     ownBuildings: BuildingEntity[],
+    earthMap: GameMapData,
+    earthFog: FogOfWarState,
     units: UnitEntity[],
     economy: PlayerEconomy,
     allCoreBuilt: boolean
   ): void {
     const combatUnits = units.filter(
-      (u) => u.owner === 'opponent' && getUnitDefinition(u.type).controllable
+      (u) => u.owner === this.owner && getUnitDefinition(u.type).controllable
     );
-    if (combatUnits.length >= BOT_MAX_COMBAT_UNITS) return;
+    if (combatUnits.length >= this.profile.maxCombatUnits) return;
 
-    const metalReserve = allCoreBuilt ? 100 : 260;
+    const metalReserve = allCoreBuilt ? 100 : this.difficulty === 'hard' ? 180 : 260;
     if (economy.metalEarth < metalReserve) return;
 
     const barracks = ownBuildings.find((b) => b.type === 'barracks' && b.status === 'completed');
     const factory = ownBuildings.find((b) => b.type === 'factory' && b.status === 'completed');
     const airfield = ownBuildings.find((b) => b.type === 'airfield' && b.status === 'completed');
+    const metalFloor = allCoreBuilt ? 0 : 120;
 
-    const rotation: Array<{ building?: BuildingEntity; unit: UnitTypeId }> = [
-      { building: barracks, unit: 'storm_infantry' },
-      { building: barracks, unit: 'rocket_squad' },
-      { building: factory, unit: 'recon_buggy' },
-      { building: factory, unit: 'battle_tank' },
-      { building: airfield, unit: 'gunship' },
-      { building: factory, unit: 'flak_tank' },
-      { building: airfield, unit: 'interceptor' }
-    ];
+    if (this.profile.useCounterLogic) {
+      const counter = pickCounterUnitForHardBot(
+        this.owner,
+        earthMap,
+        earthFog,
+        units,
+        barracks,
+        factory,
+        airfield,
+        economy,
+        metalFloor
+      );
+      if (counter && enqueueUnitProduction(counter.building, counter.unit, economy).ok) return;
+    }
+
+    const rotation: Array<{ building?: BuildingEntity; unit: UnitTypeId }> =
+      this.difficulty === 'easy'
+        ? [
+            { building: barracks, unit: 'storm_infantry' },
+            { building: barracks, unit: 'storm_infantry' },
+            { building: barracks, unit: 'rocket_squad' },
+            { building: factory, unit: 'recon_buggy' },
+            { building: factory, unit: 'battle_tank' }
+          ]
+        : [
+            { building: barracks, unit: 'storm_infantry' },
+            { building: barracks, unit: 'rocket_squad' },
+            { building: factory, unit: 'recon_buggy' },
+            { building: factory, unit: 'battle_tank' },
+            { building: airfield, unit: 'gunship' },
+            { building: factory, unit: 'flak_tank' },
+            { building: airfield, unit: 'interceptor' }
+          ];
 
     for (let i = 0; i < rotation.length; i++) {
       const idx = (this.unitCycleIndex + i) % rotation.length;
@@ -323,65 +385,11 @@ export class SkirmishBotAI {
       if (!entry.building || entry.building.productionQueue.length > 0) continue;
 
       const cost = getUnitDefinition(entry.unit).cost ?? 0;
-      if (economy.metalEarth - cost < (allCoreBuilt ? 0 : 120)) continue;
+      if (economy.metalEarth - cost < metalFloor) continue;
 
-      const res = enqueueUnitProduction(entry.building, entry.unit, economy);
-      if (res.ok) {
+      if (enqueueUnitProduction(entry.building, entry.unit, economy).ok) {
         this.unitCycleIndex = (idx + 1) % rotation.length;
         return;
-      }
-    }
-  }
-
-  private manageStagingAndWaves(
-    ownBuildings: BuildingEntity[],
-    allBuildings: BuildingEntity[],
-    units: UnitEntity[],
-    map: GameMapData,
-    pathfinder: AStarPathfinder
-  ): void {
-    const ts = map.tileSize;
-    const stagingWorld = { x: 146 * ts, y: 52 * ts };
-
-    for (const b of ownBuildings) {
-      if (b.status !== 'completed') continue;
-      if (b.type === 'barracks' || b.type === 'factory' || b.type === 'airfield') {
-        b.rallyPoint = stagingWorld;
-      }
-    }
-
-    const idleStaged = units.filter((u) => {
-      if (u.owner !== 'opponent') return false;
-      const def = getUnitDefinition(u.type);
-      if (!def.controllable || def.dps <= 0) return false;
-      if (u.path.length > 0 || u.manualTargetUnitId !== null || u.manualTargetBuildingId !== null) {
-        return false;
-      }
-      const dist = Math.hypot(u.x - stagingWorld.x, u.y - stagingWorld.y) / ts;
-      return dist <= 18;
-    });
-
-    if (idleStaged.length >= BOT_WAVE_SIZE) {
-      const wave = idleStaged.slice(0, BOT_WAVE_SIZE);
-      const waveIdx = this.waveCounter++;
-
-      // Welle 0: Stufe-2-Mittelquelle sichern, Welle 1: Kartenmitte, ab Welle 2+: direkter Druck auf Spielerbasis!
-      if (waveIdx === 0) {
-        issueMoveOrder(wave, { x: 129 * ts, y: 57 * ts }, map, pathfinder);
-      } else if (waveIdx === 1) {
-        issueMoveOrder(wave, { x: 100 * ts, y: 75 * ts }, map, pathfinder);
-      } else {
-        const playerTargetBuilding =
-          allBuildings.find((b) => b.owner === 'player' && b.type === 'metal_refinery') ??
-          allBuildings.find((b) => b.owner === 'player' && b.type === 'hq') ??
-          allBuildings.find((b) => b.owner === 'player');
-
-        if (playerTargetBuilding) {
-          const targetCenter = getBuildingCenterPx(playerTargetBuilding, ts);
-          issueMoveOrder(wave, targetCenter, map, pathfinder);
-        } else {
-          issueMoveOrder(wave, { x: 32 * ts, y: 118 * ts }, map, pathfinder);
-        }
       }
     }
   }

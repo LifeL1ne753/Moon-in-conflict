@@ -35,6 +35,9 @@ function createEmptyPlanetEnergy(): PlanetEnergyState {
     capacitorBoostRemainingSec: 0,
     isLowPower: false,
     speedMultiplier: 1.0,
+    harvestMultiplier: 1.0,
+    productionMultiplier: 1.0,
+    buildSpeedMultiplier: 1.0,
     turretFireRateMultiplier: 1.0
   };
 }
@@ -109,8 +112,11 @@ export function recalculateEconomyStats(
   moonBuildings: BuildingEntity[]
 ): void {
   const he3Cfg = MAP_ECONOMY_CONFIG.economy.he3Boost;
-  const lowPowerMult = MAP_ECONOMY_CONFIG.economy.lowPowerPenaltyMult;
-  const lowPowerTurretMult = MAP_ECONOMY_CONFIG.economy.lowPowerTurretFireRateMult ?? 0.25;
+  const lowPowerMult = MAP_ECONOMY_CONFIG.economy.lowPowerPenaltyMult ?? 0.5;
+  const lowPowerHarvestMult = MAP_ECONOMY_CONFIG.economy.lowPowerHarvestMult ?? 0.5;
+  const lowPowerProdMult = MAP_ECONOMY_CONFIG.economy.lowPowerProductionMult ?? 0.5;
+  const lowPowerBuildMult = MAP_ECONOMY_CONFIG.economy.lowPowerBuildMult ?? 0.75;
+  const lowPowerTurretMult = MAP_ECONOMY_CONFIG.economy.lowPowerTurretFireRateMult ?? 0.5;
 
   const hasActiveFusion =
     economy.he3Earth > 0 &&
@@ -119,8 +125,9 @@ export function recalculateEconomyStats(
     );
   economy.he3BoostActive = hasActiveFusion;
 
-  let passiveMetalEarth = 0;
-  let passiveMetalMoon = 0;
+  let passiveMetalEarthBase = 0;
+  let passiveMetalMoonBase = 0;
+  let passiveMetalMoonMiner = 0;
 
   const calcPlanet = (planet: PlanetId, buildings: BuildingEntity[]): PlanetEnergyState => {
     const prevEnergy = economy.planets[planet];
@@ -135,8 +142,9 @@ export function recalculateEconomyStats(
       const def = getBuildingDefinition(b.type);
 
       if (def.passiveMetalPerSec) {
-        if (planet === 'earth') passiveMetalEarth += def.passiveMetalPerSec;
-        else passiveMetalMoon += def.passiveMetalPerSec;
+        if (planet === 'earth') passiveMetalEarthBase += def.passiveMetalPerSec;
+        else if (b.type === 'moon_miner') passiveMetalMoonMiner += def.passiveMetalPerSec;
+        else passiveMetalMoonBase += def.passiveMetalPerSec;
       }
 
       let effectiveEnergy = def.energy;
@@ -152,7 +160,7 @@ export function recalculateEconomyStats(
         consumed += Math.abs(effectiveEnergy);
       }
 
-      // Feuerspitze (+5 Energie) solange ein Verteidigungsturm aktiv auf ein Ziel feuert
+      // Feuerspitze (+5 MW) solange ein Verteidigungsturm aktiv auf ein Ziel feuert
       if (b.isFiring && def.firingEnergySpike) {
         consumed += def.firingEnergySpike;
         turretSpike += def.firingEnergySpike;
@@ -171,14 +179,18 @@ export function recalculateEconomyStats(
       capacitorBoostRemainingSec: capRemaining,
       isLowPower,
       speedMultiplier: isLowPower ? lowPowerMult : 1.0,
+      harvestMultiplier: isLowPower ? lowPowerHarvestMult : 1.0,
+      productionMultiplier: isLowPower ? lowPowerProdMult : 1.0,
+      buildSpeedMultiplier: isLowPower ? lowPowerBuildMult : 1.0,
       turretFireRateMultiplier: isLowPower ? lowPowerTurretMult : 1.0
     };
   };
 
   economy.planets.earth = calcPlanet('earth', earthBuildings);
   economy.planets.moon = calcPlanet('moon', moonBuildings);
-  economy.passiveMetalEarthPerSec = passiveMetalEarth;
-  economy.passiveMetalMoonPerSec = passiveMetalMoon;
+  const moonHarvestMult = economy.planets.moon.harvestMultiplier ?? 1.0;
+  economy.passiveMetalEarthPerSec = passiveMetalEarthBase;
+  economy.passiveMetalMoonPerSec = passiveMetalMoonBase + passiveMetalMoonMiner * moonHarvestMult;
   syncMoonHe3Stock(economy, moonBuildings);
 }
 

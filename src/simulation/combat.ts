@@ -97,7 +97,7 @@ export function updatePlanetCombat(
 ): void {
   const ts = map.tileSize;
   const he3Cfg = MAP_ECONOMY_CONFIG.economy.he3Boost;
-  const lowPowerTurretMult = MAP_ECONOMY_CONFIG.economy.lowPowerTurretFireRateMult ?? 0.25;
+  const lowPowerTurretMult = MAP_ECONOMY_CONFIG.economy.lowPowerTurretFireRateMult ?? 0.5;
 
   repairAirUnitsNearAirfields(dtSec, ts, units, buildings);
 

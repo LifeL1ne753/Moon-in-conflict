@@ -6,8 +6,16 @@ import {
   type PlayerIntent,
   type ServerMessage
 } from '../network/protocol';
-import { getActiveOwners } from '../simulation/teams';
-import type { MatchMode, OwnerId, PlanetId, TeamColorId, TeamId } from '../types/game';
+import { deriveMatchModeFromSlots, getTeamOfOwner } from '../simulation/teams';
+import type {
+  BotDifficulty,
+  MatchMode,
+  OwnerId,
+  PlanetId,
+  SlotKind,
+  TeamColorId,
+  TeamId
+} from '../types/game';
 import { AuthoritativeSimulation } from './authoritativeSim';
 import {
   processSeatLeave,
@@ -25,11 +33,15 @@ import {
 } from './roomMessaging';
 import {
   buildLobbyState,
+  checkRoomStartEligibility,
+  createBotSeat,
   createEmptySeatsRecord,
   createRoomSeat,
   findFreeSlotForJoin,
   findFreeSlotInTeam,
-  getOccupiedSeats,
+  getActiveSlotIds,
+  getBotSeats,
+  getHumanSeats,
   getTakenColors,
   validateColorSelection,
   validateContinentSelection,
@@ -42,9 +54,9 @@ const SNAPSHOT_EVERY_TICKS = 2; // 10 Hz Snapshots bei 20 Hz Server-Simulation
 
 export class MatchRoom {
   readonly roomCode: string;
-  readonly mode: MatchMode;
   readonly seats: Record<OwnerId, RoomSeat | null> = createEmptySeatsRecord();
 
+  mode: MatchMode = '1v1';
   continent: EarthContinentId;
   status: LobbyState['status'] = 'waiting';
   countdownSec: number | null = null;
@@ -59,14 +71,14 @@ export class MatchRoom {
   private graceRemainingSec = 0;
   private lastPauseBroadcastSec = -1;
 
-  constructor(roomCode: string, mode: MatchMode = '1v1', continent: EarthContinentId = 'europa') {
+  constructor(roomCode: string, continent: EarthContinentId = 'europa') {
     this.roomCode = roomCode;
-    this.mode = mode;
     this.continent = EARTH_CONTINENT_THEMES[continent] ? continent : 'europa';
   }
 
-  getRequiredPlayerCount(): number { return this.mode === '2v2' ? 4 : 2; }
-  findFreeJoinSlot(): OwnerId | null { return findFreeSlotForJoin(this.seats, this.mode); }
+  findFreeJoinSlot(): OwnerId | null {
+    return findFreeSlotForJoin(this.seats);
+  }
 
   addSeat(
     ws: WebSocket,
@@ -79,31 +91,31 @@ export class MatchRoom {
       ws,
       slot,
       name,
-      getTakenColors(this.seats, this.mode),
+      getTakenColors(this.seats),
       isHost,
       preferredColor
     );
     this.seats[slot] = seat;
+    this.syncModeFromSeats();
     this.lastActivityAt = Date.now();
     return seat;
   }
 
   findSeatBySocket(ws: WebSocket): RoomSeat | null {
-    return getOccupiedSeats(this.seats, this.mode).find((s) => s.ws === ws) ?? null;
+    return getHumanSeats(this.seats).find((s) => s.ws === ws) ?? null;
   }
 
   findSeatByToken(token: string): RoomSeat | null {
-    return getOccupiedSeats(this.seats, this.mode).find((s) => s.sessionToken === token) ?? null;
+    return getHumanSeats(this.seats).find((s) => s.sessionToken === token) ?? null;
   }
 
   isEmpty(): boolean {
-    return getOccupiedSeats(this.seats, this.mode).every((s) => !s.connected);
+    return getHumanSeats(this.seats).every((s) => !s.connected);
   }
 
   getLobbyState(): LobbyState {
     return buildLobbyState(
       this.roomCode,
-      this.mode,
       this.continent,
       this.status,
       this.countdownSec,
@@ -112,7 +124,7 @@ export class MatchRoom {
   }
 
   selectColor(seat: RoomSeat, color: TeamColorId): string | null {
-    const err = validateColorSelection(seat, this.status, color, this.seats, this.mode);
+    const err = validateColorSelection(seat, this.status, color, this.seats);
     if (err) return err;
     seat.color = color;
     this.lastActivityAt = Date.now();
@@ -121,25 +133,61 @@ export class MatchRoom {
   }
 
   selectTeam(seat: RoomSeat, targetTeam: TeamId): string | null {
-    if (this.mode !== '2v2') return 'Team-Auswahl ist nur im 2v2-Modus verfügbar';
     if (this.status !== 'waiting' && this.status !== 'countdown') {
       return 'Team kann nach Match-Start nicht mehr geändert werden';
     }
     if (targetTeam !== 'teamLeft' && targetTeam !== 'teamRight') return 'Ungültiges Team';
     if (seat.team === targetTeam) return null;
 
-    const freeSlot = findFreeSlotInTeam(this.seats, targetTeam, this.mode);
-    if (!freeSlot) return 'Dieses Team ist bereits voll (max. 2 Spieler pro Team)';
+    const freeSlot = findFreeSlotInTeam(this.seats, targetTeam);
+    if (!freeSlot) return 'Dieses Team ist bereits voll (max. 2 Slots pro Team)';
+    return this.moveHumanToSlot(seat, freeSlot);
+  }
 
-    this.seats[seat.slot] = null;
-    seat.slot = freeSlot;
-    seat.team = targetTeam;
-    seat.ready = false;
-    this.seats[freeSlot] = seat;
+  selectSlot(seat: RoomSeat, targetSlot: OwnerId): string | null {
+    if (this.status !== 'waiting' && this.status !== 'countdown') {
+      return 'Slot kann nach Match-Start nicht mehr geändert werden';
+    }
+    if (seat.slot === targetSlot) return null;
+    if (this.seats[targetSlot] !== null) return 'Dieser Slot ist bereits belegt';
+    return this.moveHumanToSlot(seat, targetSlot);
+  }
+
+  configureSlot(
+    hostSeat: RoomSeat,
+    targetSlot: OwnerId,
+    kind: SlotKind,
+    botDifficulty: BotDifficulty = 'medium',
+    preferredColor?: TeamColorId
+  ): string | null {
+    if (!hostSeat.isHost) return 'Nur der Sitzungshost kann Slots konfigurieren';
+    if (this.status !== 'waiting' && this.status !== 'countdown') {
+      return 'Slots können nach Match-Start nicht mehr geändert werden';
+    }
+    const existing = this.seats[targetSlot];
+    if (existing && existing.kind === 'human') {
+      return 'Ein durch einen Spieler belegter Slot kann nicht überschrieben werden';
+    }
+
+    if (kind === 'empty') {
+      this.seats[targetSlot] = null;
+    } else if (kind === 'bot') {
+      const diff: BotDifficulty =
+        botDifficulty === 'easy' || botDifficulty === 'hard' ? botDifficulty : 'medium';
+      const taken = getTakenColors(this.seats);
+      if (existing) taken.delete(existing.color);
+      if (preferredColor && taken.has(preferredColor)) {
+        return 'Diese Farbe ist bereits vergeben';
+      }
+      const nextColor = preferredColor ?? existing?.color;
+      this.seats[targetSlot] = createBotSeat(targetSlot, diff, taken, nextColor);
+    } else {
+      return 'Spieler-Slots werden durch Beitritt oder Slot-Wechsel belegt';
+    }
+
+    this.syncModeFromSeats();
     this.cancelCountdown();
     this.lastActivityAt = Date.now();
-
-    sendRoomJoinedToSeat(this.roomCode, seat, this.getLobbyState());
     this.broadcastLobby();
     return null;
   }
@@ -164,7 +212,7 @@ export class MatchRoom {
   requestHostStart(seat: RoomSeat): string | null {
     if (!seat.isHost) return 'Nur der Sitzungshost kann das Match starten';
     if (this.status !== 'waiting' && this.status !== 'countdown') return 'Match läuft bereits';
-    const check = this.checkAllPlayersReady();
+    const check = checkRoomStartEligibility(this.seats, false);
     if (!check.ok) return check.reason;
     this.startMatchNow();
     return null;
@@ -213,7 +261,6 @@ export class MatchRoom {
       this.broadcastPauseState();
       broadcastToastToRoom(
         this.seats,
-        this.mode,
         `Verbindung zu ${seat.name} unterbrochen – Match für ${DISCONNECT_GRACE_SEC}s pausiert`,
         'danger',
         seat
@@ -243,16 +290,15 @@ export class MatchRoom {
     if ((this.status === 'in_match' || this.status === 'finished') && this.sim) {
       const nowMs = Date.now();
       const restoredFrom = this.sim.restoreReconnectedOwner(seat.slot);
-      const allActiveConnected = getOccupiedSeats(this.seats, this.mode).every(
+      const allHumansConnected = getHumanSeats(this.seats).every(
         (s) => s.connected || this.sim!.delegatedTo.has(s.slot)
       );
 
-      if (this.paused && allActiveConnected) {
+      if (this.paused && allHumansConnected) {
         this.clearPause();
         this.broadcastPauseState();
         broadcastToastToRoom(
           this.seats,
-          this.mode,
           `${seat.name} ist wieder verbunden – Match wird fortgesetzt!`,
           'info',
           seat
@@ -260,7 +306,6 @@ export class MatchRoom {
       } else if (restoredFrom) {
         broadcastToastToRoom(
           this.seats,
-          this.mode,
           `${seat.name} ist wieder verbunden – Einheiten & Gebäude zurückgegeben!`,
           'info',
           seat
@@ -343,39 +388,36 @@ export class MatchRoom {
     }
   }
 
-  sendToSeat(seat: RoomSeat, msg: ServerMessage): void { sendToSeat(seat, msg); }
+  sendToSeat(seat: RoomSeat, msg: ServerMessage): void {
+    sendToSeat(seat, msg);
+  }
 
   broadcastLobby(): void {
     const msg: ServerMessage = { type: 'LOBBY_UPDATE', lobby: this.getLobbyState() };
-    for (const seat of getOccupiedSeats(this.seats, this.mode)) this.sendToSeat(seat, msg);
+    for (const seat of getHumanSeats(this.seats)) this.sendToSeat(seat, msg);
   }
 
-  private checkAllPlayersReady(): { ok: boolean; reason: string } {
-    const slots = getActiveOwners(this.mode);
-    const connected = slots.map((s) => this.seats[s]).filter((s): s is RoomSeat => Boolean(s?.connected));
-    if (connected.length < slots.length) {
-      return {
-        ok: false,
-        reason:
-          this.mode === '2v2'
-            ? `Warte auf alle 4 Spieler (${connected.length}/4 im Raum)`
-            : 'Warte auf zweiten Spieler im Raum'
-      };
-    }
-    if (!connected.every((s) => s.ready)) {
-      return {
-        ok: false,
-        reason:
-          this.mode === '2v2'
-            ? 'Alle 4 Spieler müssen zuerst "Bereit" bestätigen'
-            : 'Beide Spieler müssen zuerst "Bereit" bestätigen'
-      };
-    }
-    return { ok: true, reason: '' };
+  private moveHumanToSlot(seat: RoomSeat, targetSlot: OwnerId): string | null {
+    this.seats[seat.slot] = null;
+    seat.slot = targetSlot;
+    seat.team = getTeamOfOwner(targetSlot);
+    seat.ready = false;
+    this.seats[targetSlot] = seat;
+    this.syncModeFromSeats();
+    this.cancelCountdown();
+    this.lastActivityAt = Date.now();
+    sendRoomJoinedToSeat(this.roomCode, seat, this.getLobbyState());
+    this.broadcastLobby();
+    return null;
+  }
+
+  private syncModeFromSeats(): void {
+    this.mode = deriveMatchModeFromSlots(getActiveSlotIds(this.seats));
   }
 
   private evaluateLobbyCountdown(): void {
-    if (this.checkAllPlayersReady().ok) {
+    const check = checkRoomStartEligibility(this.seats, true);
+    if (check.ok && check.autoCountdownEligible) {
       if (this.status !== 'countdown') {
         this.status = 'countdown';
         this.countdownSec = 3;
@@ -401,27 +443,38 @@ export class MatchRoom {
   }
 
   private startMatchNow(): void {
-    const occupied = getOccupiedSeats(this.seats, this.mode);
-    if (occupied.length < this.getRequiredPlayerCount()) return;
+    const activeSlots = getActiveSlotIds(this.seats);
+    if (activeSlots.length < 2) return;
 
+    this.mode = deriveMatchModeFromSlots(activeSlots);
     this.status = 'in_match';
     this.countdownSec = null;
     this.tickCount = 0;
     this.clearPause();
-    for (const seat of occupied) seat.fogTracker = { earth: -1, moon: -1 };
+    const humans = getHumanSeats(this.seats);
+    for (const seat of humans) seat.fogTracker = { earth: -1, moon: -1 };
+
+    const botAssignments = getBotSeats(this.seats).map((b) => ({
+      owner: b.slot,
+      difficulty: b.botDifficulty ?? ('medium' as BotDifficulty)
+    }));
 
     this.sim = new AuthoritativeSimulation(
       {
         onNotifyOwner: (owner, message, variant = 'info') => {
           const target = this.seats[owner];
-          if (target?.connected) this.sendToSeat(target, { type: 'TOAST', message, variant });
+          if (target?.kind === 'human' && target.connected) {
+            this.sendToSeat(target, { type: 'TOAST', message, variant });
+          }
         }
       },
-      this.mode
+      this.mode,
+      activeSlots,
+      botAssignments
     );
 
     const nowMs = Date.now();
-    for (const seat of occupied) {
+    for (const seat of humans) {
       sendMatchStartedToSeat(
         this.sim,
         this.roomCode,
@@ -437,7 +490,7 @@ export class MatchRoom {
 
   private broadcastSnapshots(nowMs: number, forceFullFog: boolean): void {
     if (!this.sim) return;
-    broadcastRoomSnapshots(this.sim, this.seats, this.mode, this.tickCount, nowMs, forceFullFog);
+    broadcastRoomSnapshots(this.sim, this.seats, this.tickCount, nowMs, forceFullFog);
   }
 
   private broadcastPauseState(): void {

@@ -117,10 +117,9 @@ export function pickOrbitalLandingPoint(
     );
 
   if (anchor) {
-    return {
-      x: (anchor.footprint.maxX + 2.5) * ts,
-      y: (anchor.footprint.minY + 1.5) * ts
-    };
+    const cx = Math.min(map.cols - 2, anchor.footprint.maxX + 2.5);
+    const cy = (anchor.footprint.minY + anchor.footprint.maxY + 1) * 0.5;
+    return { x: cx * ts, y: cy * ts };
   }
 
   const fallback = getSlotHqCenter(owner);

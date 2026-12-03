@@ -1,6 +1,6 @@
 # Moon in Conflict – 01: Grundlegendes Spielkonzept & Rahmenbedingungen (V0_1)
 
-> **Dokumenten-Status:** Abgeglichene Gesamtfassung `V0_1` + **Version 2 (V2A + V2B)** (Spielfeld `$200 \times 150$`, HQ-Bauquadrat `$41 \times 41$`, Radar-Außenposten `$12 \times 12$`, Zentrums-Sperrzone `$20 \times 20$`, getrennte Planeten-Ressourcen & -Stromnetze, `1vComputer`, `1v1` & **`2v2`-Teammodus** mit geteilter Team-Sicht & HQ-zu-HQ-Versorgungstransportern)
+> **Dokumenten-Status:** Abgeglichene Gesamtfassung `V0_1` + **Version 2.1** (Spielfeld `$200 \times 150$`, HQ `$5 \times 5$` mit Sichtweite `$16$`, Raumhafen `$6 \times 6$`, HQ-Bauquadrat `$41 \times 41$`, Radar-Außenposten `$12 \times 12$` auf Erde [max. 3] & Mond [max. 1], Zentrums-Sperrzone `$20 \times 20$`, Ressource **`Fe`** & Energie in **`MW`**, einheitliche 4-Slot-Lobby lokal & online ab 2 Slots mit 3 Bot-Schwierigkeitsgraden)
 > **Zugehörige Dokumente der V0_1-Suite:**
 > * `01_Spielkonzept_und_Rahmenbedingungen_V0_1.md` *(dieses Dokument)*
 > * `02_Truppenauflistung_und_Werte_V0_1.md`
@@ -45,15 +45,16 @@ Da die **irdischen** Energieressourcen nahezu erschöpft sind, entbrennt ein glo
 
 ## 3. Spielmodus, Lobby & Siegbedingungen
 
-### 3.1 Match-Struktur & Lobby (Stand V2A + V2B)
+### 3.1 Match-Struktur & Lobby (Stand V2.1)
 * **Matchbasiertes RTS:** Klassische Einzelpartien (Ziel-Spieldauer ca. `$15\text{–}30$` Minuten), keine persistente Langzeitwelt.
-* **Spielmodi:**
-  * **`1vComputer` (Lokal):** Sofortiger Einzelspieler-Start gegen den Computer-Gegner (`180°`-Punktsymmetrie).
-  * **`1v1` (Online-Multiplayer):** 2 Spieler über Raum-Code/Einladungslink auf dem autoritativen WebSocket-Server (`180°`-Punktsymmetrie).
-  * **`2v2` Team-Modus (V2B, Online-Multiplayer):** 4 Spieler in zwei Teams (**Team Links** vs. **Team Rechts**, max. `2` Spieler pro Team) auf einer **4-Quadranten-symmetrischen** Karte. Teammitglieder teilen ihre Fog-of-War-Sicht in Echtzeit, behalten aber eigene Metall-/³He-Konten und Energiebilanzen und können sich über das **Team-Menü** Ressourcen (Metall, `³He`, Energie-Kondensator-Schub) per angreifbarem HQ-zu-HQ-Versorgungstransporter zusenden.
+* **Einheitliche 4-Slot-Lobby (Lokal & Online – V2.1):**
+  * Beim Erstellen eines Spiels (lokal wie online) öffnet sich immer eine **4-Slot-Lobby** (2 Slots **Team Links**, 2 Slots **Team Rechts**).
+  * Jeder Slot kann individuell auf **Spieler**, **Bot (`Leicht` / `Mittel` / `Schwer`)** oder **Leer** eingestellt werden; ein Match startet ab **`2` besetzten Slots** (mind. 1 pro Team) – dadurch sind `1v1`, `1v2`, `2v1`, `2v2`, `1vBot`, `1v2-Bots`, `2vBot` usw. direkt spielbar.
+  * Nur für tatsächlich besetzte Slots werden HQs und Starter-Erzadern erzeugt; Mittelquellen und Zentrumsquelle bleiben zur Kartenbalance erhalten.
+  * Teammitglieder teilen ihre Fog-of-War-Sicht in Echtzeit, behalten aber eigene `Fe`-/`³He`-Konten und `MW`-Energiebilanzen und können sich über das **Team-Menü** Ressourcen (`Fe`, `³He`, `+40 MW` Energie-Kondensator-Schub) per angreifbarem HQ-zu-HQ-Versorgungstransporter zusenden.
 * **Kontinent-Auswahl durch den Host (V2A):** 4 visuell wählbare Erdkontinente (*Europa*, *Nordamerika*, *Arktis*, *Wüste*) bei identischer Spielbalance.
-* **Spielerfarben:** Jeder Spieler erhält eine exklusive Farbe aus **4 festen Farb-Presets** (*Taktik-Cyan*, *Signal-Karmesin*, *Solar-Amber*, *Plasma-Violett*) – jede Farbe ist pro Match nur **einmal** wählbar.
-* **Startbedingungen:** Alle Teilnehmer starten mit `$30$` Feldern Randabstand, `$1.000$` Erd-Metall und identischem Laufweg zu ihrer nahen Startquelle (im `2v2` zusätzlich eine mittelnahe Quadrantenquelle mit gleichem Ertrag).
+* **Spielerfarben:** Jeder besetzte Slot erhält eine exklusive Farbe aus **4 festen Farb-Presets** (*Taktik-Cyan*, *Signal-Karmesin*, *Solar-Amber*, *Plasma-Violett*) – jede Farbe ist pro Match nur **einmal** wählbar.
+* **Startbedingungen:** Alle Teilnehmer starten mit `$30$` Feldern Randabstand, `$1.000\text{ Fe}$` auf der Erde und identischem Laufweg zu ihrer nahen Startquelle.
 
 ### 3.2 Siegbedingung
 * Ein Spieler bzw. im **`2v2` ein Team** gewinnt das Match, sobald **alle Hauptquartiere (`hq`), Mond-Außenposten (`moon_outpost`) und Produktionsgebäude** der gesamten Gegenseite zerstört wurden.

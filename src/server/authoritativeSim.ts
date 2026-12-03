@@ -1,4 +1,5 @@
 import type { PlayerIntent } from '../network/protocol';
+import { SkirmishBotAI } from '../simulation/botAi';
 import { createPlayerEconomy, recalculateEconomyStats } from '../simulation/economy';
 import { syncFogOfWarIfDirty } from '../simulation/fogOfWar';
 import {
@@ -10,8 +11,8 @@ import {
 import { runSessionStep } from '../simulation/sessionStep';
 import {
   createOwnerRecord,
+  deriveMatchModeFromSlots,
   getActiveOwners,
-  getTeamMembers,
   getTeamOfOwner
 } from '../simulation/teams';
 import {
@@ -20,6 +21,7 @@ import {
 } from '../simulation/teamDelegation';
 import { rerouteUnitsForRevealedObstacles } from '../simulation/units';
 import type {
+  BotDifficulty,
   MatchMode,
   MatchResult,
   MatchStats,
@@ -42,13 +44,18 @@ export interface SimCallbacks {
   onPlanetAlert?: (owner: OwnerId, alert: PlanetAlert) => void;
 }
 
+export interface BotSlotAssignment {
+  owner: OwnerId;
+  difficulty: BotDifficulty;
+}
+
 /**
- * Autoritative serverseitige Spielsimulation für 1v1 & 2v2 Online-Multiplayer.
- * Nutzt direkt die gemeinsamen Simulationsmodule unter `src/simulation/` (geteilte Team-Sicht,
- * 4-Quadranten-Karten im 2v2, Team-Versorgungstransporter und Disconnect-Delegation).
+ * Autoritative serverseitige Spielsimulation für 1v1, 1v2, 2v1 & 2v2 Online-Multiplayer
+ * inklusive optionaler Bot-Slots (Leicht/Mittel/Schwer).
  */
 export class AuthoritativeSimulation {
   readonly mode: MatchMode;
+  readonly activeSlots: OwnerId[];
   readonly planets: Record<PlanetId, PlanetWorldState>;
   readonly economies: Record<OwnerId, PlayerEconomy>;
   readonly orbitalMissions: OrbitalTransitMission[] = [];
@@ -60,17 +67,28 @@ export class AuthoritativeSimulation {
 
   private fogAccumulatorSec = FOG_UPDATE_INTERVAL_SEC;
   private readonly callbacks: SimCallbacks;
+  private readonly bots: SkirmishBotAI[];
 
-  constructor(callbacks: SimCallbacks, mode: MatchMode = '1v1') {
-    this.mode = mode;
+  constructor(
+    callbacks: SimCallbacks,
+    mode: MatchMode = '1v1',
+    activeSlots?: OwnerId[],
+    botAssignments: BotSlotAssignment[] = []
+  ) {
+    this.activeSlots =
+      activeSlots && activeSlots.length >= 2 ? [...activeSlots] : [...getActiveOwners(mode)];
+    this.mode = deriveMatchModeFromSlots(this.activeSlots);
     this.callbacks = callbacks;
+    this.bots = botAssignments
+      .filter((b) => this.activeSlots.includes(b.owner))
+      .map((b) => new SkirmishBotAI(b.owner, b.difficulty));
     this.planets = {
-      earth: createPlanetWorld('earth', mode),
-      moon: createPlanetWorld('moon', mode)
+      earth: createPlanetWorld('earth', this.mode, this.activeSlots),
+      moon: createPlanetWorld('moon', this.mode, this.activeSlots)
     };
     this.economies = createOwnerRecord((o) => createPlayerEconomy(o));
     this.stats = createInitialMatchStats();
-    for (const owner of getActiveOwners(mode)) {
+    for (const owner of this.activeSlots) {
       this.syncEconomy(owner);
     }
     this.refreshAllFog();
@@ -84,12 +102,13 @@ export class AuthoritativeSimulation {
     this.matchResult = runSessionStep(
       {
         matchMode: this.mode,
+        activeSlots: this.activeSlots,
         planets: this.planets,
         economies: this.economies,
         orbitalMissions: this.orbitalMissions,
         planetAlerts: { earth: null, moon: null },
         stats: this.stats,
-        botAi: null,
+        bots: this.bots,
         activePlanet: 'earth',
         selectedBuildingId: null,
         unloadModeTransportId: null,
@@ -181,6 +200,7 @@ export class AuthoritativeSimulation {
     return executeAuthoritativeIntent(
       {
         matchMode: this.mode,
+        activeSlots: this.activeSlots,
         planets: this.planets,
         economies: this.economies,
         orbitalMissions: this.orbitalMissions,
@@ -203,8 +223,18 @@ export class AuthoritativeSimulation {
   }
 
   private refreshAllFog(): void {
-    const revealToLeft = getRevealedEnemyMoonOwners('teamLeft', this.mode, this.planets.earth.buildings);
-    const revealToRight = getRevealedEnemyMoonOwners('teamRight', this.mode, this.planets.earth.buildings);
+    const revealToLeft = getRevealedEnemyMoonOwners(
+      'teamLeft',
+      this.mode,
+      this.planets.earth.buildings,
+      this.activeSlots
+    );
+    const revealToRight = getRevealedEnemyMoonOwners(
+      'teamRight',
+      this.mode,
+      this.planets.earth.buildings,
+      this.activeSlots
+    );
 
     for (const world of [this.planets.earth, this.planets.moon]) {
       const lowPowerMap: Record<OwnerId, boolean> = {
@@ -223,7 +253,7 @@ export class AuthoritativeSimulation {
         lowPowerMap,
         revealToLeft,
         () => {
-          for (const member of getTeamMembers('teamLeft', this.mode)) {
+          for (const member of this.activeSlots.filter((o) => getTeamOfOwner(o) === 'teamLeft')) {
             rerouteUnitsForRevealedObstacles(world.units, member, world.map, world.pathfinder);
           }
         }
@@ -238,7 +268,7 @@ export class AuthoritativeSimulation {
         lowPowerMap,
         revealToRight,
         () => {
-          for (const member of getTeamMembers('teamRight', this.mode)) {
+          for (const member of this.activeSlots.filter((o) => getTeamOfOwner(o) === 'teamRight')) {
             rerouteUnitsForRevealedObstacles(world.units, member, world.map, world.pathfinder);
           }
         }

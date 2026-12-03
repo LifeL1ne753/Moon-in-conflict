@@ -5,7 +5,17 @@ export type TeamColorId = 'cyan' | 'crimson' | 'amber' | 'violet';
 export type MatchMode = '1v1' | '2v2';
 export type TeamId = 'teamLeft' | 'teamRight';
 export type OwnerId = 'player' | 'ally' | 'opponent' | 'opponent2';
+export type BotDifficulty = 'easy' | 'medium' | 'hard';
+export type SlotKind = 'human' | 'bot' | 'empty';
 export type SupplyCargoKind = 'metal' | 'he3' | 'energy_capacitor';
+
+export interface MatchSlotSetup {
+  slot: OwnerId;
+  kind: 'human' | 'bot';
+  name: string;
+  color: TeamColorId;
+  botDifficulty?: BotDifficulty;
+}
 export type OreTier = 'tier1_start' | 'tier2_mid' | 'tier3_center';
 export type WeaponTypeId = 'rifle_mg' | 'rocket' | 'cannon' | 'flak' | 'air_ground' | 'air_air';
 export type ArmorClass = 'light' | 'light_armor' | 'heavy_armor' | 'air' | 'structure';
@@ -254,6 +264,9 @@ export interface PlanetEnergyState {
   capacitorBoostRemainingSec?: number;
   isLowPower: boolean;
   speedMultiplier: number;
+  harvestMultiplier?: number;
+  productionMultiplier?: number;
+  buildSpeedMultiplier?: number;
   turretFireRateMultiplier: number;
 }
 
@@ -392,6 +405,7 @@ export interface MatchStats {
   unitsBuilt: Record<OwnerId, number>;
   unitsLost: Record<OwnerId, number>;
   buildingsDestroyed: Record<OwnerId, number>;
+  feHarvested?: Record<OwnerId, number>;
 }
 
 export interface MatchResult {

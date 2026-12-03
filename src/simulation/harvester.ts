@@ -38,7 +38,7 @@ export const HARVESTER_STATE_LABELS: Record<string, string> = {
   WAIT_FOR_SLOT: 'Wartet in Warteschlange',
   HARVEST: 'Baut Erz ab',
   RETURN_TO_REFINERY: 'Liefert zur Raffinerie',
-  UNLOAD: 'Entlädt Metall'
+  UNLOAD: 'Entlädt Fe'
 };
 
 /**
@@ -290,7 +290,9 @@ function stepHarvesterFsm(
         dtSec * 5.5
       );
 
-      h.harvestTimer += dtSec;
+      const earthEnergy = economies[unit.owner].planets.earth;
+      const harvestMult = earthEnergy.harvestMultiplier ?? earthEnergy.speedMultiplier;
+      h.harvestTimer += dtSec * harvestMult;
       h.cargoRatio = Math.min(1, h.harvestTimer / Math.max(0.5, deposit.harvestTimeSec));
 
       if (h.harvestTimer >= deposit.harvestTimeSec) {

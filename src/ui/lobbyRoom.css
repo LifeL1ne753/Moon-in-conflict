@@ -64,18 +64,87 @@
 }
 
 .player-slot-card {
-  padding: 12px 14px;
+  padding: 10px 12px;
   border-radius: 10px;
   background: rgba(11, 15, 23, 0.82);
   border: 1px solid var(--hud-border);
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .player-slot-card.is-self {
   border-color: var(--team-glow);
+}
+
+.player-slot-card.is-bot {
+  border-color: rgba(251, 191, 36, 0.35);
+}
+
+.player-slot-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.slot-controls-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.slot-kind-select {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--hud-border);
+  background: rgba(15, 23, 42, 0.95);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.slot-color-strip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.slot-color-mini {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  background: var(--preset-primary);
+  cursor: pointer;
+  padding: 0;
+}
+
+.slot-color-mini.selected {
+  border-color: #ffffff;
+  box-shadow: 0 0 8px var(--preset-highlight);
+}
+
+.slot-color-mini:disabled {
+  opacity: 0.25;
+  cursor: not-allowed;
+}
+
+.slot-move-btn {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(8, 51, 68, 0.55);
+  color: #bae6fd;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
 }
 
 .player-slot-meta {

@@ -74,7 +74,8 @@ export class RemoteGameSession implements ISimulationSession {
     localSlot: OwnerId,
     matchMode: MatchMode,
     wsClient: GameWsClient,
-    notify: ToastNotifier
+    notify: ToastNotifier,
+    activeSlots?: OwnerId[]
   ) {
     this.localSlot = localSlot;
     this.matchMode = matchMode;
@@ -82,8 +83,8 @@ export class RemoteGameSession implements ISimulationSession {
     this.notify = notify;
 
     this.planets = {
-      earth: createPlanetWorld('earth', matchMode),
-      moon: createPlanetWorld('moon', matchMode)
+      earth: createPlanetWorld('earth', matchMode, activeSlots),
+      moon: createPlanetWorld('moon', matchMode, activeSlots)
     };
     this.planets.earth.buildings = [];
     this.planets.moon.buildings = [];
@@ -341,6 +342,7 @@ export class RemoteGameSession implements ISimulationSession {
 
   loadMoonHqKit(id: number): void { this.wsClient.sendIntent('earth', { type: 'LOAD_MOON_HQ_KIT', transportId: id }); }
   loadMetalIntoOrbital(id: number): void { this.wsClient.sendIntent('earth', { type: 'LOAD_METAL_ORBITAL', transportId: id }); }
+  unloadMetalFromOrbital(id: number): void { this.wsClient.sendIntent('earth', { type: 'UNLOAD_METAL_ORBITAL', transportId: id }); }
   loadHe3IntoOrbital(id: number): void { this.wsClient.sendIntent('moon', { type: 'SEND_HE3', transportId: id }); }
   launchOrbital(id: number): void { this.wsClient.sendIntent(this.activePlanet, { type: 'LAUNCH_ORBITAL', transportId: id }); }
   toggleAutoHe3Transport(id: number): void { this.wsClient.sendIntent(this.activePlanet, { type: 'TOGGLE_AUTO_HE3', transportId: id }); }

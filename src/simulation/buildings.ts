@@ -81,8 +81,8 @@ export function placeBuilding(
   const def = getBuildingDefinition(buildingType);
   const cost = def.cost ?? 0;
   if (!spendMetal(economy, cost, map.planet)) {
-    const metalLabel = map.planet === 'moon' ? 'Mond-Metall' : 'Metall';
-    return { building: null, reason: `Nicht genug ${metalLabel} (${cost} benötigt)` };
+    const feLabel = map.planet === 'moon' ? 'Mond-Fe' : 'Fe';
+    return { building: null, reason: `Nicht genug ${feLabel} (${cost} Fe benötigt)` };
   }
 
   const [w, h] = def.size;
@@ -92,7 +92,7 @@ export function placeBuilding(
   let zoneId: string | undefined;
   if (validation.createsOutpostZone) {
     zoneId = `outpost_zone_${id}`;
-    map.zones.push(createRadarOutpostZone(zoneId, owner, id, topLeft, true));
+    map.zones.push(createRadarOutpostZone(zoneId, owner, id, topLeft, true, map.planet));
   }
 
   const building: BuildingEntity = {
@@ -147,7 +147,9 @@ export function updateBuildings(
   for (let i = buildings.length - 1; i >= 0; i--) {
     const b = buildings[i];
     const econ = economies[b.owner];
-    const speedMult = econ.planets[map.planet].speedMultiplier;
+    const pEnergy = econ.planets[map.planet];
+    const buildSpeedMult = pEnergy.buildSpeedMultiplier ?? (pEnergy.isLowPower ? 0.75 : 1.0);
+    const prodSpeedMult = pEnergy.productionMultiplier ?? pEnergy.speedMultiplier;
 
     if (b.sellingRemainingSec !== null) {
       b.sellingRemainingSec -= dtSec;
@@ -158,7 +160,7 @@ export function updateBuildings(
     }
 
     if (b.status === 'constructing') {
-      b.buildProgressSec += dtSec * speedMult;
+      b.buildProgressSec += dtSec * buildSpeedMult;
       if (b.buildProgressSec >= b.buildTimeSec) {
         b.buildProgressSec = b.buildTimeSec;
         b.status = 'completed';
@@ -194,7 +196,7 @@ export function updateBuildings(
 
     if (b.productionQueue.length > 0) {
       const current = b.productionQueue[0];
-      current.elapsedSec += dtSec * speedMult;
+      current.elapsedSec += dtSec * prodSpeedMult;
 
       if (current.elapsedSec >= current.totalTimeSec) {
         const unitDef = getUnitDefinition(current.unitType);
@@ -240,8 +242,8 @@ export function enqueueUnitProduction(
   const def = getUnitDefinition(unitType);
   const cost = def.cost ?? 0;
   if (!spendMetal(economy, cost, building.planet)) {
-    const metalLabel = building.planet === 'moon' ? 'Mond-Metall' : 'Metall';
-    return { ok: false, reason: `Nicht genug ${metalLabel} (${cost} benötigt)` };
+    const feLabel = building.planet === 'moon' ? 'Mond-Fe' : 'Fe';
+    return { ok: false, reason: `Nicht genug ${feLabel} (${cost} Fe benötigt)` };
   }
 
   building.productionQueue.push({

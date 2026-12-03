@@ -205,67 +205,102 @@ export class StructureRenderer {
   ): void {
     const cx = x + size * 0.5;
     const cy = y + size * 0.5;
+    const pad = Math.max(3, size * 0.018);
 
+    // Gepanzerte 5×5-Grundplatte
     ctx.fillStyle = TACTICAL_COLORS.hullDark;
     ctx.strokeStyle = TACTICAL_COLORS.outline;
-    ctx.lineWidth = 3;
-    ctx.fillRect(x + 2, y + 2, size - 4, size - 4);
-    ctx.strokeRect(x + 2, y + 2, size - 4, size - 4);
+    ctx.lineWidth = 3.2;
+    ctx.fillRect(x + pad, y + pad, size - pad * 2, size - pad * 2);
+    ctx.strokeRect(x + pad, y + pad, size - pad * 2, size - pad * 2);
 
+    // Nord- & Süd-Warnstreifen sowie West-/Ost-Anflugmarkierungen
+    const stripH = Math.max(10, size * 0.06);
     if (this.hazardPattern) {
       ctx.fillStyle = this.hazardPattern;
-      ctx.fillRect(x + 18, y + 5, size - 36, 10);
-      ctx.fillRect(x + 18, y + size - 15, size - 36, 10);
+      ctx.fillRect(x + size * 0.16, y + pad + 3, size * 0.68, stripH);
+      ctx.fillRect(x + size * 0.16, y + size - pad - stripH - 3, size * 0.68, stripH);
     }
 
+    // Inneres Kommandodeck (abgeschrägte gepanzerte Plattform)
+    const deckInset = size * 0.11;
     ctx.fillStyle = TACTICAL_COLORS.hullMid;
-    ctx.fillRect(x + 14, y + 18, size - 28, size - 36);
+    ctx.fillRect(x + deckInset, y + deckInset + 4, size - deckInset * 2, size - deckInset * 2 - 8);
     ctx.strokeStyle = TACTICAL_COLORS.outline;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(x + 14, y + 18, size - 28, size - 36);
+    ctx.lineWidth = 2.4;
+    ctx.strokeRect(x + deckInset, y + deckInset + 4, size - deckInset * 2, size - deckInset * 2 - 8);
 
-    for (const [tx, ty] of [
-      [x + 24, y + 24],
-      [x + size - 24, y + 24],
-      [x + 24, y + size - 24],
-      [x + size - 24, y + size - 24]
+    // Energieleitungen von den 4 Eck-Bastionen zum zentralen Reaktorkern
+    ctx.strokeStyle = color.primary;
+    ctx.lineWidth = Math.max(3, size * 0.022);
+    ctx.beginPath();
+    ctx.moveTo(x + size * 0.19, y + size * 0.19);
+    ctx.lineTo(x + size * 0.81, y + size * 0.81);
+    ctx.moveTo(x + size * 0.81, y + size * 0.19);
+    ctx.lineTo(x + size * 0.19, y + size * 0.81);
+    ctx.stroke();
+
+    // 4 gepanzerte Eck-Bastionen / Reaktorkuppeln
+    const cornerOff = size * 0.175;
+    const bastionR = size * 0.095;
+    for (const [bx, by] of [
+      [x + cornerOff, y + cornerOff],
+      [x + size - cornerOff, y + cornerOff],
+      [x + cornerOff, y + size - cornerOff],
+      [x + size - cornerOff, y + size - cornerOff]
     ]) {
       ctx.fillStyle = TACTICAL_COLORS.hullLight;
       ctx.beginPath();
-      ctx.arc(tx, ty, 14, 0, Math.PI * 2);
+      ctx.arc(bx, by, bastionR, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = TACTICAL_COLORS.outline;
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 2.6;
       ctx.stroke();
 
       ctx.strokeStyle = color.glow;
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.arc(tx, ty, 9, 0, Math.PI * 2);
+      ctx.arc(bx, by, bastionR * 0.64, 0, Math.PI * 2);
       ctx.stroke();
 
       ctx.fillStyle = TACTICAL_COLORS.outline;
       ctx.beginPath();
-      ctx.arc(tx, ty, 4, 0, Math.PI * 2);
+      ctx.arc(bx, by, bastionR * 0.28, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    const pulse = 0.8 + 0.2 * Math.sin(timeSec * 3.5);
+    // Seitliche Kommando-Module links & rechts
+    const wingW = size * 0.11;
+    const wingH = size * 0.34;
+    ctx.fillStyle = TACTICAL_COLORS.hullLight;
+    ctx.strokeStyle = TACTICAL_COLORS.outline;
+    ctx.lineWidth = 2;
+    ctx.fillRect(x + size * 0.05, cy - wingH * 0.5, wingW, wingH);
+    ctx.strokeRect(x + size * 0.05, cy - wingH * 0.5, wingW, wingH);
+    ctx.fillRect(x + size * 0.95 - wingW, cy - wingH * 0.5, wingW, wingH);
+    ctx.strokeRect(x + size * 0.95 - wingW, cy - wingH * 0.5, wingW, wingH);
+    ctx.fillStyle = color.highlight;
+    ctx.fillRect(x + size * 0.05 + 3, cy - wingH * 0.36, wingW - 6, 4);
+    ctx.fillRect(x + size * 0.95 - wingW + 3, cy - wingH * 0.36, wingW - 6, 4);
+
+    // Zentraler verstärkter Kommandosockel mit Teamfarben-Kern
+    const coreHalf = size * 0.23;
+    const pulse = 0.78 + 0.22 * Math.sin(timeSec * 3.5);
     ctx.fillStyle = TACTICAL_COLORS.outline;
-    ctx.fillRect(cx - 22, cy - 22, 44, 44);
+    ctx.fillRect(cx - coreHalf, cy - coreHalf, coreHalf * 2, coreHalf * 2);
     ctx.fillStyle = color.primary;
-    ctx.globalAlpha = pulse * 0.65;
-    ctx.fillRect(cx - 18, cy - 18, 36, 36);
+    ctx.globalAlpha = pulse * 0.6;
+    ctx.fillRect(cx - coreHalf + 5, cy - coreHalf + 5, coreHalf * 2 - 10, coreHalf * 2 - 10);
     ctx.globalAlpha = 1;
 
-    // Integrierter Boden-/Luft-Geschützturm (2× Stärke) zentral auf dem HQ
-    drawHqDualTurret(ctx, cx, cy, size * 0.2, color, turretAngle);
+    // Integrierter Boden-/Luft-Geschützturm (2× Stärke) zentral auf dem 5×5 HQ
+    drawHqDualTurret(ctx, cx, cy, size * 0.19, color, turretAngle);
 
     ctx.fillStyle = color.highlight;
-    ctx.font = '800 9px ui-monospace, monospace';
+    ctx.font = `800 ${Math.max(11, Math.round(size * 0.065))}px ui-monospace, monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('HQ', cx, y + size - 10);
+    ctx.fillText('HQ', cx, y + size - pad - stripH * 0.5 - 3);
   }
 
   private drawProgressBar(

@@ -13,8 +13,40 @@ export const TEAM_SLOTS_1V1: Record<TeamId, readonly OwnerId[]> = {
   teamRight: ['opponent']
 };
 
-export function getActiveOwners(mode: MatchMode): readonly OwnerId[] {
+export function getActiveOwners(
+  mode: MatchMode,
+  activeSlots?: readonly OwnerId[]
+): readonly OwnerId[] {
+  if (activeSlots && activeSlots.length > 0) return activeSlots;
   return mode === '2v2' ? ALL_OWNERS : OWNERS_1V1;
+}
+
+export function isClassic1v1Slots(activeSlots: readonly OwnerId[]): boolean {
+  return (
+    activeSlots.length === 2 &&
+    activeSlots.includes('player') &&
+    activeSlots.includes('opponent')
+  );
+}
+
+export function deriveMatchModeFromSlots(activeSlots: readonly OwnerId[]): MatchMode {
+  return isClassic1v1Slots(activeSlots) ? '1v1' : '2v2';
+}
+
+export function formatMatchupLabel(activeSlots: readonly OwnerId[]): string {
+  const left = activeSlots.filter((s) => getTeamOfOwner(s) === 'teamLeft').length;
+  const right = activeSlots.filter((s) => getTeamOfOwner(s) === 'teamRight').length;
+  return `${left}v${right}`;
+}
+
+export function getTeammateInActiveSlots(
+  owner: OwnerId,
+  activeSlots?: readonly OwnerId[]
+): OwnerId | null {
+  const mate = getTeammateOwner(owner, '2v2');
+  if (!mate) return null;
+  if (!activeSlots) return mate;
+  return activeSlots.includes(mate) ? mate : null;
 }
 
 export function getTeamOfOwner(owner: OwnerId): TeamId {

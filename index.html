@@ -39,16 +39,16 @@
           </div>
 
           <div class="resource-strip" aria-label="Ressourcen">
-            <div id="res-metal-pill" class="res-pill res-metal" title="Metall auf dem aktuell betrachteten Planeten">
-              <span id="res-metal-label" class="res-label">M (ERDE)</span>
+            <div id="res-metal-pill" class="res-pill res-metal" title="Fe-Bestand auf dem aktuell betrachteten Planeten">
+              <span id="res-metal-label" class="res-label">Fe (ERDE)</span>
               <span id="res-metal-value" class="res-value">1.000</span>
               <span id="res-metal-rate" class="res-sub">+5/s</span>
             </div>
-            <div id="res-energy-pill" class="res-pill res-energy" title="Lokales Planeten-Stromnetz">
+            <div id="res-energy-pill" class="res-pill res-energy" title="Lokales Planeten-Stromnetz (MW)">
               <span id="res-energy-label" class="res-label">E (ERDE)</span>
-              <span id="res-energy-balance" class="res-value">+30</span>
-              <span id="res-energy-detail" class="res-sub">30 / 0</span>
-              <span id="res-low-power-badge" class="low-power-badge hidden">-50%</span>
+              <span id="res-energy-balance" class="res-value">+30 MW</span>
+              <span id="res-energy-detail" class="res-sub">30 / 0 MW</span>
+              <span id="res-low-power-badge" class="low-power-badge hidden">MANGEL</span>
             </div>
             <div id="res-he3-pill" class="res-pill res-he3" title="Helium-3 Bestand auf dem aktuell betrachteten Planeten">
               <span id="res-he3-label" class="res-label">³He (ERDE)</span>
@@ -62,7 +62,7 @@
               title="Bestände des anderen Planeten (Klick wechselt Ansicht)"
             >
               <span id="res-other-label" class="res-label">MOND</span>
-              <span id="res-other-metal" class="res-other-val res-other-metal">0 M</span>
+              <span id="res-other-metal" class="res-other-val res-other-metal">0 Fe</span>
               <span id="res-other-he3" class="res-other-val res-other-he3">0 ³He</span>
             </button>
             <div id="orbital-transit-pill" class="orbital-pill hidden"></div>
@@ -76,10 +76,6 @@
             <button class="color-swatch" data-color="amber" title="Solar-Amber" type="button"></button>
             <button class="color-swatch" data-color="violet" title="Plasma-Violett" type="button"></button>
           </div>
-
-          <button id="btn-team-menu" class="hud-btn btn-team-menu hidden" type="button" title="2v2 Team-Logistik: Ressourcen & Energie-Kondensator per Transporter senden">
-            Team
-          </button>
 
           <button id="btn-orbit-view" class="hud-btn btn-orbit" type="button" title="On-Demand 3D-Orbit-Ansicht">
             3D-Orbit
@@ -114,10 +110,10 @@
         </div>
         <div id="team-menu-status" class="team-menu-status"></div>
         <div class="team-menu-section">
-          <div class="team-menu-label" id="team-menu-metal-label">Metall senden (Erde)</div>
+          <div class="team-menu-label" id="team-menu-metal-label">Fe senden (Erde)</div>
           <div class="team-menu-btn-row">
-            <button id="btn-supply-metal-200" class="hud-btn team-supply-btn" type="button">200 M senden</button>
-            <button id="btn-supply-metal-500" class="hud-btn team-supply-btn" type="button">500 M senden</button>
+            <button id="btn-supply-metal-200" class="hud-btn team-supply-btn" type="button">200 Fe senden</button>
+            <button id="btn-supply-metal-500" class="hud-btn team-supply-btn" type="button">500 Fe senden</button>
           </div>
         </div>
         <div class="team-menu-section">
@@ -128,9 +124,9 @@
           </div>
         </div>
         <div class="team-menu-section">
-          <div class="team-menu-label">Energie-Kondensator-Schub (+40 E · 30s)</div>
+          <div class="team-menu-label">Energie-Kondensator-Schub (+40 MW · 30s)</div>
           <button id="btn-supply-capacitor" class="hud-btn team-supply-btn team-supply-cap" type="button">
-            ⚡+40 Energie senden (150 M)
+            ⚡+40 MW senden (150 Fe)
           </button>
         </div>
         <div id="team-menu-inflight" class="team-menu-inflight"></div>
@@ -272,7 +268,7 @@
           <div id="result-stats" class="result-stats"></div>
           <div class="result-actions">
             <button id="btn-restart-match" class="hud-btn btn-restart" type="button">
-              Neues Match starten (1vComputer)
+              Neues lokales Match starten
             </button>
             <button id="btn-result-menu" class="hud-btn" type="button">
               Zurück ins Hauptmenü
@@ -306,25 +302,15 @@
           <div id="menu-view" class="mode-grid">
             <div class="lobby-card">
               <div class="lobby-card-header">
-                <h2 class="lobby-card-title">1vComputer (Lokal)</h2>
+                <h2 class="lobby-card-title">Lokales Spiel (4-Slot-Lobby)</h2>
                 <span class="mode-tag">Sofortspiel</span>
               </div>
               <p class="lobby-card-desc">
-                Trainiere Basisbau, Radar-Außenposten, Truppentransporter und Mond-Expansion lokal gegen den Computer-Gegner.
+                Konfiguriere frei 2–4 Slots (1vBot, 1v2-Bots, 2v1, 2v2) mit Bots in 3 Schwierigkeitsgraden (Leicht, Mittel, Schwer), exklusiven Farben und Erdkontinent.
               </p>
 
-              <div>
-                <div class="field-label"><span>Deine Teamfarbe</span></div>
-                <div id="local-color-grid" class="preset-color-grid"></div>
-              </div>
-
-              <div>
-                <div class="field-label"><span>Erdkontinent / Terrain-Theme</span></div>
-                <div id="local-continent-grid" class="continent-grid"></div>
-              </div>
-
               <button id="btn-start-local" class="lobby-primary-btn" type="button">
-                1vComputer starten
+                Lokale 4-Slot-Lobby öffnen
               </button>
             </div>
 
@@ -334,20 +320,8 @@
                 <span class="mode-tag mode-tag-online">Autoritativer Server</span>
               </div>
               <p class="lobby-card-desc">
-                Erstelle einen 1v1- oder 2v2-Raum mit Raum-Code oder tritt per Code/Einladungslink bei. Geteilte Team-Sicht, HQ-Versorger &amp; 30s-Reconnect-Schutz inklusive.
+                Erstelle eine einheitliche 4-Slot-Lobby (Start ab 2 Slots: 1v1, 1v2, 2v2, inkl. Bots Leicht/Mittel/Schwer) oder tritt per Raum-Code/Link bei.
               </p>
-
-              <div>
-                <div class="field-label"><span>Spielmodus</span></div>
-                <div class="mode-toggle-row" role="group" aria-label="Online-Spielmodus">
-                  <button id="btn-mode-1v1" class="mode-toggle-btn selected" type="button">
-                    1v1 (2 Spieler)
-                  </button>
-                  <button id="btn-mode-2v2" class="mode-toggle-btn" type="button">
-                    2v2 (Team Links vs. Rechts)
-                  </button>
-                </div>
-              </div>
 
               <div>
                 <label class="field-label" for="mp-name-input"><span>Kommandanten-Name (optional)</span></label>
@@ -361,7 +335,7 @@
               </div>
 
               <button id="btn-create-room" class="lobby-primary-btn" type="button">
-                1v1-Raum erstellen
+                4-Slot-Raum erstellen
               </button>
 
               <div class="lobby-divider">oder Raum beitreten</div>
@@ -393,29 +367,29 @@
             </div>
           </div>
 
-          <!-- View B: 1v1 Room Lobby -->
+          <!-- View B: Unified 4-Slot Room Lobby (Local & Online) -->
           <div id="room-lobby-view" class="lobby-card hidden">
             <div class="room-header-bar">
-              <div class="room-code-box">
+              <div id="lobby-room-code-box" class="room-code-box">
                 <span id="lobby-mode-badge" class="mode-tag mode-tag-online">1v1</span>
-                <span class="room-code-label">Raum-Code</span>
+                <span id="lobby-room-code-label" class="room-code-label">Raum-Code</span>
                 <span id="lobby-room-code" class="room-code-value">-----</span>
               </div>
-              <div class="room-copy-actions">
+              <div id="lobby-copy-actions" class="room-copy-actions">
                 <button id="btn-copy-code" class="lobby-secondary-btn" type="button">Code kopieren</button>
                 <button id="btn-copy-link" class="lobby-secondary-btn" type="button">Einladungslink</button>
               </div>
             </div>
 
             <div id="lobby-status-banner" class="lobby-status-banner">
-              Warte auf zweiten Spieler...
+              Mindestens 2 Slots besetzen (Spieler oder Bot)...
             </div>
 
-            <div id="lobby-players-grid" class="players-grid"></div>
+            <div id="lobby-players-grid" class="team-columns-grid"></div>
 
             <div>
               <div class="field-label">
-                <span>Exklusive Spielerfarbe (4 Presets)</span>
+                <span>Deine exklusive Spielerfarbe (4 Presets)</span>
                 <span>Jede Farbe nur 1× pro Match</span>
               </div>
               <div id="lobby-color-grid" class="preset-color-grid"></div>
@@ -445,7 +419,7 @@
           </div>
 
           <footer class="lobby-version-footer" aria-label="Spielversion">
-            Version <span id="lobby-app-version">2.0</span>
+            Version <span id="lobby-app-version">2.1</span>
           </footer>
         </div>
       </section>

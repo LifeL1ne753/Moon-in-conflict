@@ -61,6 +61,7 @@ export interface BuildingDefinition {
   buildZoneSquareSize?: number;
   buildZoneMargin?: number;
   canPlaceOutsideHqOnEarth?: boolean;
+  canPlaceOutsideHqOnMoon?: boolean;
   outsideHqRequiresFriendlyUnitRadius?: number;
   outpostZoneSquareSize?: number;
   outpostZoneMargin?: number;
@@ -138,7 +139,7 @@ export const BUILDING_DISPLAY_NAMES: Record<BuildingTypeId, string> = {
   moon_outpost: 'Mond-Außenposten',
   moon_miner: 'Mond-Erzschürfer',
   reactor: 'Reaktor / Kraftwerk',
-  metal_refinery: 'Metall-Raffinerie',
+  metal_refinery: 'Fe-Raffinerie',
   barracks: 'Kaserne',
   factory: 'Fahrzeugfabrik',
   airfield: 'Luftwaffenstützpunkt',

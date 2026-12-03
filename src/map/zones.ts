@@ -1,4 +1,4 @@
-import { MAP_ECONOMY_CONFIG, type BuildingTypeId } from '../config';
+import { getBuildingDefinition, MAP_ECONOMY_CONFIG, type BuildingTypeId } from '../config';
 import type { BuildingEntity, GridAABB, MapZone, OwnerId, PlanetId, TileCoord } from '../types/game';
 
 /**
@@ -48,7 +48,7 @@ export function makeFootprintAABB(topLeft: TileCoord, width: number, height: num
 }
 
 /**
- * Erzeugt ein symmetrisches HQ-Bauquadrat (41×41) um ein 3×3-HQ-Zentrum.
+ * Erzeugt ein symmetrisches HQ-Bauquadrat (41×41) um ein HQ- (5×5) oder Mond-Außenposten-Zentrum (3×3).
  */
 export function createHqBuildZone(
   id: string,
@@ -56,9 +56,7 @@ export function createHqBuildZone(
   centerX: number,
   centerY: number
 ): MapZone {
-  const margin = MAP_ECONOMY_CONFIG.map.zones.hqBuildZone.marginTiles;
-  const halfFootprint = 1;
-  const extent = halfFootprint + margin;
+  const extent = Math.floor(MAP_ECONOMY_CONFIG.map.zones.hqBuildZone.squareSize / 2);
   return {
     id,
     kind: 'hq_build',
@@ -87,23 +85,24 @@ export function computeRadarOutpostBounds(radarTopLeft: TileCoord): GridAABB {
 }
 
 /**
- * Erzeugt eine 12×12 Radar-Außenposten-Zone (nur Erde: Metall-Raffinerie, Mauern & Verteidigungstürme).
+ * Erzeugt eine 12×12 Radar-Außenposten-Zone auf Erde (Raffinerie, Mauer, Türme)
+ * oder Mond (Mond-Erzschürfer, Mauer, Türme).
  */
 export function createRadarOutpostZone(
   id: string,
   owner: OwnerId,
   sourceBuildingId: number,
   radarTopLeft: TileCoord,
-  pending: boolean
+  pending: boolean,
+  planet: PlanetId = 'earth'
 ): MapZone {
-  const cfg = MAP_ECONOMY_CONFIG.map.zones.radarOutpostZone;
   return {
     id,
     kind: 'radar_outpost',
     owner,
     sourceBuildingId,
     bounds: computeRadarOutpostBounds(radarTopLeft),
-    planets: cfg.planets as PlanetId[],
+    planets: [planet],
     pending
   };
 }
@@ -111,8 +110,17 @@ export function createRadarOutpostZone(
 /**
  * Prüft gemäß map_economy.json, ob ein Gebäudetyp in einer 12×12 Radar-Außenposten-Zone gebaut werden darf.
  */
-export function isBuildingAllowedInRadarOutpost(buildingType: BuildingTypeId): boolean {
-  return MAP_ECONOMY_CONFIG.map.zones.radarOutpostZone.allowedBuildings.includes(buildingType);
+export function isBuildingAllowedInRadarOutpost(
+  buildingType: BuildingTypeId,
+  planet?: PlanetId
+): boolean {
+  if (!MAP_ECONOMY_CONFIG.map.zones.radarOutpostZone.allowedBuildings.includes(buildingType)) {
+    return false;
+  }
+  if (planet) {
+    return getBuildingDefinition(buildingType).planets.includes(planet);
+  }
+  return true;
 }
 
 /**
@@ -122,10 +130,12 @@ export function findContainingRadarOutpostZone(
   footprint: GridAABB,
   owner: OwnerId,
   zones: MapZone[],
-  includePending = false
+  includePending = false,
+  planet?: PlanetId
 ): MapZone | null {
   for (const z of zones) {
     if (z.kind !== 'radar_outpost' || z.owner !== owner) continue;
+    if (planet && !z.planets.includes(planet)) continue;
     if (!includePending && z.pending) continue;
     if (isFootprintInsideAABB(footprint, z.bounds)) return z;
   }
@@ -133,36 +143,56 @@ export function findContainingRadarOutpostZone(
 }
 
 /**
- * Zählt Verteidigungstürme (Boden + Flak) und Metall-Raffinerien (inkl. im Bau befindlicher)
+ * Zählt Verteidigungstürme (Boden + Flak), Fe-Raffinerien und Mond-Erzschürfer
  * innerhalb einer einzelnen 12×12 Radar-Außenposten-Bauzone.
  */
 export function getRadarOutpostBuildingCounts(
   zone: MapZone,
   owner: OwnerId,
   buildings: BuildingEntity[]
-): { turrets: number; refineries: number } {
+): { turrets: number; refineries: number; moonMiners: number } {
   let turrets = 0;
   let refineries = 0;
+  let moonMiners = 0;
   for (const b of buildings) {
     if (b.owner !== owner || b.hp <= 0) continue;
     if (!isFootprintInsideAABB(b.footprint, zone.bounds)) continue;
     if (b.type === 'turret_ground' || b.type === 'turret_aa') turrets++;
     else if (b.type === 'metal_refinery') refineries++;
+    else if (b.type === 'moon_miner') moonMiners++;
   }
-  return { turrets, refineries };
+  return { turrets, refineries, moonMiners };
+}
+
+/**
+ * Zählt alle aktiven und im Bau befindlichen Radarstationen eines Spielers auf dem angegebenen Planeten.
+ */
+export function countRadarsOnPlanet(
+  owner: OwnerId,
+  planet: PlanetId,
+  buildings: BuildingEntity[]
+): number {
+  let count = 0;
+  for (const b of buildings) {
+    if (b.owner === owner && b.planet === planet && b.type === 'radar' && b.hp > 0) {
+      count++;
+    }
+  }
+  return count;
 }
 
 /**
  * Zählt alle aktiven und im Bau befindlichen Radarstationen eines Spielers auf der Erde.
  */
 export function countEarthRadars(owner: OwnerId, buildings: BuildingEntity[]): number {
-  let count = 0;
-  for (const b of buildings) {
-    if (b.owner === owner && b.planet === 'earth' && b.type === 'radar' && b.hp > 0) {
-      count++;
-    }
-  }
-  return count;
+  return countRadarsOnPlanet(owner, 'earth', buildings);
+}
+
+/**
+ * Zählt alle aktiven und im Bau befindlichen Radarstationen eines Spielers auf dem Mond (max. 1).
+ */
+export function countMoonRadars(owner: OwnerId, buildings: BuildingEntity[]): number {
+  return countRadarsOnPlanet(owner, 'moon', buildings);
 }
 
 /**

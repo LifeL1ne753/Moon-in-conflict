@@ -63,6 +63,7 @@ export interface ISimulationSession {
   unloadTransport(id: number): void;
   loadMoonHqKit(id: number): void;
   loadMetalIntoOrbital(id: number): void;
+  unloadMetalFromOrbital(id: number): void;
   loadHe3IntoOrbital(id: number): void;
   launchOrbital(id: number): void;
   toggleAutoHe3Transport(id: number): void;

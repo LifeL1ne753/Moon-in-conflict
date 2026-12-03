@@ -44,20 +44,22 @@
 ### 3.1 Feste HUD-Bereiche (Mobile- & Desktop-Layout)
 1. **Obere Leiste (Strategie & Status):**
    * **Planeten-Umschalter (Erde ↔ Mond)** *(sobald Mond aktiv)* inklusive **Alert-System** (blinkendes Warnsymbol bei Angriff oder Transport-Ankunft auf dem anderen Himmelskörper).
-   * **Ressourcen-Anzeige (V2A/V2B):**
-     * **Metall & `³He` (getrennt pro Planet):** Aktueller Bestand auf dem betrachteten Planeten plus kompakte Vorschau-Pill für den jeweils anderen Planeten (Klick wechselt Ansicht).
-     * **Energie (lokal pro Planet):** Aktuelle Energiebilanz des **gerade betrachteten Planeten** inkl. aktiver Turm-Feuerspitzen (`Turm+5`), temporärer `2v2`-Energie-Kondensator-Schübe (`⚡+40/30s`) und `-50%`-Warnbadge bei Energiemangel (`< 0`).
-   * **Team-Menü-Button (V2B, nur `2v2`):** Öffnet das kompakte **Team-Logistik-Menü** zum Absenden von Metall (`200 M` / `500 M`), `³He` (`50 ³He` / `100 ³He`) oder einem Energie-Kondensator-Schub (`+40 E / 30 s` für `150 M`) per unsteuerbarem HQ-zu-HQ-Versorgungstransporter an den Teamkollegen.
+   * **Ressourcen-Anzeige (V2.1):**
+     * **`Fe` & `³He` (getrennt pro Planet):** Einheitliche Bezeichnung **`Fe`** (statt Metall) im gesamten UI, in Tooltips, Baukarten, Rekrutierungsbuttons, Popups (`+Fe`) und Abschlussstatistik plus kompakte Vorschau-Pill für den jeweils anderen Planeten.
+     * **Energie in `MW` (lokal pro Planet):** Anzeige inkl. physikalischer Einheit **`MW`** (z. B. `120 / 95 MW (+25 MW)`), aktiver Turm-Feuerspitzen (`Turm+5 MW`), temporärer Energie-Kondensator-Schübe (`⚡+40 MW/30s`) und Mangel-Warnbadge bei `< 0 MW`.
+   * **Minimap-Schnellsprung-Buttons & Team-Menü (V2.1):**
+     * Im reinen `1v1` (und beim Solo-Spieler im `1v2` ohne Verbündeten): **`HQ`**, **`Zentrum`** und **`Gegner`**.
+     * Bei vorhandenem Verbündeten (`2v2` / `2v1`): **`HQ`**, **`Team`** (ersetzt `Zentrum`, kein doppelter Topbar-Button; öffnet Team-Logistik für `200`/`500 Fe`, `50`/`100 ³He`, `+40 MW` Kondensator) und **`Verb. HQ`** (ersetzt `Gegner`, fokussiert das verbündete HQ inkl. Planetenwechsel; fällt ohne verbündetes HQ auf `Zentrum` zurück).
    * **Karten-Werkzeuge:** Raster ein-/ausblenden, Zoom-Steuerung, **Vollbild-Toggle & PWA-Unterstützung**, **3D-Orbit-Ansicht** sowie **Off-Screen-Gefechtsalarm** mit Sprungbutton (V2A).
 2. **Interaktive Minimap & Rekrutierungs-Dock (oben rechts – V1.2A):**
    * Zeigt das gesamte `$200 \times 150$`-Schlachtfeld mit Fog-of-War, Bergen, 3-Stufen-Erzquellen, Sperrzone, Bauzonen (`$41 \times 41$` & `$12 \times 12$`), eigenen Gebäuden/Einheiten, aufgeklärten Gegnern und dem weißen Rahmen des aktuellen Kamera-Ausschnitts.
-   * Direkt unter der Minimap sitzen das kompakte **Einheiten-Rekrutierungs-Panel** (mit Top-Down-Einheiten-Icons in Teamfarbe) sowie das separate **Produktions-Warteschlangen-Band** (`max. 6`, Klick bricht ab mit `100 %` Erstattung).
+   * Direkt unter der Minimap sitzen das kompakte **Einheiten-Rekrutierungs-Panel** (mit Top-Down-Einheiten-Icons in Teamfarbe) sowie das separate **Produktions-Warteschlangen-Band** (`max. 6`, Klick bricht ab mit `100 %` `Fe`-Erstattung).
 3. **Untere Aktionsleiste (Auswahl, Kontextaktionen & Abwahl):**
-   * **Bei ausgewählten Einheiten:** Name, Anzahl, HP/Status, Konter-Kurzinfo, Transporter-/Mond-Außenposten-Aktionen (deaktiviert, sobald max. `1` Mond-Außenposten aktiv/entfaltend ist) sowie beim **Orbital-Transporter** der Umschalt-Button **`Auto-³He-Transport: AN / AUS`** (V1.2B).
-   * **Bei ausgewählten Gebäuden:** Turm-Feuerstatus (`+5 E` im Feuer / `25 %` Feuerrate bei Energiemangel), bei der **Metall-Raffinerie** der Umschalt-Button **`Auto-Respawn: AN / AUS`** sowie bei allen abreißbaren Gebäuden der Button **`Abreißen (+50 % Metall)`** (`$3\text{ s}$` Abbruch-Schutz).
+   * **Bei ausgewählten Einheiten:** Name, Anzahl, HP/Status, Konter-Kurzinfo, Transporter-/Mond-Außenposten-Aktionen sowie beim **Orbital-Transporter** auf der Erde **`Fe laden (500 Fe)` ↔ `Fe entladen (500 Fe)`** (bucht `500 Fe` zurück auf `feEarth`, solange gelandet auf der Erde) und **`Auto-³He-Transport: AN / AUS`**.
+   * **Bei ausgewählten Gebäuden:** Turm-Feuerstatus (`+5 MW` im Feuer / `-50 %` Feuerrate bei Energiemangel), bei der **`Fe`-Raffinerie** der Umschalt-Button **`Auto-Respawn: AN / AUS`** (`100 Fe`) sowie bei allen abreißbaren Gebäuden der Button **`Abreißen (+50 % Fe)`** (`$3\text{ s}$` Abbruch-Schutz).
    * **Links unten:** Feste Touch-Schaltflächen **„Lasso“** (gedrückt halten) und **„Auswahl aufheben“** (`ESC`).
-4. **Baumenü (ausklappbar & frei verschiebbar – V1.2A/V1.2B):**
-   * Daumenfreundlicher Toggle, **Drag-Handle** zum freien Verschieben innerhalb des Viewports, Radar-Zähler (`x/3` auf Erde, gesperrt ab `3/3`) und Karten mit **`44×44 px` Top-Down-Gebäudegrafiken in aktueller Spielerfarbe**.
+4. **Baumenü (ausklappbar & frei verschiebbar – V2.1):**
+   * Daumenfreundlicher Toggle, **Drag-Handle**, Radar-Zähler (`x/3` auf Erde, **`x/1` auf Mond**), `Fe`-Kosten & `MW`-Energieangaben sowie Karten mit **`44×44 px` Top-Down-Gebäudegrafiken in aktueller Spielerfarbe**.
    * Blendet im Bau-Modus automatisch Bauraster, gültige Bauzonen, Reichweiten-Indikatoren und die Bestätigungsleiste (`Knick: H→V / V→H` & `Start neu` bei Mauern) ein.
 
 ### 3.2 Kamera-Schnellsprünge

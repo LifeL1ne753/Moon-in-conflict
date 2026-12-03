@@ -21,7 +21,7 @@ import type {
 import { createInitialHqBuildings } from './buildings';
 import { createFogOfWarState } from './fogOfWar';
 import { SpatialUnitSeparator } from './spatialGrid';
-import { createOwnerRecord, getTeamMembers } from './teams';
+import { createOwnerRecord, getActiveOwners, getTeamOfOwner } from './teams';
 
 export interface PlanetWorldState {
   planet: PlanetId;
@@ -38,8 +38,13 @@ export interface PlanetWorldState {
   fog: Record<OwnerId, FogOfWarState>;
 }
 
-export function createPlanetWorld(planet: PlanetId, mode: MatchMode = '1v1'): PlanetWorldState {
-  const map = planet === 'earth' ? generateGameMap(mode) : generateMoonMap(mode);
+export function createPlanetWorld(
+  planet: PlanetId,
+  mode: MatchMode = '1v1',
+  activeSlots?: readonly OwnerId[]
+): PlanetWorldState {
+  const map =
+    planet === 'earth' ? generateGameMap(mode, activeSlots) : generateMoonMap(mode, activeSlots);
   const pathfinder = new AStarPathfinder(map);
   const buildings = planet === 'earth' ? createInitialHqBuildings(map) : [];
 
@@ -74,7 +79,8 @@ export function createInitialMatchStats(): MatchStats {
     durationSec: 0,
     unitsBuilt: createOwnerRecord(() => 0),
     unitsLost: createOwnerRecord(() => 0),
-    buildingsDestroyed: createOwnerRecord(() => 0)
+    buildingsDestroyed: createOwnerRecord(() => 0),
+    feHarvested: createOwnerRecord(() => 0)
   };
 }
 
@@ -86,10 +92,12 @@ export function evaluateMatchResult(
   earthBuildings: BuildingEntity[],
   moonBuildings: BuildingEntity[],
   stats: MatchStats,
-  mode: MatchMode = '1v1'
+  mode: MatchMode = '1v1',
+  activeSlots?: readonly OwnerId[]
 ): MatchResult | null {
+  const active = getActiveOwners(mode, activeSlots);
   const teamHasVitalStructures = (team: TeamId): boolean => {
-    const members = getTeamMembers(team, mode);
+    const members = active.filter((o) => getTeamOfOwner(o) === team);
     const check = (list: BuildingEntity[]) =>
       list.some(
         (b) =>
@@ -108,7 +116,7 @@ export function evaluateMatchResult(
       winner: 'player',
       winnerTeam: 'teamLeft',
       reason:
-        mode === '2v2'
+        active.length > 2
           ? 'Alle HQs, Mond-Außenposten und Produktionsgebäude von Team Rechts wurden zerstört.'
           : 'Alle feindlichen Hauptquartiere, Mond-Außenposten und Produktionsgebäude wurden zerstört.',
       stats: cloneStats(stats)
@@ -119,7 +127,7 @@ export function evaluateMatchResult(
       winner: 'opponent',
       winnerTeam: 'teamRight',
       reason:
-        mode === '2v2'
+        active.length > 2
           ? 'Alle HQs, Mond-Außenposten und Produktionsgebäude von Team Links wurden zerstört.'
           : 'Alle eigenen Hauptquartiere, Mond-Außenposten und Produktionsgebäude wurden zerstört.',
       stats: cloneStats(stats)
@@ -133,16 +141,18 @@ export function hasNoEarthHq(owner: OwnerId, earthBuildings: BuildingEntity[]): 
 }
 
 /**
- * Liefert alle Gegner-Owner, die ihr Erd-HQ verloren haben (deren Mond-Außenposten aufgedeckt wird).
+ * Liefert alle aktiven Gegner-Owner, die ihr Erd-HQ verloren haben (deren Mond-Außenposten aufgedeckt wird).
  */
 export function getRevealedEnemyMoonOwners(
   viewerTeam: TeamId,
   mode: MatchMode,
-  earthBuildings: BuildingEntity[]
+  earthBuildings: BuildingEntity[],
+  activeSlots?: readonly OwnerId[]
 ): Set<OwnerId> {
   const enemyTeam: TeamId = viewerTeam === 'teamLeft' ? 'teamRight' : 'teamLeft';
+  const active = getActiveOwners(mode, activeSlots);
   const revealed = new Set<OwnerId>();
-  for (const enemy of getTeamMembers(enemyTeam, mode)) {
+  for (const enemy of active.filter((o) => getTeamOfOwner(o) === enemyTeam)) {
     if (hasNoEarthHq(enemy, earthBuildings)) {
       revealed.add(enemy);
     }
@@ -155,6 +165,7 @@ function cloneStats(stats: MatchStats): MatchStats {
     durationSec: stats.durationSec,
     unitsBuilt: { ...stats.unitsBuilt },
     unitsLost: { ...stats.unitsLost },
-    buildingsDestroyed: { ...stats.buildingsDestroyed }
+    buildingsDestroyed: { ...stats.buildingsDestroyed },
+    feHarvested: stats.feHarvested ? { ...stats.feHarvested } : createOwnerRecord(() => 0)
   };
 }

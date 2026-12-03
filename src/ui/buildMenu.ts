@@ -7,7 +7,12 @@ import {
   type BuildingTypeId
 } from '../config';
 import { TEAM_COLOR_PRESETS, type TeamColorPreset } from '../config/themes';
-import { countEarthRadars, countMoonMiners, isBuildingAllowedInRadarOutpost } from '../map/zones';
+import {
+  countEarthRadars,
+  countMoonMiners,
+  countMoonRadars,
+  isBuildingAllowedInRadarOutpost
+} from '../map/zones';
 import { renderBuildingMenuIconUrl } from '../render/buildingSprites';
 import { checkTechRequirements } from '../simulation/buildingPlacement';
 import { getPlanetMetal } from '../simulation/economy';
@@ -114,15 +119,14 @@ export class BuildMenuController {
 
       const energyVal = type === 'fusion_reactor' ? (def.energyIdle ?? 20) : def.energy;
       const energyText =
-        energyVal === 0 ? '0 E' : energyVal > 0 ? `+${energyVal} E` : `${energyVal} E`;
+        energyVal === 0 ? '0 MW' : energyVal > 0 ? `+${energyVal} MW` : `${energyVal} MW`;
       const energyClass = energyVal >= 0 ? 'stat-energy-pos' : 'stat-energy-neg';
       const iconUrl = renderBuildingMenuIconUrl(type, this.playerColor, 44);
-      const outpostHint =
-        planet === 'earth' && isBuildingAllowedInRadarOutpost(type)
-          ? ' · Auch in 12×12 Radar-Außenposten baubar'
-          : '';
+      const outpostHint = isBuildingAllowedInRadarOutpost(type, planet)
+        ? ' · Auch in 12×12 Radar-Außenposten baubar'
+        : '';
       const spikeHint = def.firingEnergySpike
-        ? ` · +${def.firingEnergySpike} E Verbrauch beim Feuern`
+        ? ` · +${def.firingEnergySpike} MW Verbrauch beim Feuern`
         : '';
       btn.title = `${BUILDING_DISPLAY_NAMES[type]}${outpostHint}${spikeHint}`;
 
@@ -136,7 +140,7 @@ export class BuildMenuController {
             <span class="build-card-size">${def.size[0]}×${def.size[1]}</span>
           </div>
           <div class="build-card-stats">
-            <span class="stat-cost">${def.cost ?? 0} M</span>
+            <span class="stat-cost">${def.cost ?? 0} Fe</span>
             <span class="${energyClass}">${energyText}</span>
             <span class="stat-time">${def.buildTime ?? 0}s</span>
           </div>
@@ -179,30 +183,36 @@ export class BuildMenuController {
       .join(',');
     const earthRadarCount = planet === 'earth' ? countEarthRadars('player', buildings) : 0;
     const maxEarthRadars = BUILDINGS_CONFIG.buildingRules.maxEarthRadarsPerPlayer ?? 3;
+    const moonRadarCount = planet === 'moon' ? countMoonRadars('player', buildings) : 0;
+    const maxMoonRadars = BUILDINGS_CONFIG.buildingRules.maxMoonRadarsPerPlayer ?? 1;
     const moonMinerCount = planet === 'moon' ? countMoonMiners('player', buildings) : 0;
     const maxMoonMiners = BUILDINGS_CONFIG.buildingRules.maxMoonMinersPerPlayer ?? 2;
     const planetMetal = getPlanetMetal(economy, planet);
     const metalBucket = Math.floor(planetMetal / 10);
-    const key = `${planet}|${completedTypes}|r${earthRadarCount}|m${moonMinerCount}|${metalBucket}|${activeType ?? 'none'}`;
+    const key = `${planet}|${completedTypes}|r${earthRadarCount}|mr${moonRadarCount}|m${moonMinerCount}|${metalBucket}|${activeType ?? 'none'}`;
 
     if (key !== this.lastSyncKey) {
       this.lastSyncKey = key;
       for (const item of this.items) {
         const def = getBuildingDefinition(item.type);
         const tech = checkTechRequirements('player', item.type, buildings, planet);
-        const radarCapped =
+        const earthRadarCapped =
           planet === 'earth' && item.type === 'radar' && earthRadarCount >= maxEarthRadars;
+        const moonRadarCapped =
+          planet === 'moon' && item.type === 'radar' && moonRadarCount >= maxMoonRadars;
         const moonMinerCapped =
           planet === 'moon' && item.type === 'moon_miner' && moonMinerCount >= maxMoonMiners;
-        const unlocked = tech.unlocked && !radarCapped && !moonMinerCapped;
+        const unlocked = tech.unlocked && !earthRadarCapped && !moonRadarCapped && !moonMinerCapped;
         const affordable = planetMetal >= (def.cost ?? 0);
 
         item.nameEl.textContent =
           planet === 'earth' && item.type === 'radar'
             ? `${BUILDING_SHORT_NAMES.radar} (${earthRadarCount}/${maxEarthRadars})`
-            : planet === 'moon' && item.type === 'moon_miner'
-              ? `${BUILDING_SHORT_NAMES.moon_miner} (${moonMinerCount}/${maxMoonMiners})`
-              : BUILDING_SHORT_NAMES[item.type];
+            : planet === 'moon' && item.type === 'radar'
+              ? `${BUILDING_SHORT_NAMES.radar} (${moonRadarCount}/${maxMoonRadars})`
+              : planet === 'moon' && item.type === 'moon_miner'
+                ? `${BUILDING_SHORT_NAMES.moon_miner} (${moonMinerCount}/${maxMoonMiners})`
+                : BUILDING_SHORT_NAMES[item.type];
 
         item.button.classList.toggle('active', activeType === item.type);
         item.button.classList.toggle('locked', !unlocked);
@@ -213,8 +223,11 @@ export class BuildMenuController {
           const reqNames = tech.missing.map((id) => BUILDING_SHORT_NAMES[id]).join(' + ');
           item.lockEl.textContent = `Benötigt: ${reqNames}`;
           item.lockEl.classList.remove('hidden');
-        } else if (radarCapped) {
+        } else if (earthRadarCapped) {
           item.lockEl.textContent = `Limit: ${earthRadarCount}/${maxEarthRadars} auf Erde`;
+          item.lockEl.classList.remove('hidden');
+        } else if (moonRadarCapped) {
+          item.lockEl.textContent = `Limit: ${moonRadarCount}/${maxMoonRadars} auf Mond`;
           item.lockEl.classList.remove('hidden');
         } else if (moonMinerCapped) {
           item.lockEl.textContent = `Limit: ${moonMinerCount}/${maxMoonMiners} auf Mond`;
@@ -242,13 +255,13 @@ export class BuildMenuController {
       this.btnWallReset.classList.toggle('hidden', !chain.hasExplicitStart);
       this.placementTitle.textContent =
         chain.segments.length > 1
-          ? `Schutzmauer L-Winkel (${chain.validCount}/${chain.segments.length} · ${chain.totalCost} M)`
-          : `Schutzmauer (1×1 · ${chain.totalCost} M)`;
+          ? `Schutzmauer L-Winkel (${chain.validCount}/${chain.segments.length} · ${chain.totalCost} Fe)`
+          : `Schutzmauer (1×1 · ${chain.totalCost} Fe)`;
       this.placementReason.textContent = `${preview.validation.reason} · Ziehen: Karte schieben`;
       this.placementReason.classList.toggle('reason-valid', preview.validation.valid);
       this.placementReason.classList.toggle('reason-invalid', !preview.validation.valid);
       this.btnConfirm.disabled = !preview.validation.valid;
-      this.btnConfirm.textContent = `Bauen (${chain.validCount}× · ${chain.totalCost} M)`;
+      this.btnConfirm.textContent = `Bauen (${chain.validCount}× · ${chain.totalCost} Fe)`;
       return;
     }
 
@@ -260,7 +273,7 @@ export class BuildMenuController {
     this.placementReason.classList.toggle('reason-invalid', !preview.validation.valid);
 
     this.btnConfirm.disabled = !preview.validation.valid;
-    this.btnConfirm.textContent = `Bauen (${def.cost ?? 0} M)`;
+    this.btnConfirm.textContent = `Bauen (${def.cost ?? 0} Fe)`;
   }
 
   private applyCollapseState(): void {

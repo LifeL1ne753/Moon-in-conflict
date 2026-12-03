@@ -1,6 +1,6 @@
 # Moon in Conflict – 03: Gebäudeauflistung, Werte & Details (V0_1)
 
-> **Dokumenten-Status:** Vollständig abgeglichene Fassung `V0_1` + Patch V1.1/V1.2B (HQ- & Mond-Außenposten-Bauquadrat `$41 \times 41$`, max. 1 Mond-Außenposten gleichzeitig, Schutzmauer `wall` als L-Winkel mit kombinierter BFS-Durchgangspflicht & Schussumleitung, max. `3` Erd-Radare, Radar-Außenposten `$12 \times 12$` mit max. `10` Türmen & `2` Raffinerien, Turm-Feuerspitzen `+5 Energie` & `25 %` Turm-Feuerrate bei Energiemangel)
+> **Dokumenten-Status:** Vollständig abgeglichene Fassung `V0_1` + **Version 2.1** (Erd-HQ `$5 \times 5$` mit Sichtweite `$16$`, Raumhafen `$6 \times 6$`, Mond-Außenposten `$3 \times 3$`, Bauquadrat `$41 \times 41$`, Ressource **`Fe`** & Energie in **`MW`**, Radar-Außenposten `$12 \times 12$` auf Erde [max. `3`] & **Mond [max. `1`]**, Energiemangel `-50 %` Abbau/Förderung/Rekrutierung/Turm-Feuerrate & `-25 %` Baurate)
 
 ---
 
@@ -9,14 +9,14 @@
 Alle 14 Gebäude besitzen die Rüstungsklasse `Struktur` und werden rasterbasiert (Grid-Snapping) errichtet:
 
 1. **HQ- & Mond-Außenposten-Bauquadrat (`$41 \times 41$` Felder):**
-   * Das Erd-Hauptquartier (`hq`, `$3 \times 3$`) sowie der **Mond-Außenposten (`moon_outpost`, `$3 \times 3$`)** definieren jeweils ein exakt symmetrisches **`$41 \times 41$`-Bauquadrat** (`$19$` freie Felder Rand in alle 4 Himmelsrichtungen; `$1.681$` Felder). Alle regulären Gebäude dürfen innerhalb dieses Quadrats errichtet werden.
+   * Das Erd-Hauptquartier (`hq`, **`$5 \times 5$`**, `$18$` freie Felder Rand) sowie der **Mond-Außenposten (`moon_outpost`, `$3 \times 3$`, `$19$` freie Felder Rand)** definieren jeweils ein exakt symmetrisches **`$41 \times 41$`-Bauquadrat** (`$1.681$` Felder). Alle regulären Gebäude dürfen innerhalb dieses Quadrats errichtet werden.
    * **Kein zweites Erd-HQ & max. 1 Mond-Außenposten:** Auf der **Erde** existiert pro Spieler genau das Start-HQ; ein weiteres Erd-HQ kann **nicht** gebaut werden. Auf dem **Mond** existiert statt eines Mond-HQs das eigene Gebäude **Mond-Außenposten (`moon_outpost`)**, das per Orbital-Transporter-Kit entfaltet wird und pro Spieler **maximal `$1\times$` gleichzeitig** auf dem Mond existieren oder entfaltet werden darf (blockiert in UI und autoritativ im Server).
-2. **Radar-Außenposten-Bauzone (`$12 \times 12$` Felder – exklusiv auf der Erde) & Radar-Limits (V1.2B):**
-   * **Erd-Limit (V1.2B):** Pro Spieler dürfen auf der **Erde** gleichzeitig **maximal `$3$` Radar-Stationen** (inklusive im Bau befindlicher) existieren – blockiert im Baumenü und autoritativ im Server.
-   * Eine **außerhalb der eigenen HQ-Bauzone** errichtete **Radar-Station (`$2 \times 2$`)** dient als Expansion-Außenposten und erzeugt ein exakt symmetrisches **`$12 \times 12$`-Bauquadrat** (`$5$` Felder Baurand in jede Himmelsrichtung; `$140$` freie Baufelder).
-   * **Erlaubte Außenposten-Gebäude & Limits pro Radar-Außenposten (V1.2B):** In jeder fertigen `$12 \times 12$` Radar-Außenposten-Bauzone dürfen **Metall-Raffinerien (`metal_refinery`, max. `$2$` pro Außenposten)**, **Schutzmauern (`wall`)** sowie **Boden- und Flak-Geschütztürme (`turret_ground`, `turret_aa`, insgesamt max. `$10$` Türme pro Außenposten in freier Verteilung)** errichtet werden (keine Kraftwerke oder Produktionsgebäude).
-   * **Truppen-Bindung:** Außerhalb der eigenen HQ-Bauzone darf eine Radar-Station nur dort gebaut werden, wo mindestens **eine eigene Einheit im Radius `$\le 12$` Felder** steht (verhindert blindes Spionage-Bauen).
-   * **Radar innerhalb der HQ-Bauzone:** Eine Radar-Station *innerhalb* der eigenen `$41 \times 41$` HQ-Bauzone (z. B. als sichere Voraussetzung für den Raumhafen) erzeugt **keine eigene Außenposten-Bauzone**.
+2. **Radar-Außenposten-Bauzone (`$12 \times 12$` Felder – Erde & Mond) & Radar-Limits (V2.1):**
+   * **Limits:** Pro Spieler dürfen auf der **Erde maximal `$3$` Radar-Stationen** und auf dem **Mond maximal `$1$` Radar-Station** gleichzeitig (inklusive im Bau befindlicher) existieren – blockiert im Baumenü und autoritativ im Server.
+   * Eine **außerhalb der eigenen `$41 \times 41$`-Bauzone** errichtete **Radar-Station (`$2 \times 2$`)** dient auf Erde wie Mond als Expansion-Außenposten und erzeugt ein exakt symmetrisches **`$12 \times 12$`-Bauquadrat** (`$5$` Felder Baurand in jede Himmelsrichtung; `$140$` freie Baufelder).
+   * **Erlaubte Außenposten-Gebäude:** Auf der Erde **`Fe`-Raffinerien (`metal_refinery`, max. `$2$`), Schutzmauern (`wall`) & Geschütztürme (max. `$10$`)**; auf dem Mond **Mond-Erzschürfer (`moon_miner`), Schutzmauern (`wall`) & Geschütztürme (max. `$10$`)**.
+   * **Truppen-Bindung:** Außerhalb der eigenen HQ-/Mond-Außenposten-Zone darf eine Radar-Station nur dort gebaut werden, wo mindestens **eine eigene Einheit im Radius `$\le 12$` Felder** steht.
+   * **Radar innerhalb der HQ-Bauzone:** Eine Radar-Station *innerhalb* der eigenen `$41 \times 41$`-Bauzone erzeugt **keine eigene Außenposten-Bauzone**.
    * **Zerstörung des Außenposten-Radars:** Wird ein Außenposten-Radar zerstört, verschwindet seine `$12 \times 12$`-Bauzone sofort. Bereits errichtete Gebäude bleiben jedoch stehen und funktionieren weiter.
 3. **Strikte Nicht-Überschneidungsregel (AABB-Quadrate, Kante an Kante):**
    * Alle Bau- und Sperrzonen (`$41 \times 41$` HQ-/Mond-Außenposten-Zone, `$12 \times 12$` Radar-Außenposten, `$20 \times 20$` Zentrums-Sperrzone) sind achsenparallele Raster-Quadrate und dürfen sich **niemals überschneiden** (`$0$` Felder Überlappung) – erlaubt ist maximal bündiges Aneinanderliegen **Kante an Kante**.
@@ -26,9 +26,9 @@ Alle 14 Gebäude besitzen die Rüstungsklasse `Struktur` und werden rasterbasier
    * Fertige Mauern blockieren Bodentruppen (`map.blocked = 2`) und lenken Bodenangriffe, deren Sichtlinie ein feindliches Mauersegment kreuzt, automatisch auf das im Weg stehende Mauersegment um. Lufteinheiten greifen ungehindert darüber hinweg an.
 5. **Gebäude-Abriss / Verkauf (`50 %` Rückerstattung):**
    * Jedes eigene Gebäude (**Ausnahme: Erd-HQ & Mond-Außenposten**) kann über das Gebäude-HUD gezielt abgerissen/verkauft werden (`$3\text{ s}$` Bestätigung/Abbau, **`$50\ \%$` Metall-Rückerstattung**). Bei Abriss einer Metall-Raffinerie wird ihr zugehöriger Erzsammler ebenfalls entfernt.
-6. **Verhalten bei Energiemangel & Turm-Feuerspitzen (lokal pro Planet – V1.2B):**
-   * Fällt die Energiebilanz auf einem Planeten unter `$0$`, sinken dort Bau-, Produktions- und Sammler-Respawn-Geschwindigkeit um `$-50\ \%$` (`0,5×`), und die **Feuerrate aller Verteidigungstürme sinkt auf `25 %` (`0,25×`)**. Beim Radar schalten Aufklärung und Minimap-Frühwarnung ab – die **`$12 \times 12$`-Bauzone bleibt jedoch bestehen**.
-   * **Turm-Feuerspitzen:** Solange ein Verteidigungsturm (`turret_ground`, `turret_aa`) aktiv auf ein Ziel feuert (inklusive der Schuss-Intervalle im laufenden Gefecht), verursacht er **`$+5$` zusätzlichen Energieverbrauch**. Sobald der Turm kein Ziel mehr bekämpft, fällt die Spitze sofort wieder weg.
+6. **Verhalten bei Energiemangel & Turm-Feuerspitzen (lokal pro Planet – V2.1):**
+   * Fällt die Energiebilanz auf einem Planeten unter `$0\text{ MW}$`, gelten dort folgende Effizienz-Mali: **Abbau- & Förderungsrate `-50 %` (`0,5×`)** (doppelte Erzsammler-Abbauzeit; halbe Förderungsrate bei `³He`-Extraktoren & Mond-Erzschürfern), **Rekrutierungsrate `-50 %` (`0,5×`)**, **Baurate `-25 %` (`0,75×`)** und **Verteidigungsturm-Feuerrate `-50 %` (`0,5×`)**. Beim Radar schalten Aufklärung und Minimap-Frühwarnung ab – die **`$12 \times 12$`-Bauzone bleibt jedoch bestehen**.
+   * **Turm-Feuerspitzen:** Solange ein Verteidigungsturm (`turret_ground`, `turret_aa`) aktiv auf ein Ziel feuert, verursacht er **`$+5\text{ MW}$`** zusätzlichen Energieverbrauch. Sobald der Turm kein Ziel mehr bekämpft, fällt die Spitze sofort wieder weg.
 
 ---
 
@@ -36,7 +36,7 @@ Alle 14 Gebäude besitzen die Rüstungsklasse `Struktur` und werden rasterbasier
 
 | # | Gebäude | Rastergröße | Planet | Kosten (Metall) | Bauzeit | HP | Energie | Sichtweite | Voraussetzung | Funktion & Besonderheiten |
 | :-: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- | :--- |
-| **1** | **Hauptquartier (HQ)** | `$3 \times 3$` | **Nur Erde** (Start) | Start | — | `$3.000$` | `$+30$` | `$12$` | Startgebäude | Zentrale Erd-Kommando- & Siegstruktur; generiert `$+5$` Metall/s; **definiert das `$41 \times 41$` HQ-Bauquadrat**. Nicht abreißbar. |
+| **1** | **Hauptquartier (HQ)** | **`$5 \times 5$`** | **Nur Erde** (Start) | Start | — | `$3.000$` | `$+30\text{ MW}$` | **`$16$`** | Startgebäude | Zentrale Erd-Kommando- & Siegstruktur; generiert `$+5\text{ Fe/s}$`; **definiert das `$41 \times 41$` HQ-Bauquadrat**. Nicht abreißbar. |
 | **2** | **Mond-Außenposten (`moon_outpost`)** | `$3 \times 3$` | **Nur Mond** (Kit) | `$1.000$` *(Landekit)* | `$10\text{ s}$` *(Entfaltung)* | `$3.000$` | `$+30$` | `$12$` | Orbital-Transporter | Ersetzt das frühere Mond-HQ; **max. `$1\times$` gleichzeitig pro Spieler auf dem Mond**; generiert `$+5$` Metall/s und definiert die **`$41 \times 41$` Mond-Bauzone**. Nicht abreißbar; bei Erd-HQ-Verlust aufgedeckt. |
 | **3** | **Reaktor / Kraftwerk** | `$2 \times 2$` | Erde & Mond | `$180$` | `$12\text{ s}$` | `$600$` | `$+50$` | `$6$` | HQ / Mond-Außenp. | Lokale Energieversorgung des jeweiligen Planeten. Mit aktivem $^3\text{He}$-Fusionsboost auf der Erde steigt der Output auf `$+62,5$` Energie (`+25 %`). |
 | **4** | **Kaserne** | `$2 \times 2$` | Erde & Mond | `$250$` | `$16\text{ s}$` | `$800$` | `$-15$` | `$7$` | HQ / Mond-Außenp. | Produziert **Sturminfanterie** und **Raketentrupp**. |
@@ -45,7 +45,7 @@ Alle 14 Gebäude besitzen die Rüstungsklasse `Struktur` und werden rasterbasier
 | **7** | **Schutzmauer (`wall`)** | `$1 \times 1$` | Erde & Mond | `$40$` | `$4\text{ s}$` | `$450$` | `$0$` | `$3$` | HQ / Mond-Außenp. | Physisches Hindernis (`map.blocked = 2`) für Bodentruppen; in HQ-, Mond-Außenposten- und **`$12 \times 12$` Radar-Außenposten-Zonen** baubar. **BFS-Durchgangspflicht (`>= 1` Feld frei)** und **Boden-Schussumleitung** (Lufteinheiten feuern darüber hinweg). |
 | **8** | **Geschützturm (Boden)** | `$1 \times 1$` | Erde & Mond | `$200$` | `$10\text{ s}$` | `$550$` | `$-15$` *(+5 im Feuer)* | `$8$` | Kaserne | Stationäre Bodenabwehr (`$35\text{ DPS}$`, Panzerkanone, Reichweite `$7,0$` Felder). In HQ- und **`$12 \times 12$` Radar-Außenposten-Zonen** (max. `10` Türme/Außenposten) baubar. Verbraucht beim Feuern `$+5$` Energie; bei Energiemangel `25 %` Feuerrate; auf Erde durch $^3\text{He}$-Boost verstärkt. |
 | **9** | **Geschützturm (Anti-Luft / Flak-Turm)** | `$1 \times 1$` | Erde & Mond | `$220$` | `$10\text{ s}$` | `$500$` | `$-15$` *(+5 im Feuer)* | `$9$` | Kaserne | Stationäre Luftabwehr (`$36\text{ DPS}$`, Flak `$2,0\times$` gegen Luft, Reichweite `$8,0$` Felder). In HQ- und **`$12 \times 12$` Radar-Außenposten-Zonen** (max. `10` Türme/Außenposten) baubar. Verbraucht beim Feuern `$+5$` Energie; bei Energiemangel `25 %` Feuerrate; auf Erde durch $^3\text{He}$-Boost verstärkt. |
-| **10** | **Radar-Station (inkl. Außenposten)** | `$2 \times 2$` | Erde & Mond *(Außenposten-Zone nur Erde)* | `$350$` | `$20\text{ s}$` | `$650$` | `$-25$` | **`$18$`** | HQ / Mond-Außenp. | Große Aufklärungsreichweite (`$18$` Felder); Frühwarnungen auf Minimap; Voraussetzung für Raumhafen. **Max. `$3$` Radarstationen auf der Erde pro Spieler.** Außerhalb der HQ-Zone (Truppen `$\le 12$` Felder) erzeugt sie eine `$12 \times 12$`-Bauzone (max. `10` Türme, `2` Raffinerien, Mauern). |
+| **10** | **Radar-Station (inkl. Außenposten)** | `$2 \times 2$` | Erde & Mond | `$350\text{ Fe}$` | `$20\text{ s}$` | `$650$` | `$-25\text{ MW}$` | **`$18$`** | HQ / Mond-Außenp. | Große Aufklärungsreichweite (`$18$` Felder); Frühwarnungen auf Minimap; Voraussetzung für Raumhafen. **Max. `$3$` auf Erde, max. `$1$` auf Mond.** Außerhalb der `$41 \times 41$`-Zone (Truppen `$\le 12$` Felder) erzeugt sie eine `$12 \times 12$`-Bauzone (Erde: Raffinerien/Mauer/Türme; Mond: Erzschürfer/Mauer/Türme). |
 
 ---
 
@@ -54,7 +54,7 @@ Alle 14 Gebäude besitzen die Rüstungsklasse `Struktur` und werden rasterbasier
 | # | Gebäude | Rastergröße | Planet | Kosten (Metall) | Bauzeit | HP | Energie | Sichtweite | Voraussetzung | Funktion & Besonderheiten |
 | :-: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- | :--- |
 | **11** | **Metall-Raffinerie** | `$2 \times 2$` | **Nur Erde** | `$300$` | `$18\text{ s}$` | `$900$` | `$-15$` | `$7$` | HQ (in HQ- oder Radar-Außenposten-Bauzone) | **Wird frei in HQ- oder Radar-Außenposten-Bauzone gebaut (nicht auf der Erzader).** Entsendet automatisch **1 unsteuerbaren Erzsammler** (1. gratis; Respawn `$100$` Metall / `$12\text{ s}$` mit Toggle **`Auto-Respawn: AN / AUS`**; Suchradius `$35$` Felder, max. `$3$` Sammler/Quelle). |
-| **12** | **Raumhafen** *(Mond-Ausbaustufe)* | `$3 \times 3$` | **Nur Erde** | `$900$` | `$40\text{ s}$` | `$1.800$` | `$-60$` | `$10$` | Flugfeld & Radar | Tor zum Mond: Produziert **Orbital-Transporter**, belädt **Mond-Außenposten-Kits (`$1.000$` Metall)**, startet Mond-Missionen und empfängt $^3\text{He}$-Lieferungen. |
+| **12** | **Raumhafen** *(Mond-Ausbaustufe)* | **`$6 \times 6$`** | **Nur Erde** | `$900\text{ Fe}$` | `$40\text{ s}$` | `$1.800$` | `$-60\text{ MW}$` | `$10$` | Flugfeld & Radar | Tor zum Mond: Produziert **Orbital-Transporter**, belädt **Mond-Außenposten-Kits (`$1.000\text{ Fe}$`)**, startet Mond-Missionen und empfängt $^3\text{He}$-Lieferungen. |
 | **13** | **$^3\text{He}$-Extraktor & Frachtkatapult** *(Mond-Ausbaustufe)* | `$3 \times 2$` | **Nur Mond** | `$550$` | `$25\text{ s}$` | `$1.000$` | `$-35$` | `$8$` | Mond-Außenposten (direkt auf $^3\text{He}$-Ader) | Fördert **`$+2,0\ ^3\text{He}/\text{s}$`** aus Mond-Regolith und schießt alle **`$30\text{ s}$`** automatisch eine Frachtkapsel (`$60\ ^3\text{He}$`) per elektromagnetischem Katapult zurück zur Erde. |
 | **14** | **Fusionsreaktor** *(Mond-Ausbaustufe)* | `$2 \times 2$` | **Nur Erde** | `$750$` | `$30\text{ s}$` | `$1.100$` | `$+120$` *(aktiv)* | `$8$` | Raumhafen | Verbraucht **`$1,5\ ^3\text{He}/\text{s}$`** aus dem Erd-Vorrat und aktiviert den **Helium-3-Basisboost** (Energie + Verteidigung auf der Erde). Ohne $^3\text{He}$-Vorrat liefert er `$+20$` Grundenergie ohne Boost. |
 
@@ -108,13 +108,16 @@ Start: Hauptquartier (HQ) [41x41 HQ-Bauquadrat; kein 2. Erd-HQ]
     "sellConfirmSec": 3.0,
     "allowSecondEarthHq": false,
     "maxMoonOutpostsPerPlayer": 1,
+    "maxMoonMinersPerPlayer": 2,
     "maxEarthRadarsPerPlayer": 3,
+    "maxMoonRadarsPerPlayer": 1,
     "lowPowerKeepsRadarBuildZone": true,
     "wallRequiresMinPassageTiles": 1
   },
   "buildings": {
-    "hq": { "size": [3, 3], "planets": ["earth"], "buildableOnEarth": false, "hp": 3000, "energy": 30, "sight": 12, "passiveMetalPerSec": 5, "sellable": false, "definesBuildZone": true, "buildZoneSquareSize": 41, "buildZoneMargin": 19 },
+    "hq": { "size": [5, 5], "planets": ["earth"], "buildableOnEarth": false, "hp": 3000, "energy": 30, "sight": 16, "passiveMetalPerSec": 5, "sellable": false, "definesBuildZone": true, "buildZoneSquareSize": 41, "buildZoneMargin": 18 },
     "moon_outpost": { "size": [3, 3], "planets": ["moon"], "buildableOnEarth": false, "moonKitCost": 1000, "moonDeploySec": 10, "maxPerPlayerOnMoon": 1, "hp": 3000, "energy": 30, "sight": 12, "passiveMetalPerSec": 5, "sellable": false, "definesBuildZone": true, "buildZoneSquareSize": 41, "buildZoneMargin": 19, "moonExpansionFeature": true },
+    "moon_miner": { "size": [2, 2], "planets": ["moon"], "cost": 400, "buildTime": 10, "hp": 900, "energy": -20, "sight": 8, "passiveMetalPerSec": 10, "sellable": true, "requires": ["moon_outpost"], "allowedInOutpostZone": true, "maxPerPlayerOnMoon": 2, "moonExpansionFeature": true },
     "reactor": { "size": [2, 2], "planets": ["earth", "moon"], "cost": 180, "buildTime": 12, "hp": 600, "energy": 50, "sight": 6, "sellable": true, "requires": ["hq"] },
     "barracks": { "size": [2, 2], "planets": ["earth", "moon"], "cost": 250, "buildTime": 16, "hp": 800, "energy": -15, "sight": 7, "sellable": true, "requires": ["hq"] },
     "factory": { "size": [3, 2], "planets": ["earth", "moon"], "cost": 450, "buildTime": 24, "hp": 1200, "energy": -30, "sight": 8, "sellable": true, "requires": ["barracks"] },
@@ -122,9 +125,9 @@ Start: Hauptquartier (HQ) [41x41 HQ-Bauquadrat; kein 2. Erd-HQ]
     "wall": { "size": [1, 1], "planets": ["earth", "moon"], "cost": 40, "buildTime": 4, "hp": 450, "energy": 0, "sight": 3, "sellable": true, "requires": ["hq"], "allowedInOutpostZone": true, "blocksGroundLineOfFire": true },
     "turret_ground": { "size": [1, 1], "planets": ["earth", "moon"], "cost": 200, "buildTime": 10, "hp": 550, "energy": -15, "firingEnergySpike": 5, "sight": 8, "sellable": true, "requires": ["barracks"], "allowedInOutpostZone": true, "dps": 35, "weapon": "cannon", "range": 7.0 },
     "turret_aa": { "size": [1, 1], "planets": ["earth", "moon"], "cost": 220, "buildTime": 10, "hp": 500, "energy": -15, "firingEnergySpike": 5, "sight": 9, "sellable": true, "requires": ["barracks"], "allowedInOutpostZone": true, "dps": 36, "weapon": "flak", "range": 8.0 },
-    "radar": { "size": [2, 2], "planets": ["earth", "moon"], "cost": 350, "buildTime": 20, "hp": 650, "energy": -25, "sight": 18, "sellable": true, "requires": ["hq"], "maxPerPlayerOnEarth": 3, "canPlaceOutsideHqOnEarth": true, "outsideHqRequiresFriendlyUnitRadius": 12, "outpostZoneSquareSize": 12, "outpostZoneMargin": 5, "outpostAllowedBuildings": ["metal_refinery", "wall", "turret_ground", "turret_aa"], "radarInsideHqCreatesOutpostZone": false },
+    "radar": { "size": [2, 2], "planets": ["earth", "moon"], "cost": 350, "buildTime": 20, "hp": 650, "energy": -25, "sight": 18, "sellable": true, "requires": ["hq"], "maxPerPlayerOnEarth": 3, "maxPerPlayerOnMoon": 1, "canPlaceOutsideHqOnEarth": true, "canPlaceOutsideHqOnMoon": true, "outsideHqRequiresFriendlyUnitRadius": 12, "outpostZoneSquareSize": 12, "outpostZoneMargin": 5, "outpostAllowedBuildings": ["metal_refinery", "moon_miner", "wall", "turret_ground", "turret_aa"], "radarInsideHqCreatesOutpostZone": false },
     "metal_refinery": { "size": [2, 2], "planets": ["earth"], "cost": 300, "buildTime": 18, "hp": 900, "energy": -15, "sight": 7, "sellable": true, "requires": ["hq"], "allowedInOutpostZone": true, "spawnsHarvester": "ore_harvester", "harvesterAutoRespawnDefault": true },
-    "spaceport": { "size": [3, 3], "planets": ["earth"], "cost": 900, "buildTime": 40, "hp": 1800, "energy": -60, "sight": 10, "sellable": true, "requires": ["airfield", "radar"], "moonExpansionFeature": true },
+    "spaceport": { "size": [6, 6], "planets": ["earth"], "cost": 900, "buildTime": 40, "hp": 1800, "energy": -60, "sight": 10, "sellable": true, "requires": ["airfield", "radar"], "moonExpansionFeature": true },
     "he3_extractor": { "size": [3, 2], "planets": ["moon"], "cost": 550, "buildTime": 25, "hp": 1000, "energy": -35, "sight": 8, "sellable": true, "requires": ["moon_outpost"], "he3PerSec": 2.0, "catapultIntervalSec": 30, "catapultPayload": 60, "requiresDeposit": "he3", "moonExpansionFeature": true },
     "fusion_reactor": { "size": [2, 2], "planets": ["earth"], "cost": 750, "buildTime": 30, "hp": 1100, "energy": 120, "energyIdle": 20, "sight": 8, "sellable": true, "requires": ["spaceport"], "he3ConsumePerSec": 1.5, "boostEnergyMult": 1.25, "boostTurretFireRateMult": 1.30, "boostTurretDamageReduction": 0.25, "moonExpansionFeature": true }
   }

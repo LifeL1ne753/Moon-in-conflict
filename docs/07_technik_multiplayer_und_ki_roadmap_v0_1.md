@@ -1,6 +1,6 @@
 # Moon in Conflict – 07: Technik-Architektur, Multiplayer & KI-Roadmap (V0_1)
 
-> **Dokumenten-Status:** Abgeglichene Fassung `V0_1` + **Version 2 (V2A + V2B)** (autoritativer WebSocket-Server für `1v1` & **`2v2`**, 4-Quadranten-Karten, geteilte Team-Sicht, HQ-zu-HQ-Versorgungstransporter, `30 s`-Disconnect-Kulanzzeit mit Team-Übernahme, getrennte Planeten-Konten & Mond-Erzschürfer)
+> **Dokumenten-Status:** Abgeglichene Fassung `V0_1` + **Version 2.1** (einheitliche 4-Slot-Lobby lokal & online ab 2 Slots, bis zu 3 Bots gleichzeitig in 3 Schwierigkeitsgraden Leicht/Mittel/Schwer, autoritativer WebSocket-Server inkl. `UNLOAD_METAL_ORBITAL` & `CONFIGURE_SLOT`, Mond-Radar max. 1, HQ `$5 \times 5$` & Raumhafen `$6 \times 6$`, `Fe` & `MW`)
 
 ---
 
@@ -30,19 +30,16 @@ Da das Spiel auf **Android, iOS und PC** ohne App-Store-Hürden laufen und von e
   * **Mond-Außenposten-Limit, Auto-$^3\text{He}$-Shuttle & Server-Fog-of-War (V1.2B):** Maximal `1` `moon_outpost` pro Spieler gleichzeitig; Orbital-Transporter unterstützen den autoritativen `TOGGLE_AUTO_HE3`-Pendelmodus (Mond `>= 50 %` ³He ↔ Erde). Der Server berechnet pro Spieler eine 3-Stufen-Sichtbarkeitsmaske (`Uint8Array(30000)` mit vorberechneten Sichtkreis-Offsets & Dirty-Flag-Caching), überträgt nur aufgeklärte gegnerische Objekte sowie RLE-komprimierten Fog-of-War und deckt nach Verlust des Erd-HQs den gegnerischen `moon_outpost` auf.
   * **Befehlssatz (V2A + V2B):** `MOVE`, `ATTACK`, `BUILD`, `BUILD_WALL_CHAIN`, `SELL_BUILDING`, `PRODUCE`, `CANCEL_PRODUCTION`, `TOGGLE_RESPAWN`, `SET_RALLY_POINT`, `BOARD_TRANSPORT`, `LOAD_TRANSPORT`, `UNLOAD_TRANSPORT`, `LOAD_MOON_HQ_KIT`, `LOAD_METAL_ORBITAL`, `DEPLOY_MOON_HQ`, `LAUNCH_ORBITAL`, `TOGGLE_AUTO_HE3`, `SEND_HE3`, **`SEND_TEAM_SUPPLY`** (sowie Lobby-Nachrichten `CREATE_ROOM` mit `mode: '1v1' | '2v2'`, `SELECT_TEAM`, `SELECT_COLOR`, `SELECT_CONTINENT`).
 
-### 2.2 Lobby & Raum-Beitritt (`1vComputer`, `1v1` & `2v2` – V2B)
-* **Kein Account-Zwang:** Der Host wählt `1v1` (2 Spieler) oder **`2v2` (4 Spieler · Team Links vs. Team Rechts)**, erhält einen 5-stelligen Raum-Code / Einladungslink – oder startet direkt lokal **`1vComputer`**.
-* **Lobby-Synchronisation:** Host wählt den Erdkontinent (*Europa*, *Nordamerika*, *Arktis*, *Wüste*); im `2v2` wählt jeder Spieler sein Team (`Team Links` / `Team Rechts`, max. 2 Spieler pro Team) und exklusiv 1 der 4 Farb-Presets.
-* **Geteilte Team-Sicht & Perspektiv-Snapshots (`2v2`):** Team Links (`player`, `ally`) und Team Rechts (`opponent`, `opponent2`) teilen jeweils eine `FogOfWarState`-Instanz (`Uint8Array(30000)`) pro Planet. Der Server bildet jeden Snapshot perspektivisch auf den Empfänger (`player` / `ally` / `opponent` / `opponent2`) ab und überträgt individuelle Farben (`ownerColors`).
+### 2.2 Einheitliche 4-Slot-Lobby & Raum-Beitritt (Lokal & Online – V2.1)
+* **Einheitliche 4-Slot-Lobby:** Beim Erstellen eines Spiels (lokal wie online) öffnet sich immer eine 4-Slot-Lobby (`Team Links`: 2 Slots, `Team Rechts`: 2 Slots). Jeder Slot ist auf **Spieler**, **Bot (`Leicht` / `Mittel` / `Schwer`)** oder **Leer** konfigurierbar (`CONFIGURE_SLOT`, `SELECT_SLOT`, `SELECT_TEAM`, `SELECT_COLOR`, `SELECT_CONTINENT`).
+* **Start ab 2 besetzten Slots:** Sobald mindestens `2` Slots besetzt sind (mind. 1 pro Team) und alle menschlichen Spieler bereit sind, startet das Match (`1v1`, `1v2`, `2v1`, `2v2`, `1vBot`, `1v2-Bots`, `2vBot`). `UNLOAD_METAL_ORBITAL` erlaubt das Zurückbuchen geladener `500 Fe` auf `feEarth` solange der Orbital-Transporter auf der Erde gelandet ist.
+* **Geteilte Team-Sicht & Perspektiv-Snapshots:** Team Links (`player`, `ally`) und Team Rechts (`opponent`, `opponent2`) teilen jeweils eine `FogOfWarState`-Instanz (`Uint8Array(30000)`) pro Planet. Der Server bildet jeden Snapshot perspektivisch auf den Empfänger (`player` / `ally` / `opponent` / `opponent2`) ab und überträgt `activeSlots` sowie individuelle Farben (`ownerColors`).
 
-### 2.3 Architektur des einfachen `1vComputer`-Bots (V1-Testmodus)
-* **Zustandsmaschine (Finite State Machine)** mit Entscheidungstaktung alle **`$1,0\text{–}2,0\text{ s}$`** (minimaler CPU-Aufwand):
-* **Feste Build-Order in der `$41 \times 41$` Bauzone (Rechts oben):**
-  1. Metall-Raffinerie am Südwest-Rand der HQ-Bauzone Richtung Startquelle bauen.
-  2. Bei Energie `< 20` automatisch ein Kraftwerk bauen.
-  3. Kaserne $\rightarrow$ 1–2 Verteidigungstürme Richtung Mitte $\rightarrow$ Fahrzeugfabrik $\rightarrow$ Flugfeld & Radar.
-  4. Optional ab Spielminute `4`: Trupp zur Stufe-2-Mittelquelle senden und dort einen Radar-Außenposten + Raffinerie errichten.
-* **Einfaches Angriffsverhalten:** Produziert gemischte Wellen (Sturminfanterie, Raketentrupp, Buggy, Kampfpanzer, Gunship) und schickt sie ab fester Gruppengröße (`5` Einheiten) über A*-Wegfindung in Richtung Kartenmitte bzw. Spieler-HQ. Bei Angriff auf eigene Basis/Außenposten kehren freie Truppen zur Verteidigung zurück.
+### 2.3 Architektur der Mehrslot-Bot-KI mit 3 Schwierigkeitsgraden (V2.1)
+* `SkirmishBotAI` (`botAi.ts`, `botCombatAndWaves.ts`, `botMoonAndCounters.ts`) unterstützt bis zu **`3` Bots gleichzeitig** in beliebigen Slots (lokal wie auf dem autoritativen Server) mit 3 Schwierigkeitsgraden:
+  * **Leicht (`~2,8 s` Takt):** Kleine Angriffswellen (`3–4` Einheiten), einfache Truppenmischung ohne Konter-Logik, keine Außenposten- oder Mond-Expansion.
+  * **Mittel (`~1,5 s` Takt):** Gemischte Boden-/Lufttruppen, Radar-Außenposten an Mittelquellen, mittlere Wellen (`5–7` Einheiten) und grundlegende Mond-Besiedlung.
+  * **Schwer (`~0,8 s` Takt):** Aktive **Schere-Stein-Papier-Konterproduktion** (FoW-konform anhand sichtbarer gegnerischer Einheiten), zügige 2. Raffinerie, Mond-`³He`-Fusionsboost mit `Auto-³He-Transport`, koordinierte `8–10`-Einheiten-Wellen und aktive Basis-/Verbündeten-Verteidigung.
 
 ### 2.4 Technische Umsetzung der Disconnect-Regel (`30 s` Kulanzzeit – V2B)
 * Verliert ein WebSocket-Client die Verbindung, setzt der Server den Raumstatus für maximal **`$30\text{ s}$`** (`DISCONNECT_GRACE_SEC`) auf pausiert (mit sichtbarem Countdown).

@@ -1,5 +1,5 @@
 import { BUILDINGS_CONFIG, MAP_ECONOMY_CONFIG } from '../config';
-import { getTeamCode } from '../simulation/teams';
+import { getActiveOwners, getTeamCode, isClassic1v1Slots } from '../simulation/teams';
 import type {
   GameMapData,
   GridAABB,
@@ -91,12 +91,19 @@ function buildHqPlacement(
 
 /**
  * Generiert die 200×150-Erdkarte gemäß docs/06:
- * - `1v1` / `1vComputer`: 180°-Punktsymmetrie (2 HQs, 4 Außenquellen + 1 Zentrumsquelle)
- * - `2v2`: 4-Quadranten-Symmetrie (4 HQs Team Links vs. Team Rechts, je 1 nahe + 1 mittelnahe
- *   Quelle mit gleichem Ertrag pro Spieler + 1 umkämpfte Zentrumsquelle, offener Verbündeten-
- *   Korridor je Seite und 4 breite Durchgänge zur Kartenmitte).
+ * - Klassisches `1v1` (`player` vs. `opponent`): 180°-Punktsymmetrie (2 HQs, 4 Außenquellen + 1 Zentrumsquelle)
+ * - 4-Slot-Layout (`1v2`, `2v1`, `2v2` oder benutzerdefinierte Ecken): 4-Quadranten-Symmetrie;
+ *   HQs (5×5) & Starter-Erzadern (Stufe 1) werden nur für tatsächlich besetzte Slots erzeugt,
+ *   während alle 4 Mittelquellen (Stufe 2) und die Zentrumsquelle (Stufe 3) zur Kartenbalance erhalten bleiben.
  */
-export function generateGameMap(mode: MatchMode = '1v1'): GameMapData {
+export function generateGameMap(
+  mode: MatchMode = '1v1',
+  activeSlots?: readonly OwnerId[]
+): GameMapData {
+  const occupiedSlots = getActiveOwners(mode, activeSlots);
+  const useQuadLayout = !isClassic1v1Slots(occupiedSlots);
+  const layoutMode: MatchMode = useQuadLayout ? '2v2' : '1v1';
+
   const mapCfg = MAP_ECONOMY_CONFIG.map;
   const econCfg = MAP_ECONOMY_CONFIG.economy;
   const cols = mapCfg.gridCols;
@@ -108,16 +115,17 @@ export function generateGameMap(mode: MatchMode = '1v1'): GameMapData {
   const buildingOwner = new Uint8Array(totalTiles);
   const terrainVariant = new Uint8Array(totalTiles);
   const mountainLevel = new Uint8Array(totalTiles);
-  const rng = mulberry32(mode === '2v2' ? 20260402 : 20260401);
+  const rng = mulberry32(useQuadLayout ? 20260402 : 20260401);
 
-  generateTerrainPatches(terrainVariant, cols, rows, mode);
+  generateTerrainPatches(terrainVariant, cols, rows, layoutMode);
 
   const hqHalf = Math.floor(BUILDINGS_CONFIG.buildings.hq.size[0] / 2);
   const centerNoBuild = createCenterNoBuildZone();
   const hqs: HqPlacement[] = [];
   const zones: MapZone[] = [];
+  const allQuadZoneBounds: GridAABB[] = [];
 
-  if (mode === '2v2') {
+  if (useQuadLayout) {
     const spawns = mapCfg.spawns['2v2'];
     const entries: Array<[OwnerId, readonly number[]]> = [
       ['player', spawns.teamLeft[0].hqCenter],
@@ -127,8 +135,11 @@ export function generateGameMap(mode: MatchMode = '1v1'): GameMapData {
     ];
     for (const [owner, center] of entries) {
       const built = buildHqPlacement(owner, center, hqHalf);
-      hqs.push(built.hq);
-      zones.push(built.zone);
+      allQuadZoneBounds.push(built.zone.bounds);
+      if (occupiedSlots.includes(owner)) {
+        hqs.push(built.hq);
+        zones.push(built.zone);
+      }
     }
   } else {
     const spawns = mapCfg.spawns['1v1'];
@@ -146,17 +157,25 @@ export function generateGameMap(mode: MatchMode = '1v1'): GameMapData {
   const oreDeposits: OreDeposit[] = [];
   const he3Veins: He3Vein[] = [];
 
-  if (mode === '2v2') {
+  if (useQuadLayout) {
     const nearQuad = mirrorQuadTopLeft2x2({ tx: 58, ty: 39 }, cols, rows);
     const midQuad = mirrorQuadTopLeft2x2({ tx: 76, ty: 20 }, cols, rows);
     const nearPayload = tiers.tier1_start.payloadMetal;
     const nearHarvest = tiers.tier1_start.harvestTimeSec;
 
+    const starterByOwner: Array<[OwnerId, string, TileCoord]> = [
+      ['ally', 'ore_t1_ally', nearQuad.tl],
+      ['player', 'ore_t1_player', nearQuad.bl],
+      ['opponent', 'ore_t1_opponent', nearQuad.tr],
+      ['opponent2', 'ore_t1_opponent2', nearQuad.br]
+    ];
+    for (const [owner, depId, tl] of starterByOwner) {
+      if (occupiedSlots.includes(owner)) {
+        oreDeposits.push(createDeposit(depId, 'tier1_start', tl, nearPayload, nearHarvest));
+      }
+    }
+
     oreDeposits.push(
-      createDeposit('ore_t1_ally', 'tier1_start', nearQuad.tl, nearPayload, nearHarvest),
-      createDeposit('ore_t1_player', 'tier1_start', nearQuad.bl, nearPayload, nearHarvest),
-      createDeposit('ore_t1_opponent', 'tier1_start', nearQuad.tr, nearPayload, nearHarvest),
-      createDeposit('ore_t1_opponent2', 'tier1_start', nearQuad.br, nearPayload, nearHarvest),
       createDeposit('ore_t2_ally', 'tier2_mid', midQuad.tl, nearPayload, nearHarvest),
       createDeposit('ore_t2_player', 'tier2_mid', midQuad.bl, nearPayload, nearHarvest),
       createDeposit('ore_t2_opponent', 'tier2_mid', midQuad.tr, nearPayload, nearHarvest),
@@ -182,7 +201,7 @@ export function generateGameMap(mode: MatchMode = '1v1'): GameMapData {
   }
 
   const mountainFreeZones: GridAABB[] = [
-    ...hqs.map((h) => h.buildZone.bounds),
+    ...(useQuadLayout ? allQuadZoneBounds : hqs.map((h) => h.buildZone.bounds)),
     {
       minX: centerNoBuild.bounds.minX - mapCfg.mountainFreeBorderAroundCenterNoBuild,
       maxX: centerNoBuild.bounds.maxX + mapCfg.mountainFreeBorderAroundCenterNoBuild,
@@ -191,7 +210,7 @@ export function generateGameMap(mode: MatchMode = '1v1'): GameMapData {
     }
   ];
 
-  if (mode === '2v2') {
+  if (useQuadLayout) {
     mountainFreeZones.push(
       { minX: 18, maxX: 42, minY: 50, maxY: 99 },
       { minX: 157, maxX: 181, minY: 50, maxY: 99 }
@@ -206,7 +225,7 @@ export function generateGameMap(mode: MatchMode = '1v1'): GameMapData {
     });
   }
 
-  if (mode === '2v2') {
+  if (useQuadLayout) {
     const quadSeeds: RidgeSeed[] = [
       { cx: 11, cy: 64, rx: 5.5, ry: 7.5, angle: 0.2 },
       { cx: 58, cy: 62, rx: 8.5, ry: 6.5, angle: -0.25 },
@@ -241,7 +260,7 @@ export function generateGameMap(mode: MatchMode = '1v1'): GameMapData {
   const craters: MoonCrater[] = [];
   const worldW = cols * tileSize;
   const worldH = rows * tileSize;
-  if (mode === '2v2') {
+  if (useQuadLayout) {
     for (let i = 0; i < 24; i++) {
       const x = rng() * (worldW * 0.5);
       const y = rng() * (worldH * 0.5);

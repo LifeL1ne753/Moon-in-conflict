@@ -53,6 +53,7 @@ export interface HudCallbacks extends UnitContextCallbacks, BuildingContextCallb
   onJumpHq: () => void;
   onJumpCenter: () => void;
   onJumpEnemyHq: () => void;
+  onJumpAllyHq: () => void;
   onDeselect: () => void;
   onLassoHoldChange: (held: boolean) => void;
   onRestartMatch: () => void;
@@ -117,6 +118,7 @@ export class HudController {
 
   private readonly colorButtons: HTMLButtonElement[];
   private activePlanetCache: PlanetId = 'earth';
+  private hasAllyInMatch = false;
   private lassoPointerId: number | null = null;
   private lastZoomText = '';
   private lastResourceKey = '';
@@ -128,7 +130,10 @@ export class HudController {
     this.recruitment = new RecruitmentPanelController(callbacks);
     this.selectedUnitsPanel = new SelectedUnitsPanelController((t) => callbacks.onFilterUnitType(t));
     this.combatAlarm = new CombatAlarmController((p, x, y) => callbacks.onJumpToCombat(p, x, y));
-    this.teamMenu = new TeamMenuController((kind, amount) => callbacks.onSendTeamSupply(kind, amount));
+    this.teamMenu = new TeamMenuController(
+      (kind, amount) => callbacks.onSendTeamSupply(kind, amount),
+      this.btnJumpCenter
+    );
     new FullscreenController(this.btnFullscreen, (msg, variant) => this.showToast(msg, variant));
     this.colorButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.color-swatch'));
 
@@ -143,8 +148,14 @@ export class HudController {
     this.btnZoomOut.addEventListener('click', () => callbacks.onZoomOut());
 
     this.btnJumpHq.addEventListener('click', () => callbacks.onJumpHq());
-    this.btnJumpCenter.addEventListener('click', () => callbacks.onJumpCenter());
-    this.btnJumpEnemy.addEventListener('click', () => callbacks.onJumpEnemyHq());
+    this.btnJumpCenter.addEventListener('click', () => {
+      if (this.hasAllyInMatch) this.teamMenu.toggle();
+      else callbacks.onJumpCenter();
+    });
+    this.btnJumpEnemy.addEventListener('click', () => {
+      if (this.hasAllyInMatch) callbacks.onJumpAllyHq();
+      else callbacks.onJumpEnemyHq();
+    });
     this.btnDeselect.addEventListener('click', () => callbacks.onDeselect());
     this.btnLeaveMatch.addEventListener('click', () => callbacks.onLeaveMatch());
 
@@ -200,15 +211,31 @@ export class HudController {
     continent: EarthContinentId,
     mode: MatchMode = '1v1',
     teammateName: string | null = null,
-    teammateColor: TeamColorPreset | null = null
+    teammateColor: TeamColorPreset | null = null,
+    hasAlly = false,
+    matchupLabel?: string
   ): void {
+    this.hasAllyInMatch = hasAlly;
+    const badgeMode = matchupLabel ?? mode;
     this.hudColorPicker.classList.toggle('hidden', online);
     this.onlineRoomBadge.classList.toggle('hidden', !online);
-    this.onlineRoomBadge.textContent = online && roomCode ? `${mode} · ${roomCode}` : mode;
+    this.onlineRoomBadge.textContent = online && roomCode ? `${badgeMode} · ${roomCode}` : badgeMode;
     this.btnLeaveMatch.textContent = online ? 'Aufgeben' : 'Menü';
     this.overlays.setOnlineMode(online);
     this.btnPlanetEarth.title = `${EARTH_CONTINENT_THEMES[continent].name} · TAB`;
-    this.teamMenu.setModeContext(online && mode === '2v2', teammateName, teammateColor);
+    this.teamMenu.setModeContext(hasAlly, teammateName, teammateColor);
+
+    // Minimap-Schnellsprung-Buttons: bei vorhandenem Verbündeten -> HQ / Team / Verbündetes HQ
+    // Im reinen 1v1 sowie beim Solo-Spieler im 1v2 ohne Verbündeten -> HQ / Zentrum / Gegner
+    this.btnJumpCenter.classList.toggle('btn-team-menu', hasAlly);
+    this.btnJumpCenter.textContent = hasAlly ? 'Team' : 'Zentrum';
+    this.btnJumpCenter.title = hasAlly
+      ? 'Team-Logistik-Menü (Fe, ³He & +40 MW Kondensator senden)'
+      : 'Kamera auf Kartenmitte zentrieren';
+    this.btnJumpEnemy.textContent = hasAlly ? 'Verb. HQ' : 'Gegner';
+    this.btnJumpEnemy.title = hasAlly
+      ? 'Verbündetes HQ fokussieren (inkl. Planetenwechsel falls nötig)'
+      : 'Kamera Richtung Gegnerbasis bewegen';
   }
 
   syncTeamMenu(
@@ -292,24 +319,25 @@ export class HudController {
     const activeTag = activePlanet === 'earth' ? 'ERDE' : 'MOND';
     const otherTag = otherPlanet === 'earth' ? 'ERDE' : 'MOND';
 
-    this.metalLabel.textContent = `M (${activeTag})`;
+    this.metalLabel.textContent = `Fe (${activeTag})`;
     this.metalValue.textContent = activeMetalInt.toLocaleString('de-DE');
     this.metalRate.textContent = `+${totalRate}/s`;
 
     this.energyLabel.textContent = `E (${activeTag})`;
     const bal = pEnergy.energyBalance;
-    this.energyBalance.textContent = bal >= 0 ? `+${bal}` : `${bal}`;
+    const balStr = bal >= 0 ? `+${bal} MW` : `${bal} MW`;
+    this.energyBalance.textContent = balStr;
     const extras: string[] = [];
-    if (capBoost > 0) extras.push(`⚡+${capBoost}/${capSec}s`);
-    if (spike > 0) extras.push(`Turm+${spike}`);
+    if (capBoost > 0) extras.push(`⚡+${capBoost} MW/${capSec}s`);
+    if (spike > 0) extras.push(`Turm+${spike} MW`);
     this.energyDetail.textContent =
       extras.length > 0
-        ? `${pEnergy.energyProduced}/${pEnergy.energyConsumed} (${extras.join(' · ')})`
-        : `${pEnergy.energyProduced} / ${pEnergy.energyConsumed}`;
+        ? `${pEnergy.energyProduced} / ${pEnergy.energyConsumed} MW (${extras.join(' · ')})`
+        : `${pEnergy.energyProduced} / ${pEnergy.energyConsumed} MW`;
     this.energyPill.title =
       spike > 0
-        ? `Lokales Stromnetz · Aktive Turm-Feuerspitze: +${spike} Energieverbrauch`
-        : 'Lokales Planeten-Stromnetz (Energiemangel < 0: -50 % Bau/Produktion · Türme 25 % Feuerrate)';
+        ? `Stromnetz: ${pEnergy.energyProduced} / ${pEnergy.energyConsumed} MW (${balStr}) · Turm-Feuerspitze: +${spike} MW`
+        : `Stromnetz: ${pEnergy.energyProduced} / ${pEnergy.energyConsumed} MW (${balStr}) · Energiemangel (< 0 MW): -50 % Abbau/Rekrut./Türme · -25 % Bau`;
     this.energyPill.classList.toggle('low-power', pEnergy.isLowPower);
     this.lowPowerBadge.classList.toggle('hidden', !pEnergy.isLowPower);
 
@@ -318,7 +346,7 @@ export class HudController {
     this.he3Boost.classList.toggle('hidden', !(activePlanet === 'earth' && economy.he3BoostActive));
 
     this.otherLabel.textContent = otherTag;
-    this.otherMetal.textContent = `${otherMetalInt.toLocaleString('de-DE')} M`;
+    this.otherMetal.textContent = `${otherMetalInt.toLocaleString('de-DE')} Fe`;
     this.otherHe3.textContent = `${otherHe3Int.toLocaleString('de-DE')} ³He`;
   }
 

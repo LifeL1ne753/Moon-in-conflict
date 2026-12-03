@@ -78,8 +78,10 @@ export class HudOverlayController {
     const secs = Math.floor(result.stats.durationSec % 60);
     const durStr = `${mins}:${secs.toString().padStart(2, '0')} min`;
 
+    const feCollected = Math.floor(result.stats.feHarvested?.player ?? 0);
     this.resultStats.innerHTML = `
       <div class="stat-box"><div class="stat-box-label">Spieldauer</div><div class="stat-box-value">${durStr}</div></div>
+      <div class="stat-box"><div class="stat-box-label">Fe gefördert</div><div class="stat-box-value">${feCollected.toLocaleString('de-DE')} Fe</div></div>
       <div class="stat-box"><div class="stat-box-label">³He gefördert</div><div class="stat-box-value">${Math.floor(playerHe3Harvested)} ³He</div></div>
       <div class="stat-box"><div class="stat-box-label">Einheiten gebaut / verloren</div><div class="stat-box-value">${result.stats.unitsBuilt.player} / ${result.stats.unitsLost.player}</div></div>
       <div class="stat-box"><div class="stat-box-label">Feind-Gebäude zerstört</div><div class="stat-box-value">${result.stats.buildingsDestroyed.player}</div></div>

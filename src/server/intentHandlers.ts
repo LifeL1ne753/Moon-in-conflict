@@ -41,13 +41,15 @@ import {
   handleLoadMetalOrbitalIntent,
   handleSendHe3Intent,
   handleSendTeamSupplyIntent,
-  handleToggleAutoHe3Intent
+  handleToggleAutoHe3Intent,
+  handleUnloadMetalOrbitalIntent
 } from './intentExtendedHandlers';
 
 const MAX_INTENT_UNIT_IDS = 120;
 
 export interface IntentExecutionHost {
   matchMode: MatchMode;
+  activeSlots: OwnerId[];
   planets: Record<PlanetId, PlanetWorldState>;
   economies: Record<OwnerId, PlayerEconomy>;
   orbitalMissions: OrbitalTransitMission[];
@@ -111,7 +113,8 @@ export function executeAuthoritativeIntent(
         const revealedMoonOwners = getRevealedEnemyMoonOwners(
           getTeamOfOwner(owner),
           host.matchMode,
-          host.planets.earth.buildings
+          host.planets.earth.buildings,
+          host.activeSlots
         );
         if (!isBuildingVisibleTo(target, world.fog[owner], world.map, revealedMoonOwners)) {
           return { ok: false, reason: 'Ziel-Gebäude liegt im Nebel des Krieges' };
@@ -165,7 +168,7 @@ export function executeAuthoritativeIntent(
       if (!cancelQueuedUnit(b, intent.queueIndex, economy)) {
         return { ok: false, reason: 'Abbruch nicht möglich' };
       }
-      host.notifyOwner(owner, 'Produktion abgebrochen (100 % Metall erstattet)', 'info');
+      host.notifyOwner(owner, 'Produktion abgebrochen (100 % Fe erstattet)', 'info');
       return { ok: true };
     }
 
@@ -177,7 +180,7 @@ export function executeAuthoritativeIntent(
       host.notifyOwner(
         owner,
         state === 'started'
-          ? 'Abriss gestartet (3 s zum Abbrechen · +50 % Metall)'
+          ? 'Abriss gestartet (3 s zum Abbrechen · +50 % Fe)'
           : 'Gebäude-Abriss abgebrochen',
         'info'
       );
@@ -193,7 +196,7 @@ export function executeAuthoritativeIntent(
       host.notifyOwner(
         owner,
         b.autoRespawnEnabled
-          ? 'Sammler Auto-Respawn aktiviert (100 Metall)'
+          ? 'Sammler Auto-Respawn aktiviert (100 Fe)'
           : 'Sammler Auto-Respawn pausiert',
         'info'
       );
@@ -283,6 +286,9 @@ export function executeAuthoritativeIntent(
 
     case 'LOAD_METAL_ORBITAL':
       return handleLoadMetalOrbitalIntent(host, owner, economy, intent);
+
+    case 'UNLOAD_METAL_ORBITAL':
+      return handleUnloadMetalOrbitalIntent(host, owner, economy, intent);
 
     case 'DEPLOY_MOON_HQ': {
       const t = host.planets.moon.units.find((u) => u.id === intent.transportId && u.owner === owner);

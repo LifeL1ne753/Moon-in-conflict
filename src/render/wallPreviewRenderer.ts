@@ -90,7 +90,7 @@ export function drawWallChainPreview(
   const bendLabel = chain.segments.length > 1 ? ` · ${chain.bendMode === 'hv' ? 'H→V' : 'V→H'}` : '';
   const summaryText = chain.passageBlocked
     ? 'Mauer BLOCKIERT (Durchgangspflicht)'
-    : `Mauer ${chain.validCount}× · ${chain.totalCost} M${bendLabel}`;
+    : `Mauer ${chain.validCount}× · ${chain.totalCost} Fe${bendLabel}`;
 
   ctx.font = '700 11px ui-monospace, monospace';
   const boxW = Math.max(132, Math.ceil(ctx.measureText(summaryText).width + 14));

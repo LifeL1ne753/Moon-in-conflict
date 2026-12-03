@@ -97,7 +97,9 @@ export function updateRefineryAutoRespawn(
     }
 
     b.harvesterRespawnActive = true;
-    b.harvesterRespawnTimer += dtSec * econ.planets.earth.speedMultiplier;
+    const prodMult =
+      econ.planets.earth.productionMultiplier ?? econ.planets.earth.speedMultiplier;
+    b.harvesterRespawnTimer += dtSec * prodMult;
 
     if (b.harvesterRespawnTimer >= respawnTimeSec && spendMetal(econ, respawnCost, 'earth')) {
       const spawned = spawnHarvesterForRefinery(b, map, units);

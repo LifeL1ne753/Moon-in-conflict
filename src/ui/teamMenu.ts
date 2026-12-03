@@ -14,12 +14,12 @@ import type {
 } from '../types/game';
 
 /**
- * Steuert das 2v2 Team-Logistik-Menü im HUD:
- * Ermöglicht das Absenden von Metall, ³He oder einem Energie-Kondensator-Schub (+40 E / 30 s)
+ * Steuert das Team-Logistik-Menü im HUD (bei Verbündetem im Team):
+ * Ermöglicht das Absenden von Fe, ³He oder einem Energie-Kondensator-Schub (+40 MW / 30 s)
  * per unsteuerbarem HQ-zu-HQ-Versorgungstransporter an den Teamkollegen.
+ * Der Auslöse-Button sitzt im 2v2 direkt unter der Minimap (kein doppelter Topbar-Button).
  */
 export class TeamMenuController {
-  private readonly btnToggle = document.getElementById('btn-team-menu') as HTMLButtonElement;
   private readonly panel = document.getElementById('team-menu-panel') as HTMLElement;
   private readonly btnClose = document.getElementById('btn-team-menu-close') as HTMLButtonElement;
   private readonly mateEl = document.getElementById('team-menu-mate') as HTMLDivElement;
@@ -33,14 +33,18 @@ export class TeamMenuController {
   private readonly btnCapacitor = document.getElementById('btn-supply-capacitor') as HTMLButtonElement;
   private readonly inflightEl = document.getElementById('team-menu-inflight') as HTMLDivElement;
 
-  private is2v2 = false;
+  private triggerButton: HTMLButtonElement | null = null;
+  private hasAlly = false;
   private isOpen = false;
   private teammateName = 'Verbündeter';
   private teammateColorHex = '#48CAE4';
   private lastKey = '';
 
-  constructor(onSendSupply: (cargoKind: SupplyCargoKind, amount: number) => void) {
-    this.btnToggle.addEventListener('click', () => this.toggle());
+  constructor(
+    onSendSupply: (cargoKind: SupplyCargoKind, amount: number) => void,
+    triggerButton?: HTMLButtonElement
+  ) {
+    this.triggerButton = triggerButton ?? null;
     this.btnClose.addEventListener('click', () => this.close());
     this.btnMetal200.addEventListener('click', () => onSendSupply('metal', 200));
     this.btnMetal500.addEventListener('click', () => onSendSupply('metal', 500));
@@ -52,30 +56,29 @@ export class TeamMenuController {
   }
 
   setModeContext(
-    is2v2: boolean,
+    hasAlly: boolean,
     teammateName: string | null,
     teammateColor: TeamColorPreset | null
   ): void {
-    this.is2v2 = is2v2;
+    this.hasAlly = hasAlly;
     this.teammateName = teammateName || 'Teamkollege';
     this.teammateColorHex = teammateColor?.highlight ?? '#48CAE4';
-    this.btnToggle.classList.toggle('hidden', !is2v2);
-    if (!is2v2) this.close();
+    if (!hasAlly) this.close();
     this.lastKey = '';
   }
 
   toggle(): void {
-    if (!this.is2v2) return;
+    if (!this.hasAlly) return;
     this.isOpen = !this.isOpen;
     this.panel.classList.toggle('hidden', !this.isOpen);
-    this.btnToggle.classList.toggle('active', this.isOpen);
+    this.triggerButton?.classList.toggle('active', this.isOpen);
     this.lastKey = '';
   }
 
   close(): void {
     this.isOpen = false;
     this.panel.classList.add('hidden');
-    this.btnToggle.classList.remove('active');
+    this.triggerButton?.classList.remove('active');
   }
 
   sync(
@@ -85,7 +88,7 @@ export class TeamMenuController {
     units: UnitEntity[],
     delegatedTeammateActive: boolean
   ): void {
-    if (!this.is2v2) return;
+    if (!this.hasAlly) return;
 
     const inflightOwn = units.filter(
       (u) => u.type === 'team_supply_transporter' && u.supply?.senderOwner === 'player'
@@ -96,8 +99,8 @@ export class TeamMenuController {
 
     const btnText =
       inflightOwn + inflightIncoming > 0 ? `Team (${inflightOwn + inflightIncoming})` : 'Team';
-    if (this.btnToggle.textContent !== btnText) {
-      this.btnToggle.textContent = btnText;
+    if (this.triggerButton && this.triggerButton.textContent !== btnText) {
+      this.triggerButton.textContent = btnText;
     }
 
     if (!this.isOpen) return;
@@ -115,7 +118,7 @@ export class TeamMenuController {
     const hqName = activePlanet === 'earth' ? 'Erd-HQ' : 'Mond-Außenposten';
 
     this.mateEl.innerHTML = `<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${this.teammateColorHex}"></span><span>${escapeHtml(this.teammateName)}</span>`;
-    this.metalLabel.textContent = `Metall senden (${planetTag})`;
+    this.metalLabel.textContent = `Fe senden (${planetTag})`;
     this.he3Label.textContent = `³He senden (${planetTag})`;
 
     const canSend = Boolean(ownHq && allyHq && !delegatedTeammateActive);

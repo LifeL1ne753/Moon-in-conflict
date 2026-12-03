@@ -1,5 +1,13 @@
 import type { EarthContinentId } from '../config/themes';
-import type { MatchMode, OwnerId, PlanetId, TeamColorId, TeamId } from '../types/game';
+import type {
+  BotDifficulty,
+  MatchMode,
+  OwnerId,
+  PlanetId,
+  SlotKind,
+  TeamColorId,
+  TeamId
+} from '../types/game';
 import {
   DEFAULT_WS_PORT,
   type ClientMessage,
@@ -155,6 +163,19 @@ export class GameWsClient {
 
   selectTeam(team: TeamId): void {
     this.send({ type: 'SELECT_TEAM', team });
+  }
+
+  selectSlot(slot: OwnerId): void {
+    this.send({ type: 'SELECT_SLOT', slot });
+  }
+
+  configureSlot(
+    slot: OwnerId,
+    kind: SlotKind,
+    botDifficulty?: BotDifficulty,
+    color?: TeamColorId
+  ): void {
+    this.send({ type: 'CONFIGURE_SLOT', slot, kind, botDifficulty, color });
   }
 
   selectContinent(continent: EarthContinentId): void {

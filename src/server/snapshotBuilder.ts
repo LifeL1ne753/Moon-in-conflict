@@ -287,6 +287,12 @@ function mapMatchResultForViewer(
         ally: 0,
         opponent: sumFor(result.stats.buildingsDestroyed, enemyMembers),
         opponent2: 0
+      },
+      feHarvested: {
+        player: result.stats.feHarvested ? sumFor(result.stats.feHarvested, ownMembers) : 0,
+        ally: 0,
+        opponent: result.stats.feHarvested ? sumFor(result.stats.feHarvested, enemyMembers) : 0,
+        opponent2: 0
       }
     }
   };
@@ -327,7 +333,8 @@ export function buildFilteredSnapshot(
   const revealedRaw = getRevealedEnemyMoonOwners(
     viewerTeam,
     sim.mode,
-    sim.planets.earth.buildings
+    sim.planets.earth.buildings,
+    sim.activeSlots
   );
   const revealedMapped = Array.from(revealedRaw).map((o) =>
     mapOwnerToViewerPerspective(o, viewer)

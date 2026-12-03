@@ -27,8 +27,8 @@ import type {
 import { getPlanetMetal } from './economy';
 import { findNearestOreInRefineryRadius } from './harvesterRouting';
 import {
-  validateEarthRadarPlacement,
-  validateRadarOutpostBuildingRules
+  validateRadarOutpostBuildingRules,
+  validateRadarPlacement
 } from './radarPlacementRules';
 import { checkWallPassageRule } from './wallPassageCheck';
 
@@ -210,9 +210,9 @@ export function validateBuildingPlacement(
 
   const isInsideOwnHqZone = ownHqZones.some((z) => isFootprintInsideAABB(footprint, z.bounds));
 
-  // Radar-Außenposten-Sonderregel & Erd-Limit (max. 3 Radarstationen auf der Erde)
-  if (buildingType === 'radar' && map.planet === 'earth') {
-    return validateEarthRadarPlacement(
+  // Radar-Außenposten-Sonderregel & Limit (Erde: max. 3 · Mond: max. 1)
+  if (buildingType === 'radar') {
+    return validateRadarPlacement(
       owner,
       topLeft,
       footprint,
@@ -226,7 +226,7 @@ export function validateBuildingPlacement(
     );
   }
 
-  // Alle anderen Gebäude: innerhalb eigener HQ-Zone oder (Erde) fertigem 12×12 Radar-Außenposten
+  // Alle anderen Gebäude: innerhalb eigener HQ-Zone oder fertigem 12×12 Radar-Außenposten
   let outpostDetail = '';
   if (!isInsideOwnHqZone) {
     const outpostCheck = validateRadarOutpostBuildingRules(
@@ -258,8 +258,8 @@ export function validateBuildingPlacement(
   const cost = def.cost ?? 0;
   const availableMetal = getPlanetMetal(economy, map.planet);
   if (checkCost && availableMetal < cost) {
-    const planetLabel = map.planet === 'moon' ? 'Mond-Metall' : 'Metall';
-    return fail(`Nicht genug ${planetLabel} (${cost} benötigt)`, { isInsideOwnHqZone });
+    const planetLabel = map.planet === 'moon' ? 'Mond-Fe' : 'Fe';
+    return fail(`Nicht genug ${planetLabel} (${cost} Fe benötigt)`, { isInsideOwnHqZone });
   }
 
   return {
@@ -268,7 +268,7 @@ export function validateBuildingPlacement(
       buildingType === 'he3_extractor'
         ? 'Bereit zum Bauen (³He-Ader abgedeckt · +2,0 ³He/s)'
         : buildingType === 'moon_miner'
-          ? `Bereit zum Bauen (Erzschürfer ${moonMinerCount + 1}/${maxMoonMiners} · +${def.passiveMetalPerSec ?? 10} Mond-Metall/s)`
+          ? `Bereit zum Bauen (Erzschürfer ${moonMinerCount + 1}/${maxMoonMiners} · +${def.passiveMetalPerSec ?? 10} Mond-Fe/s)`
           : isInsideOwnHqZone
             ? map.planet === 'moon'
               ? 'Bereit zum Bauen (Mond-Außenposten-Zone)'

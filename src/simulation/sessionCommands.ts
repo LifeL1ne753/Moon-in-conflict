@@ -18,7 +18,8 @@ import {
   loadMetalOntoOrbitalTransporter,
   loadMoonHqKitOntoTransporter,
   startMoonHqDeployment,
-  toggleAutoHe3Transport
+  toggleAutoHe3Transport,
+  unloadMetalFromOrbitalTransporter
 } from './orbital';
 import {
   issueBoardOrder,
@@ -174,6 +175,13 @@ export function cmdLoadMetalOrbital(host: CommandHost, transportId: number): voi
   host.notify(res.reason, res.ok ? 'info' : 'danger');
 }
 
+export function cmdUnloadMetalOrbital(host: CommandHost, transportId: number): void {
+  const t = host.planets.earth.units.find((u) => u.id === transportId && u.owner === 'player');
+  if (!t) return;
+  const res = unloadMetalFromOrbitalTransporter(t, host.economies.player);
+  host.notify(res.reason, res.ok ? 'info' : 'danger');
+}
+
 export function cmdLoadHe3Orbital(host: CommandHost, transportId: number): void {
   const t = host.planets.moon.units.find((u) => u.id === transportId && u.owner === 'player');
   if (!t) return;
@@ -220,7 +228,7 @@ export function cmdEnqueueUnit(host: CommandHost, buildingId: number, unitType: 
 export function cmdCancelQueue(host: CommandHost, buildingId: number, queueIndex: number): void {
   const b = host.getActiveWorld().buildings.find((item) => item.id === buildingId && item.owner === 'player');
   if (b && cancelQueuedUnit(b, queueIndex, host.economies.player)) {
-    host.notify('Produktion abgebrochen (100 % Metall erstattet)', 'info');
+    host.notify('Produktion abgebrochen (100 % Fe erstattet)', 'info');
   }
 }
 
@@ -229,7 +237,7 @@ export function cmdToggleHarvesterRespawn(host: CommandHost, buildingId: number)
   if (!b || b.type !== 'metal_refinery') return;
   b.autoRespawnEnabled = !b.autoRespawnEnabled;
   host.notify(
-    b.autoRespawnEnabled ? 'Sammler Auto-Respawn aktiviert (100 Metall)' : 'Sammler Auto-Respawn pausiert',
+    b.autoRespawnEnabled ? 'Sammler Auto-Respawn aktiviert (100 Fe)' : 'Sammler Auto-Respawn pausiert',
     'info'
   );
 }
@@ -238,6 +246,6 @@ export function cmdToggleSellBuilding(host: CommandHost, buildingId: number): vo
   const b = host.getActiveWorld().buildings.find((item) => item.id === buildingId && item.owner === 'player');
   if (!b) return;
   const state = startOrCancelSellBuilding(b);
-  if (state === 'started') host.notify('Abriss gestartet (3 s zum Abbrechen · +50 % Metall)', 'info');
+  if (state === 'started') host.notify('Abriss gestartet (3 s zum Abbrechen · +50 % Fe)', 'info');
   else if (state === 'cancelled') host.notify('Gebäude-Abriss abgebrochen', 'info');
 }

@@ -24,12 +24,13 @@ import { rerouteUnitsForRevealedObstacles, updateUnits } from './units';
 
 export interface SessionStepContext {
   matchMode?: MatchMode;
+  activeSlots?: readonly OwnerId[];
   planets: Record<PlanetId, PlanetWorldState>;
   economies: Record<OwnerId, PlayerEconomy>;
   orbitalMissions: OrbitalTransitMission[];
   planetAlerts: Record<PlanetId, PlanetAlert | null>;
   stats: MatchStats;
-  botAi: SkirmishBotAI | null;
+  bots: SkirmishBotAI[];
   activePlanet: PlanetId;
   selectedBuildingId: number | null;
   unloadModeTransportId: number | null;
@@ -71,8 +72,14 @@ export function runSessionStep(
   };
 
   const mode: MatchMode = ctx.matchMode ?? '1v1';
-  for (const owner of getActiveOwners(mode)) {
-    updateEconomy(ctx.economies[owner], earth.buildings, moon.buildings, dtSec, simTimeSec);
+  const activeOwners = getActiveOwners(mode, ctx.activeSlots);
+  for (const owner of activeOwners) {
+    const econ = ctx.economies[owner];
+    const passiveFeGain = (econ.passiveMetalEarthPerSec + econ.passiveMetalMoonPerSec) * dtSec;
+    if (ctx.stats.feHarvested && passiveFeGain > 0) {
+      ctx.stats.feHarvested[owner] += passiveFeGain;
+    }
+    updateEconomy(econ, earth.buildings, moon.buildings, dtSec, simTimeSec);
   }
 
   for (const world of [earth, moon]) {
@@ -83,7 +90,7 @@ export function runSessionStep(
       },
       onBuildingSold: (b, refund) => {
         if (ctx.selectedBuildingId === b.id) ctx.clearSelectedBuilding();
-        emitNotify(b.owner, `${BUILDING_DISPLAY_NAMES[b.type]} abgerissen (+${refund} Metall)`, 'info');
+        emitNotify(b.owner, `${BUILDING_DISPLAY_NAMES[b.type]} abgerissen (+${refund} Fe)`, 'info');
       },
       onUnitSpawned: (unit) => {
         ctx.stats.unitsBuilt[unit.owner]++;
@@ -101,11 +108,12 @@ export function runSessionStep(
     ctx.economies,
     earth.pathfinder,
     (refinery, amount, owner) => {
+      if (ctx.stats.feHarvested) ctx.stats.feHarvested[owner] += amount;
       const c = getBuildingCenterPx(refinery, earth.map.tileSize);
       earth.floatingTexts.push({
         x: c.x,
         y: refinery.footprint.minY * earth.map.tileSize - 6,
-        text: `+${amount} M`,
+        text: `+${amount} Fe`,
         color: owner === 'player' ? '#FDE68A' : '#FCA5A5',
         createdAt: nowMs,
         durationMs: 1400,
@@ -130,11 +138,11 @@ export function runSessionStep(
         const extras: string[] = [];
         if (he3Delivered > 0) extras.push(`+${he3Delivered} ³He`);
         if (metalDelivered > 0) {
-          extras.push(`+${metalDelivered} Mond-Metall`);
+          extras.push(`+${metalDelivered} Mond-Fe`);
           moon.floatingTexts.push({
             x: unit.x,
             y: unit.y - 16,
-            text: `+${metalDelivered} M`,
+            text: `+${metalDelivered} Fe`,
             color: unit.owner === 'player' ? '#FDE68A' : '#FCA5A5',
             createdAt: nowMs,
             durationMs: 1800,
@@ -158,10 +166,11 @@ export function runSessionStep(
       onMoonHqDeployed: (outpost, _transporter, startMetalMoon) => {
         const c = getBuildingCenterPx(outpost, moon.map.tileSize);
         if (startMetalMoon > 0) {
+          if (ctx.stats.feHarvested) ctx.stats.feHarvested[outpost.owner] += startMetalMoon;
           moon.floatingTexts.push({
             x: c.x,
             y: outpost.footprint.minY * moon.map.tileSize - 8,
-            text: `+${startMetalMoon} M`,
+            text: `+${startMetalMoon} Fe`,
             color: outpost.owner === 'player' ? '#FDE68A' : '#FCA5A5',
             createdAt: nowMs,
             durationMs: 2000,
@@ -170,7 +179,7 @@ export function runSessionStep(
         }
         emitNotify(
           outpost.owner,
-          `Mond-Außenposten entfaltet! +${startMetalMoon} Mond-Metall · 41×41 Mond-Bauzone aktiv`,
+          `Mond-Außenposten entfaltet! +${startMetalMoon} Mond-Fe · 41×41 Mond-Bauzone aktiv`,
           'info'
         );
       },
@@ -193,17 +202,22 @@ export function runSessionStep(
     }
   );
 
-  if (ctx.botAi) {
-    ctx.botAi.update(
+  for (const bot of ctx.bots) {
+    bot.update({
       dtSec,
       simTimeSec,
       nowMs,
-      earth.map,
-      earth.buildings,
-      earth.units,
-      ctx.economies.opponent,
-      earth.pathfinder
-    );
+      earthMap: earth.map,
+      moonMap: moon.map,
+      earthBuildings: earth.buildings,
+      moonBuildings: moon.buildings,
+      earthUnits: earth.units,
+      moonUnits: moon.units,
+      earthFog: earth.fog[bot.owner],
+      economy: ctx.economies[bot.owner],
+      earthPathfinder: earth.pathfinder,
+      orbitalMissions: ctx.orbitalMissions
+    });
   }
 
   for (const world of [earth, moon]) {
@@ -281,7 +295,7 @@ export function runSessionStep(
     pruneTimedEffects(world, nowMs);
   }
 
-  return evaluateMatchResult(earth.buildings, moon.buildings, ctx.stats, mode);
+  return evaluateMatchResult(earth.buildings, moon.buildings, ctx.stats, mode, ctx.activeSlots);
 }
 
 function pruneTimedEffects(world: PlanetWorldState, nowMs: number): void {
