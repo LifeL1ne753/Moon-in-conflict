@@ -19,7 +19,7 @@ import {
   syncMoonHe3Stock
 } from './economy';
 import type { PlanetWorldState } from './matchState';
-import { getTeammatesInActiveSlots } from './teams';
+import { areAllies, getTeammatesInActiveSlots, isValidOwnerId } from './teams';
 import { hasEnergyShieldsUnlocked } from './combatSystems';
 import { createUnit } from './units';
 
@@ -64,12 +64,13 @@ export function formatSupplyCargoLabel(cargoKind: SupplyCargoKind, amount: numbe
 }
 
 /**
- * Validiert und startet einen unsteuerbaren 2v2 Team-Versorgungstransporter vom eigenen HQ
- * (`hq` bzw. `moon_outpost`) direkt zum HQ des Teamkollegen auf demselben Planeten.
- * Ressourcen werden sofort beim Sender abgezogen; bei Abschuss geht die Ladung verloren.
+ * Validiert und startet einen unsteuerbaren Team-Versorgungstransporter vom eigenen HQ
+ * (`hq` bzw. `moon_outpost`) gezielt zum HQ des ausgewählten Teamkollegen (`targetPlayerId`)
+ * auf demselben Planeten. Ressourcen werden sofort beim Sender abgezogen; bei Abschuss geht die Ladung verloren.
  */
 export function dispatchTeamSupply(
   sender: OwnerId,
+  targetPlayerId: OwnerId,
   planet: PlanetId,
   cargoKind: SupplyCargoKind,
   requestedAmount: number,
@@ -79,6 +80,16 @@ export function dispatchTeamSupply(
   economies: Record<OwnerId, PlayerEconomy>,
   activeSlots?: readonly OwnerId[]
 ): TeamSupplyDispatchResult {
+  if (!isValidOwnerId(targetPlayerId)) {
+    return { ok: false, reason: 'Ungültiger Empfänger angegeben' };
+  }
+  if (targetPlayerId === sender) {
+    return { ok: false, reason: 'Ressourcen können nicht an dich selbst gesendet werden' };
+  }
+  if (!areAllies(sender, targetPlayerId)) {
+    return { ok: false, reason: 'Empfänger gehört nicht zu deinem Team' };
+  }
+
   const teammates = activeSlots
     ? getTeammatesInActiveSlots(sender, activeSlots)
     : mode !== '1v1'
@@ -86,6 +97,9 @@ export function dispatchTeamSupply(
       : [];
   if (teammates.length === 0) {
     return { ok: false, reason: 'Kein Verbündeter im eigenen Team vorhanden' };
+  }
+  if (!teammates.includes(targetPlayerId)) {
+    return { ok: false, reason: 'Ausgewählter Verbündeter ist in diesem Match nicht aktiv' };
   }
 
   const world = planet === 'earth' ? earthWorld : moonWorld;
@@ -99,23 +113,16 @@ export function dispatchTeamSupply(
           : 'Eigener Mond-Außenposten erforderlich'
     };
   }
-  let recipient: OwnerId | null = null;
-  let recipientHq: BuildingEntity | null = null;
-  for (const mate of teammates) {
-    const hq = findCommandHqOnPlanet(mate, planet, world.buildings);
-    if (hq) {
-      recipient = mate;
-      recipientHq = hq;
-      break;
-    }
-  }
-  if (!recipient || !recipientHq) {
+
+  const recipient: OwnerId = targetPlayerId;
+  const recipientHq = findCommandHqOnPlanet(recipient, planet, world.buildings);
+  if (!recipientHq) {
     return {
       ok: false,
       reason:
         planet === 'earth'
-          ? 'Teamkollege besitzt kein intaktes Erd-HQ'
-          : 'Teamkollege besitzt noch keinen Mond-Außenposten'
+          ? 'Ausgewählter Verbündeter besitzt kein intaktes Erd-HQ'
+          : 'Ausgewählter Verbündeter besitzt noch keinen Mond-Außenposten'
     };
   }
 
@@ -231,22 +238,39 @@ export function updateTeamSupplyTransporters(
     if (unit.type !== 'team_supply_transporter' || !unit.supply || unit.hp <= 0) continue;
 
     const supply = unit.supply;
-    let targetHq =
-      world.buildings.find((b) => b.id === supply.targetBuildingId && b.hp > 0) ??
-      findCommandHqOnPlanet(supply.recipientOwner, world.planet, world.buildings) ??
-      findCommandHqOnPlanet(supply.senderOwner, world.planet, world.buildings);
+    const recipientHq =
+      world.buildings.find(
+        (b) =>
+          b.id === supply.targetBuildingId &&
+          b.owner === supply.recipientOwner &&
+          b.status === 'completed' &&
+          b.hp > 0
+      ) ?? findCommandHqOnPlanet(supply.recipientOwner, world.planet, world.buildings);
+
+    const targetHq =
+      recipientHq ?? findCommandHqOnPlanet(supply.senderOwner, world.planet, world.buildings);
 
     if (!targetHq) continue;
 
+    if (supply.targetBuildingId !== targetHq.id) {
+      supply.targetBuildingId = targetHq.id;
+    }
+
     const targetCenter = getBuildingCenterPx(targetHq, ts);
-    if (unit.path.length === 0) {
+    const wp = unit.path[0];
+    if (
+      !wp ||
+      Math.abs(wp.x - targetCenter.x) > 1 ||
+      Math.abs(wp.y - targetCenter.y) > 1
+    ) {
       unit.path = [{ x: targetCenter.x, y: targetCenter.y }];
+      unit.anchorPos = { x: targetCenter.x, y: targetCenter.y };
     }
 
     const dist = Math.hypot(unit.x - targetCenter.x, unit.y - targetCenter.y);
     if (dist > arrivalDistPx) continue;
 
-    const recipientOwner = targetHq.owner;
+    const recipientOwner: OwnerId = recipientHq ? supply.recipientOwner : supply.senderOwner;
     const recipientEcon = economies[recipientOwner];
     let floatText = '';
     let floatColor = '#FDE68A';

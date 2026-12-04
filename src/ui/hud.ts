@@ -3,8 +3,7 @@ import { BUILDING_DISPLAY_NAMES, type UnitTypeId } from '../config';
 import {
   EARTH_CONTINENT_THEMES,
   TEAM_COLOR_PRESETS,
-  type EarthContinentId,
-  type TeamColorPreset
+  type EarthContinentId
 } from '../config/themes';
 import type { PauseStatePayload } from '../network/protocol';
 import { getPlanetHe3, getPlanetMetal, getPlanetMetalIncomeRate } from '../simulation/economy';
@@ -14,6 +13,7 @@ import type {
   MatchMode,
   MatchResult,
   OrbitalTransitMission,
+  OwnerId,
   PlanetAlert,
   PlanetId,
   PlayerEconomy,
@@ -36,7 +36,8 @@ import { FullscreenController } from './fullscreen';
 import { HudOverlayController } from './hudOverlays';
 import { RecruitmentPanelController } from './recruitmentPanel';
 import { SelectedUnitsPanelController } from './selectedUnitsPanel';
-import { TeamMenuController } from './teamMenu';
+import { TeamMenuController, type TeamSupplyAllyInfo } from './teamMenu';
+export type { TeamSupplyAllyInfo } from './teamMenu';
 import {
   buildUnitContextKey,
   formatUnitSelectionSummary,
@@ -46,7 +47,7 @@ import {
 
 export interface HudCallbacks extends UnitContextCallbacks, BuildingContextCallbacks {
   onSwitchPlanet: (planet: PlanetId) => void;
-  onSendTeamSupply: (cargoKind: SupplyCargoKind, amount: number) => void;
+  onSendTeamSupply: (targetPlayerId: OwnerId, cargoKind: SupplyCargoKind, amount: number) => void;
   onJumpToCombat: (planet: PlanetId, x: number, y: number) => void;
   onFilterUnitType: (type: UnitTypeId) => void;
   onOpenOrbitView: () => void;
@@ -139,7 +140,7 @@ export class HudController {
     this.selectedUnitsPanel = new SelectedUnitsPanelController((t) => callbacks.onFilterUnitType(t));
     this.combatAlarm = new CombatAlarmController((p, x, y) => callbacks.onJumpToCombat(p, x, y));
     this.teamMenu = new TeamMenuController(
-      (kind, amount) => callbacks.onSendTeamSupply(kind, amount),
+      (targetPlayerId, kind, amount) => callbacks.onSendTeamSupply(targetPlayerId, kind, amount),
       this.btnJumpCenter
     );
     new FullscreenController(this.btnFullscreen, (msg, variant) => this.showToast(msg, variant));
@@ -202,9 +203,8 @@ export class HudController {
     roomCode: string | null,
     continent: EarthContinentId,
     mode: MatchMode = '1v1',
-    teammateName: string | null = null,
-    teammateColor: TeamColorPreset | null = null,
-    hasAlly = false,
+    allies: TeamSupplyAllyInfo[] = [],
+    hasAlly = allies.length > 0,
     matchupLabel?: string
   ): void {
     this.hasAllyInMatch = hasAlly;
@@ -214,7 +214,7 @@ export class HudController {
     this.btnLeaveMatch.textContent = online ? 'Aufgeben' : 'Menü';
     this.overlays.setOnlineMode(online);
     this.btnPlanetEarth.title = `${EARTH_CONTINENT_THEMES[continent].name} · TAB`;
-    this.teamMenu.setModeContext(hasAlly, teammateName, teammateColor);
+    this.teamMenu.setModeContext(hasAlly, allies);
 
     // Minimap-Schnellsprung-Buttons: bei vorhandenem Verbündeten -> HQ / Team / Verbündetes HQ
     // Im reinen 1v1 sowie beim Solo-Spieler im 1v2 ohne Verbündeten -> HQ / Zentrum / Gegner
@@ -232,11 +232,21 @@ export class HudController {
   syncTeamMenu(
     activePlanet: PlanetId,
     economy: PlayerEconomy,
-    buildings: BuildingEntity[],
-    units: UnitEntity[],
+    earthBuildings: BuildingEntity[],
+    moonBuildings: BuildingEntity[],
+    earthUnits: UnitEntity[],
+    moonUnits: UnitEntity[],
     delegatedTeammateActive: boolean
   ): void {
-    this.teamMenu.sync(activePlanet, economy, buildings, units, delegatedTeammateActive);
+    this.teamMenu.sync(
+      activePlanet,
+      economy,
+      earthBuildings,
+      moonBuildings,
+      earthUnits,
+      moonUnits,
+      delegatedTeammateActive
+    );
   }
 
   closeTeamMenu(): void {

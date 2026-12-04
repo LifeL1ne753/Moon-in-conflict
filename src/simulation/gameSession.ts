@@ -409,9 +409,10 @@ export class GameSession implements ISimulationSession {
   buyTechUpgrade(upgradeId: TechUpgradeId, buildingId?: number): void {
     cmdBuyTechUpgrade(this, upgradeId, buildingId);
   }
-  sendTeamSupply(cargoKind: SupplyCargoKind, amount: number): void {
+  sendTeamSupply(targetPlayerId: OwnerId, cargoKind: SupplyCargoKind, amount: number): void {
     const res = dispatchTeamSupply(
       'player',
+      targetPlayerId,
       this.activePlanet,
       cargoKind,
       amount,

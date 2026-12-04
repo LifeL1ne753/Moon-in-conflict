@@ -125,7 +125,7 @@ export class LobbyController {
     if (urlRoom) this.mpCodeInput.value = urlRoom.trim().toUpperCase().slice(0, 6);
 
     const versionEl = document.getElementById('lobby-app-version');
-    if (versionEl) versionEl.textContent = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '3.2';
+    if (versionEl) versionEl.textContent = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '3.3';
 
     this.bindEvents();
     this.refreshReconnectBanner();

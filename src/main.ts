@@ -5,6 +5,7 @@ import './ui/overlays.css';
 import './ui/combatAlarm.css';
 import './ui/lobby.css';
 import './ui/lobbyRoom.css';
+import './ui/teamMenu.css';
 
 import { Camera2D } from './camera/camera';
 import {
@@ -33,11 +34,13 @@ import type { ISimulationSession } from './simulation/sessionInterface';
 import {
   deriveMatchModeFromSlots,
   formatMatchupLabel,
-  getTeammateInActiveSlots
+  getTeammatesInActiveSlots,
+  getTeamOfOwner,
+  mapOwnerToViewerPerspective
 } from './simulation/teams';
 import type { MatchMode, MatchSlotSetup, OwnerId, PlanetId, TeamColorId } from './types/game';
 import { BuildMenuController } from './ui/buildMenu';
-import { HudController } from './ui/hud';
+import { HudController, type TeamSupplyAllyInfo } from './ui/hud';
 import { LobbyController } from './ui/lobbyController';
 
 function bootstrap(): void {
@@ -161,14 +164,20 @@ function bootstrap(): void {
     hud.setTeamColor(playerColorId);
     buildMenu.setTeamColor(TEAM_COLOR_PRESETS[playerColorId]);
     const matchup = formatMatchupLabel(activeSlots);
-    const allyNames = [allySlot?.name, ally2Slot?.name].filter(Boolean).join(' & ');
+    const localTeam = getTeamOfOwner('player');
+    const localAllies: TeamSupplyAllyInfo[] = slots
+      .filter((s) => s.slot !== 'player' && getTeamOfOwner(s.slot) === localTeam)
+      .map((s) => ({
+        playerId: s.slot,
+        name: s.name,
+        color: ownerColors[s.slot]
+      }));
     hud.setMatchContext(
       false,
       null,
       activeContinent,
       activeMode,
-      allyNames || null,
-      hasAllyInMatch ? (allySlot ? ownerColors.ally : ownerColors.ally2) : null,
+      localAllies,
       hasAllyInMatch,
       matchup
     );
@@ -217,7 +226,8 @@ function bootstrap(): void {
               ? ['player', 'ally', 'opponent', 'opponent2']
               : ['player', 'opponent'];
       activeMode = payload.mode ?? deriveMatchModeFromSlots(activeSlots);
-      hasAllyInMatch = getTeammateInActiveSlots(payload.slot, activeSlots) !== null;
+      const teammateRawSlots = getTeammatesInActiveSlots(payload.slot, activeSlots);
+      hasAllyInMatch = teammateRawSlots.length > 0;
       activeContinent = payload.continent;
       playerColorId = payload.playerColor;
       opponentColorId = payload.opponentColor;
@@ -246,13 +256,22 @@ function bootstrap(): void {
       resetCameraToSession(payload.slot);
       hud.setTeamColor(playerColorId);
       buildMenu.setTeamColor(TEAM_COLOR_PRESETS[playerColorId]);
+      const onlineAllies: TeamSupplyAllyInfo[] = teammateRawSlots.map((rawSlot) => {
+        const viewerId = mapOwnerToViewerPerspective(rawSlot, payload.slot);
+        return {
+          playerId: viewerId,
+          name:
+            payload.playerNames?.[viewerId] ??
+            (viewerId === 'ally2' ? 'Verbündeter 2' : 'Verbündeter'),
+          color: ownerColors[viewerId]
+        };
+      });
       hud.setMatchContext(
         true,
         payload.roomCode,
         activeContinent,
         activeMode,
-        payload.teammateName ?? null,
-        hasAllyInMatch ? ownerColors.ally : null,
+        onlineAllies,
         hasAllyInMatch,
         formatMatchupLabel(activeSlots)
       );
@@ -331,7 +350,8 @@ function bootstrap(): void {
 
   hud = new HudController({
     onSwitchPlanet: (planet) => switchPlanetView(planet),
-    onSendTeamSupply: (cargoKind, amount) => session.sendTeamSupply?.(cargoKind, amount),
+    onSendTeamSupply: (targetPlayerId, cargoKind, amount) =>
+      session.sendTeamSupply?.(targetPlayerId, cargoKind, amount),
     onJumpToCombat: (planet, x, y) => {
       const switched = session.activePlanet !== planet;
       if (switched) switchPlanetView(planet);
@@ -521,8 +541,10 @@ function bootstrap(): void {
       hud.syncTeamMenu(
         session.activePlanet,
         session.economies.player,
-        world.buildings,
-        world.units,
+        session.planets.earth.buildings,
+        session.planets.moon.buildings,
+        session.planets.earth.units,
+        session.planets.moon.units,
         remoteSession?.delegatedTeammateActive ?? false
       );
     }

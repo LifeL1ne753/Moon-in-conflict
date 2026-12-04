@@ -97,9 +97,18 @@
         <div class="team-menu-header">
           <div>
             <div class="team-menu-title">TEAM-LOGISTIK</div>
-            <div id="team-menu-mate" class="team-menu-mate">Teamkollege: —</div>
+            <div id="team-menu-mate" class="team-menu-mate">Empfänger: —</div>
           </div>
           <button id="btn-team-menu-close" class="hud-btn icon-btn" type="button" aria-label="Schließen">✕</button>
+        </div>
+        <div class="team-menu-section">
+          <div class="team-menu-label" id="team-menu-recipient-label">Verbündeter Empfänger</div>
+          <div
+            id="team-menu-recipients"
+            class="team-recipient-list"
+            role="radiogroup"
+            aria-label="Verbündeten Empfänger auswählen"
+          ></div>
         </div>
         <div id="team-menu-status" class="team-menu-status"></div>
         <div class="team-menu-section">
@@ -434,7 +443,7 @@
           </div>
 
           <footer class="lobby-version-footer" aria-label="Spielversion">
-            Version <span id="lobby-app-version">3.2</span>
+            Version <span id="lobby-app-version">3.3</span>
           </footer>
         </div>
       </section>

@@ -17,7 +17,7 @@ import {
   activateReactorOverclock,
   startTurretModeSwitch
 } from '../simulation/reactorAndTurretMechanics';
-import { getTeammateInActiveSlots } from '../simulation/teams';
+import { areAllies, isValidOwnerId } from '../simulation/teams';
 import { dispatchTeamSupply, formatSupplyCargoLabel } from '../simulation/teamSupply';
 import { placeWallChain } from '../simulation/wallChainPlacement';
 import type { OwnerId, PlanetId, PlayerEconomy } from '../types/game';
@@ -166,8 +166,19 @@ export function handleSendTeamSupplyIntent(
   planet: PlanetId,
   intent: Extract<PlayerIntent, { type: 'SEND_TEAM_SUPPLY' }>
 ): IntentValidationOutcome {
+  if (!isValidOwnerId(intent.targetPlayerId)) {
+    return { ok: false, reason: 'Ungültiger Empfänger angegeben' };
+  }
+  if (intent.targetPlayerId === owner) {
+    return { ok: false, reason: 'Ressourcen können nicht an dich selbst gesendet werden' };
+  }
+  if (!areAllies(owner, intent.targetPlayerId) || !host.activeSlots.includes(intent.targetPlayerId)) {
+    return { ok: false, reason: 'Ausgewählter Empfänger ist kein gültiger Teamkollege' };
+  }
+
   const res = dispatchTeamSupply(
     owner,
+    intent.targetPlayerId,
     planet,
     intent.cargoKind,
     intent.amount,
@@ -181,16 +192,14 @@ export function handleSendTeamSupplyIntent(
     return { ok: false, reason: res.reason };
   }
   host.notifyOwner(owner, res.reason, 'info');
-  const teammate = getTeammateInActiveSlots(owner, host.activeSlots);
-  if (teammate) {
-    const label = formatSupplyCargoLabel(intent.cargoKind, res.unit?.supply?.amount ?? intent.amount);
-    const pTag = planet === 'earth' ? 'Erde' : 'Mond';
-    host.notifyOwner(
-      teammate,
-      `Verbündeter Versorgungstransporter gestartet (${label} · ${pTag})`,
-      'info'
-    );
-  }
+  const recipient = res.unit?.supply?.recipientOwner ?? intent.targetPlayerId;
+  const label = formatSupplyCargoLabel(intent.cargoKind, res.unit?.supply?.amount ?? intent.amount);
+  const pTag = planet === 'earth' ? 'Erde' : 'Mond';
+  host.notifyOwner(
+    recipient,
+    `Verbündeter Versorgungstransporter gestartet (${label} · ${pTag})`,
+    'info'
+  );
   host.refreshAllFog();
   return { ok: true };
 }

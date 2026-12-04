@@ -79,7 +79,12 @@ export type PlayerIntent =
   | { type: 'LAUNCH_ORBITAL'; transportId: number }
   | { type: 'TOGGLE_AUTO_HE3'; transportId: number }
   | { type: 'SEND_HE3'; transportId?: number; buildingId?: number }
-  | { type: 'SEND_TEAM_SUPPLY'; cargoKind: SupplyCargoKind; amount: number };
+  | {
+      type: 'SEND_TEAM_SUPPLY';
+      targetPlayerId: OwnerId;
+      cargoKind: SupplyCargoKind;
+      amount: number;
+    };
 
 export type ClientMessage =
   | {

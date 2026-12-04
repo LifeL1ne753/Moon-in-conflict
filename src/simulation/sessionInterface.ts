@@ -84,7 +84,7 @@ export interface ISimulationSession {
   switchSelectedUnitsWeaponMode(targetMode?: WeaponDamageMode): void;
   toggleSelectedUnitsStealth(enabled?: boolean): void;
   buyTechUpgrade(upgradeId: TechUpgradeId, buildingId?: number): void;
-  sendTeamSupply?(cargoKind: SupplyCargoKind, amount: number): void;
+  sendTeamSupply?(targetPlayerId: OwnerId, cargoKind: SupplyCargoKind, amount: number): void;
 
   consumeCombatAlarmEvents(): CombatAlarmEvent[];
   isEnemyMoonHqRevealedToPlayer(): boolean;

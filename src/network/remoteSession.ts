@@ -17,7 +17,12 @@ import type { ToastNotifier } from '../simulation/gameSession';
 import { createPlanetWorld, type PlanetWorldState } from '../simulation/matchState';
 import { PlacementPlanner } from '../simulation/placementPlanner';
 import type { ISimulationSession } from '../simulation/sessionInterface';
-import { ALL_OWNERS, createOwnerRecord, mapOwnerToViewerPerspective } from '../simulation/teams';
+import {
+  ALL_OWNERS,
+  createOwnerRecord,
+  mapOwnerToViewerPerspective,
+  unmapOwnerFromViewerPerspective
+} from '../simulation/teams';
 import type {
   BuildingEntity,
   BuildingExtensionId,
@@ -447,8 +452,14 @@ export class RemoteGameSession implements ISimulationSession {
       buildingId
     });
   }
-  sendTeamSupply(cargoKind: SupplyCargoKind, amount: number): void {
-    this.wsClient.sendIntent(this.activePlanet, { type: 'SEND_TEAM_SUPPLY', cargoKind, amount });
+  sendTeamSupply(targetPlayerId: OwnerId, cargoKind: SupplyCargoKind, amount: number): void {
+    const canonicalTarget = unmapOwnerFromViewerPerspective(targetPlayerId, this.localSlot);
+    this.wsClient.sendIntent(this.activePlanet, {
+      type: 'SEND_TEAM_SUPPLY',
+      targetPlayerId: canonicalTarget,
+      cargoKind,
+      amount
+    });
   }
   consumeCombatAlarmEvents(): CombatAlarmEvent[] {
     if (this.pendingCombatAlarms.length === 0) return [];

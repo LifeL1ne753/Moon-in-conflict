@@ -228,6 +228,26 @@ export function mapOwnerToViewerPerspective(owner: OwnerId, viewer: OwnerId): Ow
   return 'opponent';
 }
 
+export function isValidOwnerId(value: unknown): value is OwnerId {
+  return typeof value === 'string' && (ALL_OWNERS as readonly string[]).includes(value);
+}
+
+/**
+ * Inverse Perspektivabbildung: übersetzt eine Client-Perspektiv-OwnerId (`'player'`, `'ally'`, `'ally2'`, ...)
+ * wieder zurück in die kanonische Server-Slot-OwnerId des jeweiligen Zuschauers (`viewer`).
+ */
+export function unmapOwnerFromViewerPerspective(
+  perspectiveOwner: OwnerId,
+  viewer: OwnerId
+): OwnerId {
+  for (const raw of ALL_OWNERS) {
+    if (mapOwnerToViewerPerspective(raw, viewer) === perspectiveOwner) {
+      return raw;
+    }
+  }
+  return perspectiveOwner;
+}
+
 export function createOwnerRecord<T>(factory: (owner: OwnerId) => T): Record<OwnerId, T> {
   return {
     player: factory('player'),
