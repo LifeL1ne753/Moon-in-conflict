@@ -140,12 +140,34 @@
 
       <!-- Top-Right Dock: Minimap + Context Build Menu / Recruitment + Upgrades & Extensions + Selected Units -->
       <div id="top-right-dock">
-        <aside id="minimap-container" class="hud-panel">
-          <canvas id="minimap-canvas" width="220" height="165"></canvas>
-          <div class="minimap-footer">
-            <button id="btn-jump-hq" class="mini-btn" type="button">HQ</button>
-            <button id="btn-jump-center" class="mini-btn" type="button">Zentrum</button>
-            <button id="btn-jump-enemy" class="mini-btn" type="button">Gegner</button>
+        <aside id="minimap-container" class="hud-panel" aria-label="Minimap">
+          <button
+            id="btn-minimap-toggle"
+            class="minimap-toggle-header"
+            type="button"
+            aria-expanded="true"
+            aria-controls="minimap-body"
+            title="Minimap einklappen"
+          >
+            <span class="minimap-header-left">
+              <span class="minimap-title">MINIMAP</span>
+              <span id="minimap-alert-badge" class="minimap-alert-badge hidden">
+                <span class="minimap-alert-dot" aria-hidden="true"></span>
+                <span id="minimap-alert-text">ALARM</span>
+              </span>
+            </span>
+            <span class="minimap-header-right">
+              <span id="minimap-toggle-label" class="minimap-toggle-label">Einklappen</span>
+              <span id="minimap-toggle-chevron" class="minimap-toggle-chevron" aria-hidden="true">▴</span>
+            </span>
+          </button>
+          <div id="minimap-body" class="minimap-body">
+            <canvas id="minimap-canvas" width="220" height="165"></canvas>
+            <div class="minimap-footer">
+              <button id="btn-jump-hq" class="mini-btn" type="button">HQ</button>
+              <button id="btn-jump-center" class="mini-btn" type="button">Zentrum</button>
+              <button id="btn-jump-enemy" class="mini-btn" type="button">Gegner</button>
+            </div>
           </div>
         </aside>
 
@@ -231,13 +253,13 @@
         </div>
       </div>
 
-      <!-- Globaler 30-Sekunden-Countdown gegnerischer Basis-Artillerien -->
+      <!-- Globaler 30-Sekunden-Countdown gegnerischer Superwaffen -->
       <div id="artillery-warning-banner" class="artillery-warning-banner hidden" role="alert" aria-live="assertive"></div>
 
-      <!-- Aktive Zielwahl-Leiste für eigene Basis-Artillerie -->
+      <!-- Aktive Zielwahl-Leiste für eigene Superwaffe -->
       <div id="artillery-target-bar" class="hud-panel artillery-target-bar hidden">
         <div class="placement-status">
-          <div class="placement-title">☢ BASIS-ARTILLERIE · ZIELWAHL AKTIV</div>
+          <div class="placement-title">☢ SUPERWAFFE · ZIELWAHL AKTIV</div>
           <div class="placement-reason reason-valid">Kurzes Tippen/Klicken feuert global (5F Flächenschaden) · Ziehen verschiebt Karte</div>
         </div>
         <button id="btn-artillery-target-cancel" class="hud-btn btn-deselect" type="button">Abbrechen</button>
@@ -475,7 +497,7 @@
           </div>
 
           <footer class="lobby-version-footer" aria-label="Spielversion">
-            Version <span id="lobby-app-version">3.5</span>
+            Version <span id="lobby-app-version">3.6</span>
           </footer>
         </div>
       </section>

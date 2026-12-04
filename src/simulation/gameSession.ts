@@ -112,6 +112,7 @@ export class GameSession implements ISimulationSession {
   readonly isOnline = false;
   readonly matchMode: MatchMode;
   readonly activeSlots: OwnerId[];
+  readonly defeatedOwners = new Set<OwnerId>();
 
   private readonly bots: SkirmishBotAI[];
   private readonly planner = new PlacementPlanner();
@@ -448,7 +449,7 @@ export class GameSession implements ISimulationSession {
   toggleArtilleryTargetMode(buildingId: number): void {
     if (this.artilleryTargetBuildingId === buildingId) {
       this.artilleryTargetBuildingId = null;
-      this.notify('Zielmodus der Basis-Artillerie abgebrochen', 'info');
+      this.notify('Zielmodus der Superwaffe abgebrochen', 'info');
       return;
     }
     const world = this.getActiveWorld();
@@ -458,7 +459,7 @@ export class GameSession implements ISimulationSession {
     if (!b) return;
     const spec = describeBaseArtillery(b);
     if (!spec?.canFire) {
-      this.notify(spec?.lockedReason ?? 'Basis-Artillerie ist noch nicht feuerbereit', 'danger');
+      this.notify(spec?.lockedReason ?? 'Superwaffe ist noch nicht feuerbereit', 'danger');
       return;
     }
     this.planner.cancel();
@@ -492,6 +493,10 @@ export class GameSession implements ISimulationSession {
     );
   }
 
+  isLocalPlayerDefeated(): boolean {
+    return this.defeatedOwners.has('player');
+  }
+
   step(dtSec: number, nowMs: number): void {
     if (this.matchResult) return;
     this.simTimeSec += dtSec;
@@ -511,6 +516,7 @@ export class GameSession implements ISimulationSession {
         selectedBuildingId: this.selectedBuildingId,
         unloadModeTransportId: this.unloadModeTransportId,
         artilleryTargetBuildingId: this.artilleryTargetBuildingId,
+        defeatedOwners: this.defeatedOwners,
         clearSelectedBuilding: () => {
           this.selectedBuildingId = null;
         },
@@ -522,6 +528,18 @@ export class GameSession implements ISimulationSession {
         },
         syncEconomy: (owner) => this.syncEconomy(owner),
         notify: this.notify,
+        onOwnerDefeated: (owner) => {
+          if (owner === 'player') {
+            this.planner.cancel();
+            this.placementSourceBuildingId = null;
+            this.selectedBuildingId = null;
+            this.unloadModeTransportId = null;
+            this.artilleryTargetBuildingId = null;
+            this.clearUnitSelection(this.planets.earth.units);
+            this.clearUnitSelection(this.planets.moon.units);
+          }
+          this.refreshAllFog();
+        },
         onCombatAlarm: (ev) => {
           if (this.pendingCombatAlarms.length < 32) this.pendingCombatAlarms.push(ev);
         }

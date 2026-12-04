@@ -92,5 +92,6 @@ export interface ISimulationSession {
 
   consumeCombatAlarmEvents(): CombatAlarmEvent[];
   isEnemyMoonHqRevealedToPlayer(): boolean;
+  isLocalPlayerDefeated(): boolean;
   step(dtSec: number, nowMs: number): void;
 }

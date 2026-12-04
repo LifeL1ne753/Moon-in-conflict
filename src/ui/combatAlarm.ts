@@ -39,6 +39,10 @@ export class CombatAlarmController {
     });
   }
 
+  isActive(): boolean {
+    return this.visible;
+  }
+
   reset(): void {
     this.zoneCooldowns.clear();
     this.dismiss();

@@ -161,6 +161,7 @@ export interface FilteredMatchSnapshot {
   orbitalMissions: OrbitalTransitMission[];
   revealEnemyMoonHq: boolean;
   revealedEnemyMoonOwners?: OwnerId[];
+  defeatedOwners?: OwnerId[];
   delegatedTeammateActive?: boolean;
   matchResult: MatchResult | null;
   planets: Record<PlanetId, FilteredPlanetSnapshot>;

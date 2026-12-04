@@ -67,6 +67,7 @@ export class AuthoritativeSimulation {
   readonly orbitalMissions: OrbitalTransitMission[] = [];
   readonly stats: MatchStats;
   readonly delegatedTo = new Map<OwnerId, OwnerId>();
+  readonly defeatedOwners = new Set<OwnerId>();
 
   simTimeSec = 0;
   matchResult: MatchResult | null = null;
@@ -121,11 +122,13 @@ export class AuthoritativeSimulation {
         activePlanet: 'earth',
         selectedBuildingId: null,
         unloadModeTransportId: null,
+        defeatedOwners: this.defeatedOwners,
         clearSelectedBuilding: () => {},
         clearUnloadMode: () => {},
         syncEconomy: (owner) => this.syncEconomy(owner),
         notify: () => {},
         notifyOwner: this.callbacks.onNotifyOwner,
+        onOwnerDefeated: () => this.refreshAllFog(),
         onPlanetAlert: this.callbacks.onPlanetAlert
       },
       dtSec,
@@ -201,6 +204,10 @@ export class AuthoritativeSimulation {
     return false;
   }
 
+  isOwnerDefeated(owner: OwnerId): boolean {
+    return this.defeatedOwners.has(owner);
+  }
+
   applyIntent(
     owner: OwnerId,
     planet: PlanetId,
@@ -208,6 +215,9 @@ export class AuthoritativeSimulation {
     nowMs: number
   ): IntentValidationOutcome {
     if (this.matchResult) return { ok: false, reason: 'Match ist bereits beendet' };
+    if (this.defeatedOwners.has(owner)) {
+      return { ok: false, reason: 'Du wurdest besiegt – dein HQ wurde zerstört' };
+    }
     if (planet !== 'earth' && planet !== 'moon') return { ok: false, reason: 'Ungültiger Planet' };
 
     return executeAuthoritativeIntent(

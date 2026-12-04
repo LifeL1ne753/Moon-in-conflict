@@ -388,7 +388,7 @@ export function cmdFireBaseArtillery(
     (b) => b.id === buildingId && b.owner === 'player' && b.type === 'base_artillery'
   );
   if (!building) {
-    host.notify('Basis-Artillerie nicht mehr verfügbar', 'danger');
+    host.notify('Superwaffe nicht mehr verfügbar', 'danger');
     return false;
   }
   const res = fireBaseArtillery(building, targetWorld, world.map, world.artilleryStrikes);

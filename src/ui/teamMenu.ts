@@ -1,6 +1,6 @@
-import { PRODUCTION_BUILDINGS } from '../config';
 import type { TeamColorPreset } from '../config/themes';
 import { getPlanetHe3, getPlanetMetal } from '../simulation/economy';
+import { ownerHasHq } from '../simulation/matchState';
 import {
   findCommandHqOnPlanet,
   TEAM_SUPPLY_CAPACITOR_COST,
@@ -137,9 +137,7 @@ export class TeamMenuController {
     if (!this.isOpen) return;
 
     const activeAllies: AllyAvailability[] = this.allies
-      .filter((ally) =>
-        isAllyActiveInMatch(ally.playerId, earthBuildings, moonBuildings, earthUnits, moonUnits)
-      )
+      .filter((ally) => ownerHasHq(ally.playerId, earthBuildings, moonBuildings))
       .map((ally) => ({
         ally,
         hasValidHq: Boolean(findCommandHqOnPlanet(ally.playerId, activePlanet, activeBuildings))
@@ -275,33 +273,6 @@ export class TeamMenuController {
       })
       .join('');
   }
-}
-
-function isAllyActiveInMatch(
-  allyId: OwnerId,
-  earthBuildings: BuildingEntity[],
-  moonBuildings: BuildingEntity[],
-  earthUnits: UnitEntity[],
-  moonUnits: UnitEntity[]
-): boolean {
-  const hasVitalBuilding = (list: BuildingEntity[]) =>
-    list.some(
-      (b) =>
-        b.owner === allyId &&
-        b.hp > 0 &&
-        (b.type === 'hq' || b.type === 'moon_outpost' || PRODUCTION_BUILDINGS.includes(b.type))
-    );
-  if (hasVitalBuilding(earthBuildings) || hasVitalBuilding(moonBuildings)) return true;
-
-  const hasHqDeployer = (list: UnitEntity[]) =>
-    list.some(
-      (u) =>
-        u.owner === allyId &&
-        u.hp > 0 &&
-        u.type === 'orbital_transporter' &&
-        Boolean(u.orbital?.hasMoonHqKit || u.orbital?.deployingHqSec !== null)
-    );
-  return hasHqDeployer(earthUnits) || hasHqDeployer(moonUnits);
 }
 
 function escapeHtml(text: string): string {

@@ -195,7 +195,7 @@ export function describeBuildingUpgrade(
     effectText =
       nextLevel === 2
         ? `HP ${building.maxHp} → ${nextMaxHp} · Raumhafen & Gebäude St. 2`
-        : `HP ${building.maxHp} → ${nextMaxHp} · Gebäude St. 3`;
+        : `HP ${building.maxHp} → ${nextMaxHp} · Superwaffe & Gebäude St. 3`;
   } else if (building.type === 'wall' && nextLevel === 3) {
     effectText = `HP ${building.maxHp} → ${nextMaxHp} · Schaltet globale Selbstreparatur frei`;
   } else if (building.type === 'reactor') {

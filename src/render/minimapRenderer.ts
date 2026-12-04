@@ -38,6 +38,7 @@ export class MinimapRenderer {
 
   private cachedKey = '';
   private isDragging = false;
+  private collapsed = false;
 
   constructor(canvas: HTMLCanvasElement, map: GameMapData, camera: Camera2D) {
     this.canvas = canvas;
@@ -51,6 +52,17 @@ export class MinimapRenderer {
     this.staticCtx = this.staticCache.getContext('2d')!;
 
     this.attachEvents();
+  }
+
+  setCollapsed(collapsed: boolean): void {
+    this.collapsed = collapsed;
+    if (collapsed) {
+      this.isDragging = false;
+    }
+  }
+
+  isCollapsed(): boolean {
+    return this.collapsed;
   }
 
   setMap(map: GameMapData): void {
@@ -80,6 +92,7 @@ export class MinimapRenderer {
     continent: EarthContinentId = DEFAULT_EARTH_CONTINENT,
     ownerColors?: OwnerColorMap
   ): void {
+    if (this.collapsed) return;
     const colorSig = ownerColors
       ? `${ownerColors.player.id}:${ownerColors.ally.id}:${ownerColors.ally2.id}:${ownerColors.opponent.id}:${ownerColors.opponent2.id}:${ownerColors.opponent3.id}`
       : `${playerColor.id}:${opponentColor.id}`;

@@ -44,14 +44,15 @@ export interface TechCheckResult {
 /**
  * Prüft die Tech-Tree-Voraussetzungen aus src/config/buildings.json auf dem jeweiligen Planeten.
  * Auf dem Mond erfüllt der Mond-Außenposten (`moon_outpost`) die Basis-Voraussetzung `hq`.
- * Prüft zusätzlich `requiresHqLevel` (z. B. HQ Stufe 2 für Raumhafen).
+ * Prüft zusätzlich `requiresHqLevel` (z. B. HQ Stufe 2 für Raumhafen, HQ Stufe 3 für Superwaffe).
  */
 export function checkTechRequirements(
   owner: OwnerId,
   buildingType: BuildingTypeId,
   buildings: BuildingEntity[],
   planet: PlanetId = 'earth',
-  hqTechLevel?: number
+  hqTechLevel?: number,
+  allBuildings?: BuildingEntity[]
 ): TechCheckResult {
   const def = getBuildingDefinition(buildingType);
   const requires = def.requires ?? [];
@@ -71,10 +72,12 @@ export function checkTechRequirements(
   let missingHqLevel: number | undefined;
   if (def.requiresHqLevel && def.requiresHqLevel > 1) {
     let effectiveLevel = hqTechLevel ?? 1;
-    for (const b of buildings) {
+    const hqScanList = allBuildings ?? buildings;
+    for (const b of hqScanList) {
       if (
         b.owner === owner &&
         b.status === 'completed' &&
+        b.hp > 0 &&
         (b.type === 'hq' || b.type === 'moon_outpost') &&
         (b.level ?? 1) > effectiveLevel
       ) {
@@ -159,7 +162,8 @@ export function validateBuildingPlacement(
     buildingType,
     buildings,
     map.planet,
-    economy.hqTechLevel
+    economy.hqTechLevel,
+    allBuildings
   );
   if (!tech.unlocked) {
     const parts: string[] = [];
@@ -183,7 +187,7 @@ export function validateBuildingPlacement(
     const maxArtillery = getBaseArtilleryConfig().maxPerPlayer;
     const currentArtillery = countBaseArtilleryForOwner(owner, allBuildings ?? buildings);
     if (currentArtillery >= maxArtillery) {
-      return fail(`Limit erreicht (max. ${maxArtillery} Basis-Artillerie gleichzeitig)`);
+      return fail(`Limit erreicht (max. ${maxArtillery} Superwaffe gleichzeitig)`);
     }
   }
 

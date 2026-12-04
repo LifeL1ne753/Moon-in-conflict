@@ -7,7 +7,7 @@ import { formatTimerMMSS } from '../simulation/reactorAndTurretMechanics';
 import type { ArtilleryStrike, BuildingEntity, PlanetId } from '../types/game';
 
 /**
- * Rendert den Abschuss-Bereich samt Lade-/Cooldown-Anzeige für die eigene Basis-Artillerie
+ * Rendert den Abschuss-Bereich samt Lade-/Cooldown-Anzeige für die eigene Superwaffe
  * direkt im Gebäudemenü unter der Minimap.
  */
 export function renderBaseArtilleryMenuSection(
@@ -81,7 +81,7 @@ export function renderBaseArtilleryMenuSection(
 }
 
 /**
- * Steuert den globalen 30-Sekunden-Warn-Countdown gegnerischer Basis-Artillerien im HUD
+ * Steuert den globalen 30-Sekunden-Warn-Countdown gegnerischer Superwaffen im HUD
  * sowie die Zielmodus-Bestätigungsleiste am unteren Bildschirmrand.
  */
 export class ArtilleryHudController {
@@ -95,6 +95,7 @@ export class ArtilleryHudController {
   private readonly onJumpToWarning: (planet: PlanetId, x: number, y: number) => void;
   private lastWarningKey = '';
   private lastTargetActive = false;
+  private activeWarningCount = 0;
 
   constructor(
     onJumpToWarning: (planet: PlanetId, x: number, y: number) => void,
@@ -102,6 +103,10 @@ export class ArtilleryHudController {
   ) {
     this.onJumpToWarning = onJumpToWarning;
     this.btnCancelTarget.addEventListener('click', () => onCancelTargetMode());
+  }
+
+  hasActiveWarning(): boolean {
+    return this.activeWarningCount > 0;
   }
 
   sync(
@@ -128,6 +133,7 @@ export class ArtilleryHudController {
       earthStrikes,
       moonStrikes
     );
+    this.activeWarningCount = warnings.length;
 
     const key = warnings
       .map((w) => `${w.buildingId}:${w.planet}:${w.phase}:${Math.ceil(w.remainingSec)}`)
@@ -151,6 +157,7 @@ export class ArtilleryHudController {
   reset(): void {
     this.lastWarningKey = '';
     this.lastTargetActive = false;
+    this.activeWarningCount = 0;
     this.warningBanner.classList.add('hidden');
     this.warningBanner.innerHTML = '';
     this.targetBar.classList.add('hidden');
@@ -167,11 +174,11 @@ export class ArtilleryHudController {
         : 'artillery-warning-chip';
 
     if (w.phase === 'incoming') {
-      btn.textContent = `☢ EINSCHLAG (${pLabel}) IN ${Math.max(1, Math.ceil(w.remainingSec))}s!`;
+      btn.textContent = `☢ SUPERWAFFE · EINSCHLAG (${pLabel}) IN ${Math.max(1, Math.ceil(w.remainingSec))}s!`;
     } else if (w.phase === 'ready') {
-      btn.textContent = `☢ FEINDLICHE BASIS-ARTILLERIE (${pLabel}) FEUERBEREIT!`;
+      btn.textContent = `☢ FEINDLICHE SUPERWAFFE (${pLabel}) FEUERBEREIT!`;
     } else {
-      btn.textContent = `☢ FEIND-ARTILLERIE (${pLabel}) BEREIT IN ${Math.max(1, Math.ceil(w.remainingSec))}s`;
+      btn.textContent = `☢ FEINDLICHE SUPERWAFFE (${pLabel}) BEREIT IN ${Math.max(1, Math.ceil(w.remainingSec))}s`;
     }
     btn.title = 'Klicken, um zur Position zu springen';
     btn.addEventListener('click', () => this.onJumpToWarning(w.planet, w.x, w.y));

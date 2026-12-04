@@ -36,6 +36,7 @@ import { BuildingUpgradePanelController } from './buildingUpgradePanel';
 import { CombatAlarmController } from './combatAlarm';
 import { FullscreenController } from './fullscreen';
 import { HudOverlayController } from './hudOverlays';
+import { MinimapCollapseController } from './minimapCollapse';
 import { RecruitmentPanelController } from './recruitmentPanel';
 import { SelectedUnitsPanelController } from './selectedUnitsPanel';
 import { TeamMenuController, type TeamSupplyAllyInfo } from './teamMenu';
@@ -66,6 +67,7 @@ export interface HudCallbacks extends UnitContextCallbacks, BuildingContextCallb
   onBackToMenu: () => void;
   onLeaveMatch: () => void;
   onRetryReconnect: () => void;
+  onMinimapCollapsedChange?: (collapsed: boolean) => void;
 }
 
 export class HudController {
@@ -76,6 +78,7 @@ export class HudController {
   private readonly selectedUnitsPanel: SelectedUnitsPanelController;
   private readonly combatAlarm: CombatAlarmController;
   private readonly artilleryHud: ArtilleryHudController;
+  private readonly minimapCollapse: MinimapCollapseController;
   private readonly teamMenu: TeamMenuController;
 
   private readonly btnPlanetEarth = document.getElementById('btn-planet-earth') as HTMLButtonElement;
@@ -126,6 +129,7 @@ export class HudController {
 
   private activePlanetCache: PlanetId = 'earth';
   private hasAllyInMatch = false;
+  private hasPlanetAttackAlert = false;
   private lassoPointerId: number | null = null;
   private lastZoomText = '';
   private lastScoreValue = -1;
@@ -147,6 +151,9 @@ export class HudController {
     this.artilleryHud = new ArtilleryHudController(
       (p, x, y) => callbacks.onJumpToCombat(p, x, y),
       () => callbacks.onDeselect()
+    );
+    this.minimapCollapse = new MinimapCollapseController((collapsed) =>
+      callbacks.onMinimapCollapsedChange?.(collapsed)
     );
     this.teamMenu = new TeamMenuController(
       (targetPlayerId, kind, amount) => callbacks.onSendTeamSupply(targetPlayerId, kind, amount),
@@ -277,11 +284,18 @@ export class HudController {
     nowMs: number
   ): void {
     this.combatAlarm.sync(events, activePlanet, camera, nowMs);
+    this.syncMinimapAlertBadge();
   }
 
   resetCombatAlarm(): void {
     this.combatAlarm.reset();
     this.artilleryHud.reset();
+    this.hasPlanetAttackAlert = false;
+    this.syncMinimapAlertBadge();
+  }
+
+  setMinimapCollapsed(collapsed: boolean): void {
+    this.minimapCollapse.setCollapsed(collapsed);
   }
 
   updateScore(score: number): void {
@@ -309,6 +323,18 @@ export class HudController {
       moonStrikes,
       targetModeActive
     );
+    this.syncMinimapAlertBadge();
+  }
+
+  private syncMinimapAlertBadge(): void {
+    const label = this.artilleryHud.hasActiveWarning()
+      ? '☢ ALARM'
+      : this.combatAlarm.isActive()
+        ? 'GEFECHT'
+        : this.hasPlanetAttackAlert
+          ? 'ANGRIFF'
+          : null;
+    this.minimapCollapse.syncAlert(label);
   }
 
   setZoomPercent(zoom: number): void {
@@ -328,6 +354,9 @@ export class HudController {
     this.btnPlanetMoon.classList.toggle('active', activePlanet === 'moon');
     this.alertDotEarth.classList.toggle('hidden', alerts.earth === null);
     this.alertDotMoon.classList.toggle('hidden', alerts.moon === null);
+    this.hasPlanetAttackAlert =
+      alerts.earth?.kind === 'attack' || alerts.moon?.kind === 'attack';
+    this.syncMinimapAlertBadge();
 
     const playerMissions = missions.filter((m) => m.unit.owner === 'player');
     if (playerMissions.length === 0) {

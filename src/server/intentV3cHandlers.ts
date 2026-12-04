@@ -169,7 +169,7 @@ export function handleFireBaseArtilleryIntent(
     (b) => b.id === intent.buildingId && b.owner === owner && b.type === 'base_artillery'
   );
   if (!building) {
-    return { ok: false, reason: 'Basis-Artillerie nicht gefunden' };
+    return { ok: false, reason: 'Superwaffe nicht gefunden' };
   }
 
   const res = fireBaseArtillery(building, intent.target, world.map, world.artilleryStrikes);
@@ -181,7 +181,7 @@ export function handleFireBaseArtilleryIntent(
     if (areEnemies(slot, owner)) {
       host.notifyOwner(
         slot,
-        `ALARM: Feindliche Basis-Artillerie (${pTag}) abgefeuert! Einschlag steht bevor!`,
+        `ALARM: Feindliche Superwaffe (${pTag}) abgefeuert! Einschlag steht bevor!`,
         'danger'
       );
     }

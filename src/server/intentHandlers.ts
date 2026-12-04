@@ -169,7 +169,7 @@ export function executeAuthoritativeIntent(
           if (areEnemies(slot, owner)) {
             host.notifyOwner(
               slot,
-              `Warnung: Gegner errichtet Basis-Artillerie (${pTag})!`,
+              `Warnung: Gegner errichtet Superwaffe (${pTag})!`,
               'danger'
             );
           }

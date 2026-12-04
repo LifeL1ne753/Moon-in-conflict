@@ -1,6 +1,6 @@
 # Moon in Conflict – 01: Grundlegendes Spielkonzept & Rahmenbedingungen (V0_1)
 
-> **Dokumenten-Status:** Abgeglichene Gesamtfassung `V0_1` + **Patch 5 (Version 3.5)** (Spielfeld `$200 \times 150$` bis `$300 \times 300$`, HQ `$5 \times 5$` mit Sichtweite `$16$`, Raumhafen `$6 \times 6$`, HQ-Bauquadrat `$41 \times 41$`, Radar-Außenposten `$12 \times 12$` auf Erde [max. 3] & Mond [max. 1], Zentrums-Sperrzone `$20 \times 20$`, Ressource **`Fe`** & Energie in **`MW`**, Gruppengeschwindigkeit im Verband, `2×`-Punktesystem, Best-of-5-Online-Bestenliste & Superwaffe **Basis-Artillerie**)
+> **Dokumenten-Status:** Abgeglichene Gesamtfassung `V0_1` + **Patch 6 (Version 3.6)** (Spielfeld `$200 \times 150$` bis `$300 \times 300$`, HQ `$5 \times 5$` mit Sichtweite `$16$`, Raumhafen `$6 \times 6$`, HQ-Bauquadrat `$41 \times 41$`, Radar-Außenposten `$12 \times 12$` auf Erde [max. 3] & Mond [max. 1], Zentrums-Sperrzone `$20 \times 20$`, Ressource **`Fe`** & Energie in **`MW`**, Gruppengeschwindigkeit im Verband, `2×`-Punktesystem, Best-of-5-Online-Bestenliste, **Superwaffe** `base_artillery` ab HQ Stufe 3, einklappbare Minimap & absolutes HQ-Siegkriterium)
 > **Zugehörige Dokumente der V0_1-Suite:**
 > * `01_Spielkonzept_und_Rahmenbedingungen_V0_1.md` *(dieses Dokument)*
 > * `02_Truppenauflistung_und_Werte_V0_1.md`
@@ -56,8 +56,10 @@ Da die **irdischen** Energieressourcen nahezu erschöpft sind, entbrennt ein glo
 * **Spielerfarben:** Jeder besetzte Slot erhält eine exklusive Farbe aus **4 festen Farb-Presets** (*Taktik-Cyan*, *Signal-Karmesin*, *Solar-Amber*, *Plasma-Violett*) – jede Farbe ist pro Match nur **einmal** wählbar.
 * **Startbedingungen:** Alle Teilnehmer starten mit `$30$` Feldern Randabstand, `$1.000\text{ Fe}$` auf der Erde und identischem Laufweg zu ihrer nahen Startquelle.
 
-### 3.2 Siegbedingung, Punktesystem & Best-of-5-Dashboard (Patch 5 / V3.5)
-* Ein Spieler bzw. ein Team gewinnt das Match, sobald **alle Hauptquartiere (`hq`), Mond-Außenposten (`moon_outpost`) und Produktionsgebäude** der gesamten Gegenseite zerstört wurden.
+### 3.2 Siegbedingung, Punktesystem & Best-of-5-Dashboard (Patch 6 / V3.6)
+* **Absolutes HQ-Siegkriterium (keine Abhängigkeit von verbleibenden Produktionsgebäuden):**
+  * Sobald ein Spieler kein HQ (`hq` oder `moon_outpost`) mehr besitzt, gilt dieser Spieler **sofort als besiegt** (im Team-Match scheidet er samt verbleibender Gebäude/Einheiten sofort aus).
+  * Sobald **alle gegnerischen HQs** zerstört sind und das eigene Team noch mindestens ein HQ besitzt, gewinnt das Team mit dem verbleibenden HQ **sofort das Match**.
 * **Matchweite Punktewertung (`2×`-Ganzzahlskalierung):**
   * Zerstörte gegnerische **Mauer (`wall`)**: **`1` Punkt** (`0,5` Basis)
   * Zerstörte gegnerische **Einheit**: **`2` Punkte** (`1,0` Basis)
@@ -84,7 +86,7 @@ Da die **irdischen** Energieressourcen nahezu erschöpft sind, entbrennt ein glo
    * In Radar-Außenposten dürfen neben **Metall-Raffinerien** auch **Schutzmauern** und **Geschütztürme** errichtet werden (keine Kraftwerke/Produktionsgebäude), sodass befestigte Vorposten entstehen, die dennoch auf das Erd-Stromnetz und mobile Truppen angewiesen sind.
 3. **Phase 3 – Mond-Expansion, $^3\text{He}$-Logistik & Eskalation *(Ausbaustufe / Meilenstein 3)*:**
    * Bau des **Raumhafens**, Start eines **Orbital-Transporters** mit **Mond-Außenposten-Kit** zur Mondkarte und Errichtung einer Mondbasis (**max. 1 Mond-Außenposten gleichzeitig pro Spieler**) mit eigenem Stromnetz und **$^3\text{He}$-Extraktoren & Frachtkatapulten**.
-   * Rücktransport von $^3\text{He}$ zur Erde für den **Fusionsreaktor-Boost** (`+25 %` Reaktor-Energie, `+30 %` Turm-Feuerrate, `+25 %` Turm-Schadensreduktion) bis zur Zerstörung aller gegnerischen HQs, Mond-Außenposten und Produktionsgebäude.
+   * Rücktransport von $^3\text{He}$ zur Erde für den **Fusionsreaktor-Boost** (`+25 %` Reaktor-Energie, `+30 %` Turm-Feuerrate, `+25 %` Turm-Schadensreduktion) bis zur Zerstörung aller gegnerischen HQs (`hq` / `moon_outpost`).
 
 ---
 

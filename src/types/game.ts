@@ -494,6 +494,7 @@ export interface MatchStats {
 export interface MatchResult {
   winner: OwnerId;
   winnerTeam?: TeamId;
+  endCause?: 'hq_destroyed' | 'forfeit' | 'disconnect';
   reason: string;
   stats: MatchStats;
 }

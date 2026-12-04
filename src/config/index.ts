@@ -188,7 +188,7 @@ export const BUILDING_DISPLAY_NAMES: Record<BuildingTypeId, string> = {
   spaceport: 'Raumhafen',
   he3_extractor: '³He-Extraktor',
   fusion_reactor: 'Labor',
-  base_artillery: 'Basis-Artillerie'
+  base_artillery: 'Superwaffe'
 };
 
 export const BUILDING_SHORT_NAMES: Record<BuildingTypeId, string> = {
@@ -207,7 +207,7 @@ export const BUILDING_SHORT_NAMES: Record<BuildingTypeId, string> = {
   spaceport: 'Raumhafen',
   he3_extractor: '³He-Extr.',
   fusion_reactor: 'Labor',
-  base_artillery: 'Basis-Art.'
+  base_artillery: 'Superwaffe'
 };
 
 /** Reihenfolge aller auf der Erde baubaren Gebäude aus src/config/buildings.json */

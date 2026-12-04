@@ -296,6 +296,13 @@ export class MatchRoom {
 
   handleCommand(seat: RoomSeat, planet: PlanetId, intent: PlayerIntent): void {
     if (this.status !== 'in_match' || !this.sim) return;
+    if (this.sim.isOwnerDefeated(seat.slot)) {
+      this.sendToSeat(seat, {
+        type: 'COMMAND_REJECTED',
+        reason: 'Du wurdest besiegt – dein HQ wurde zerstört'
+      });
+      return;
+    }
     if (this.paused) {
       this.sendToSeat(seat, {
         type: 'COMMAND_REJECTED',
@@ -337,7 +344,12 @@ export class MatchRoom {
       return;
     }
 
-    if (this.status === 'in_match' && this.sim && !this.sim.matchResult) {
+    if (
+      this.status === 'in_match' &&
+      this.sim &&
+      !this.sim.matchResult &&
+      !this.sim.isOwnerDefeated(seat.slot)
+    ) {
       this.paused = true;
       if (this.disconnectedSlot === null) {
         this.disconnectedSlot = seat.slot;

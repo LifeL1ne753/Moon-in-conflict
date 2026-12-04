@@ -1,4 +1,3 @@
-import { PRODUCTION_BUILDINGS } from '../config';
 import { DEFAULT_EARTH_CONTINENT, type EarthContinentId } from '../config/themes';
 import { generateGameMap } from '../map/mapGenerator';
 import { generateMoonMapForContinent } from '../map/moonMapGenerator';
@@ -14,14 +13,16 @@ import type {
   MatchMode,
   MatchResult,
   MatchStats,
+  OrbitalTransitMission,
   OwnerId,
   PlanetId,
   TargetFeedback,
   TeamId,
   UnitEntity
 } from '../types/game';
-import { createInitialHqBuildings } from './buildings';
+import { cleanupDestroyedBuilding, createInitialHqBuildings } from './buildingLifecycle';
 import { createFogOfWarState } from './fogOfWar';
+import { cleanupHarvesterFromDeposits } from './harvesterRouting';
 import { SpatialUnitSeparator } from './spatialGrid';
 import { areEnemies, createOwnerRecord, getActiveOwners, getTeamOfOwner } from './teams';
 
@@ -125,9 +126,141 @@ export function awardBuildingKillScore(
   return pts;
 }
 
+export function isHqBuilding(building: Pick<BuildingEntity, 'type'>): boolean {
+  return building.type === 'hq' || building.type === 'moon_outpost';
+}
+
 /**
- * Prüft Team-Sieg-/Niederlage-Bedingung über beide Planeten (Erde & Mond):
- * Ein Match endet, sobald alle HQs (`hq`, `moon_outpost`) UND Produktionsgebäude eines gesamten Teams zerstört wurden.
+ * Prüft, ob ein Spieler noch mindestens ein intaktes HQ (`hq` oder `moon_outpost`) besitzt.
+ * Sobald ein Spieler kein HQ mehr besitzt, gilt er sofort als besiegt.
+ */
+export function ownerHasHq(
+  owner: OwnerId,
+  earthBuildings: readonly BuildingEntity[],
+  moonBuildings: readonly BuildingEntity[],
+  includeDelegatedOriginal = false
+): boolean {
+  const check = (list: readonly BuildingEntity[]) =>
+    list.some(
+      (b) =>
+        (b.owner === owner || (includeDelegatedOriginal && b.originalOwner === owner)) &&
+        b.hp > 0 &&
+        isHqBuilding(b)
+    );
+  return check(earthBuildings) || check(moonBuildings);
+}
+
+/**
+ * Prüft, ob ein Team noch mindestens ein intaktes HQ (`hq` oder `moon_outpost`) besitzt.
+ */
+export function teamHasHq(
+  team: TeamId,
+  activeOwners: readonly OwnerId[],
+  earthBuildings: readonly BuildingEntity[],
+  moonBuildings: readonly BuildingEntity[]
+): boolean {
+  const members = activeOwners.filter((o) => getTeamOfOwner(o) === team);
+  const check = (list: readonly BuildingEntity[]) =>
+    list.some((b) => members.includes(b.owner) && b.hp > 0 && isHqBuilding(b));
+  return check(earthBuildings) || check(moonBuildings);
+}
+
+/**
+ * Liefert alle aktiven Spieler ohne verbleibendes HQ (sofort besiegt).
+ */
+export function getDefeatedOwners(
+  activeOwners: readonly OwnerId[],
+  earthBuildings: readonly BuildingEntity[],
+  moonBuildings: readonly BuildingEntity[],
+  includeDelegatedOriginal = true
+): OwnerId[] {
+  return activeOwners.filter(
+    (owner) => !ownerHasHq(owner, earthBuildings, moonBuildings, includeDelegatedOriginal)
+  );
+}
+
+export interface DefeatCleanupHooks {
+  selectedBuildingId: number | null;
+  unloadModeTransportId: number | null;
+  artilleryTargetBuildingId?: number | null;
+  clearSelectedBuilding: () => void;
+  clearUnloadMode: () => void;
+  clearArtilleryTargetMode?: () => void;
+  syncEconomy: (owner: OwnerId) => void;
+}
+
+/**
+ * Entfernt bei Ausscheiden eines Spielers (Verlust des letzten HQ im Team-Match) sofort
+ * sämtliche verbleibenden Gebäude, Bauzonen, Einheiten und Orbital-Missionen dieses Spielers.
+ */
+export function eliminateDefeatedOwnerAssets(
+  owner: OwnerId,
+  planets: Record<PlanetId, PlanetWorldState>,
+  orbitalMissions: OrbitalTransitMission[],
+  nowMs: number,
+  hooks?: DefeatCleanupHooks
+): void {
+  for (const world of [planets.earth, planets.moon]) {
+    const ts = world.map.tileSize;
+    for (let i = world.buildings.length - 1; i >= 0; i--) {
+      const b = world.buildings[i];
+      if (b.owner !== owner) continue;
+      if (hooks?.selectedBuildingId === b.id) hooks.clearSelectedBuilding();
+      if (hooks?.artilleryTargetBuildingId === b.id) hooks.clearArtilleryTargetMode?.();
+      cleanupDestroyedBuilding(b, world.map);
+      world.explosions.push({
+        x: (b.topLeft.tx + b.widthTiles * 0.5) * ts,
+        y: (b.topLeft.ty + b.heightTiles * 0.5) * ts,
+        radius: Math.max(b.widthTiles, b.heightTiles) * ts * 0.55,
+        color: '#F97316',
+        createdAt: nowMs,
+        durationMs: 650,
+        kind: 'building'
+      });
+      world.buildings.splice(i, 1);
+    }
+
+    for (let z = world.map.zones.length - 1; z >= 0; z--) {
+      if (world.map.zones[z].owner === owner) {
+        world.map.zones.splice(z, 1);
+      }
+    }
+
+    for (let i = world.units.length - 1; i >= 0; i--) {
+      const u = world.units[i];
+      if (u.owner !== owner) continue;
+      if (hooks?.unloadModeTransportId === u.id) hooks.clearUnloadMode();
+      if (u.type === 'ore_harvester') {
+        cleanupHarvesterFromDeposits(u.id, world.map);
+      }
+      world.explosions.push({
+        x: u.x,
+        y: u.y,
+        radius: 18,
+        color: '#FB923C',
+        createdAt: nowMs,
+        durationMs: 420,
+        kind: 'unit'
+      });
+      world.units.splice(i, 1);
+    }
+
+    world.fog[owner].dirty = true;
+  }
+
+  for (let i = orbitalMissions.length - 1; i >= 0; i--) {
+    if (orbitalMissions[i].unit.owner === owner) {
+      orbitalMissions.splice(i, 1);
+    }
+  }
+
+  hooks?.syncEconomy(owner);
+}
+
+/**
+ * Prüft das absolute HQ-Siegkriterium über beide Planeten (Erde & Mond):
+ * Ausschließlich die Zerstörung der HQs (`hq`, `moon_outpost`) entscheidet – keine Abhängigkeit
+ * von verbleibenden Produktionsgebäuden.
  */
 export function evaluateMatchResult(
   earthBuildings: BuildingEntity[],
@@ -137,40 +270,44 @@ export function evaluateMatchResult(
   activeSlots?: readonly OwnerId[]
 ): MatchResult | null {
   const active = getActiveOwners(mode, activeSlots);
-  const teamHasVitalStructures = (team: TeamId): boolean => {
-    const members = active.filter((o) => getTeamOfOwner(o) === team);
-    const check = (list: BuildingEntity[]) =>
-      list.some(
-        (b) =>
-          members.includes(b.owner) &&
-          b.hp > 0 &&
-          (b.type === 'hq' || b.type === 'moon_outpost' || PRODUCTION_BUILDINGS.includes(b.type))
-      );
-    return check(earthBuildings) || check(moonBuildings);
-  };
+  const leftHasHq = teamHasHq('teamLeft', active, earthBuildings, moonBuildings);
+  const rightHasHq = teamHasHq('teamRight', active, earthBuildings, moonBuildings);
 
-  const leftAlive = teamHasVitalStructures('teamLeft');
-  const rightAlive = teamHasVitalStructures('teamRight');
-
-  if (!rightAlive) {
+  if (!rightHasHq && leftHasHq) {
     return {
       winner: 'player',
       winnerTeam: 'teamLeft',
+      endCause: 'hq_destroyed',
       reason:
         active.length > 2
-          ? 'Alle HQs, Mond-Außenposten und Produktionsgebäude von Team Rechts wurden zerstört.'
-          : 'Alle feindlichen Hauptquartiere, Mond-Außenposten und Produktionsgebäude wurden zerstört.',
+          ? 'Alle gegnerischen HQs (Team Rechts) wurden zerstört.'
+          : 'Das gegnerische HQ wurde zerstört.',
       stats: cloneStats(stats)
     };
   }
-  if (!leftAlive) {
+  if (!leftHasHq && rightHasHq) {
     return {
       winner: 'opponent',
       winnerTeam: 'teamRight',
+      endCause: 'hq_destroyed',
       reason:
         active.length > 2
-          ? 'Alle HQs, Mond-Außenposten und Produktionsgebäude von Team Links wurden zerstört.'
-          : 'Alle eigenen Hauptquartiere, Mond-Außenposten und Produktionsgebäude wurden zerstört.',
+          ? 'Alle eigenen HQs (Team Links) wurden zerstört.'
+          : 'Dein HQ wurde zerstört.',
+      stats: cloneStats(stats)
+    };
+  }
+  if (!leftHasHq && !rightHasHq) {
+    const sumTeamScore = (team: TeamId) =>
+      active
+        .filter((o) => getTeamOfOwner(o) === team)
+        .reduce((acc, o) => acc + (stats.scores[o] ?? 0), 0);
+    const leftWins = sumTeamScore('teamLeft') >= sumTeamScore('teamRight');
+    return {
+      winner: leftWins ? 'player' : 'opponent',
+      winnerTeam: leftWins ? 'teamLeft' : 'teamRight',
+      endCause: 'hq_destroyed',
+      reason: 'Beide Seiten verloren gleichzeitig ihr letztes HQ – Entscheidung nach Punktzahl.',
       stats: cloneStats(stats)
     };
   }

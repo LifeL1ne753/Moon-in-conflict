@@ -156,12 +156,12 @@ export class BuildingUpgradePanelController {
     if (key === this.lastKey) return;
     this.lastKey = key;
 
-    // Reiter 1: Gebäude-Upgrades (Stufe 1–3, Basis-Artillerie-Abschuss, Turm-Modus, Reaktor-Overclocking)
+    // Reiter 1: Gebäude-Upgrades (Stufe 1–3, Superwaffe-Abschuss, Turm-Modus, Reaktor-Overclocking)
     this.upgradePanel.classList.remove('hidden');
     this.upgradeTitle.textContent = isCommandBaseType(building.type)
       ? 'HQ-UPGRADES'
       : building.type === 'base_artillery'
-        ? 'BASIS-ARTILLERIE'
+        ? 'SUPERWAFFE'
         : building.type === 'reactor'
           ? 'REAKTOR-UPGRADES'
           : turretSwitch

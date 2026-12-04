@@ -1,6 +1,6 @@
 # Moon in Conflict – 04: Anforderungen an Bedienung & Steuerung (V0_1)
 
-> **Dokumenten-Status:** Vollständig abgeglichene Fassung `V0_1` (Mobile-First- & PC-Spezifikation inklusive Radar-Außenposten-Vorschau, autonomem Erzsammler, Raffinerie-Toggle, Gebäude-Abriss und 2-Stufen-Fog-of-War)
+> **Dokumenten-Status:** Vollständig abgeglichene Fassung `V0_1` + **Patch 6 (Version 3.6)** (Mobile-First- & PC-Spezifikation inklusive einklappbarer Minimap, Superwaffen-Zielwahl ab HQ Stufe 3, Radar-Außenposten-Vorschau, autonomem Erzsammler, Raffinerie-Toggle, Gebäude-Abriss und Fog-of-War)
 > **Leitprinzip:** Die Steuerung ist vorrangig für **Touchscreens (Smartphone & Tablet)** optimiert, funktioniert aber nahtlos mit **Maus & Tastatur am PC**. Versehentliche Bewegungsbefehle beim Verschieben der Karte oder versehentliches Abwählen von Truppen müssen durch klare Eingaberegeln ausgeschlossen sein.
 
 ---
@@ -19,7 +19,7 @@
 | **Basisbau & einheitliche Vorschau (V1.2B)** | Gebäude im Baumenü wählen, Position tippen & über **„Bauen“** bestätigen | Gebäude im Baumenü wählen, Position klicken & über **„Bauen“** (`Enter`) bestätigen | **Jedes** baubare Gebäude auf Erde und Mond zeigt vor der Bestätigung eine klare Raster-Vorschau (Grün = gültig, Rot = blockiert) inkl. Bauzonen- und Reichweiten-Indikatoren (Turm-Reichweite, Radar-Sicht/Einheitenradius, ³He-Adern, Raffinerie-Erzlinie `0/3`–`3/3`). **Schutzmauer (L-Winkel):** 1. Tippen = Startpunkt, 2. Tippen = Endpunkt für lückenlose Linie / L-Winkel inkl. Knick-Toggle (`H→V` / `V→H`, Taste `R`), Gesamtkosten (`40 M × gültige Segmente`) und gemeinsamer BFS-Durchgangsprüfung. |
 | **Planetenwechsel (Erde ↔ Mond)** *(Mond-Ausbaustufe)* | Prominenter Toggle-Button oder Slider am Bildschirmrand | Toggle-Button / Slider *(optional Hotkey `TAB`)* | Sofortiger Wechsel zwischen Erdkarte und Mondkarte ohne Ladezeit. |
 | **Truppentransporter (Buggy / Dropship / Orbital)** | Infanterie/Truppen wählen & kurz auf eigenen Transporter tippen (Einsteigen); Ausladen-Button im HUD + Zielpunkt tippen | Identisch per Linksklick | Klares Icon am Transporter zeigt aktuelle Belegung (z. B. `4/4`). |
-| **Basis-Artillerie Zielwahl (Patch 5 / V3.5)** | Basis-Artillerie wählen → im Gebäudemenü unter der Minimap **„Ziel wählen & Abfeuern“** antippen → kurzes Tippen auf globales Ziel | Identisch per kurzem Linksklick | Ziehen mit Finger oder linker Maustaste verschiebt die Karte weiterhin konfliktfrei; `ESC` oder „Abbrechen“ beendet den Zielmodus. |
+| **Superwaffe Zielwahl (Patch 5/6 · V3.6)** | Superwaffe (ab HQ Stufe 3) wählen → im Gebäudemenü unter der Minimap **„Ziel wählen & Abfeuern“** antippen → kurzes Tippen auf globales Ziel | Identisch per kurzem Linksklick | Ziehen mit Finger oder linker Maustaste verschiebt die Karte weiterhin konfliktfrei; `ESC` oder „Abbrechen“ beendet den Zielmodus. |
 
 ---
 
@@ -51,9 +51,10 @@
    * **Minimap-Schnellsprung-Buttons & Team-Menü (V2.1):**
      * Im reinen `1v1` (und beim Solo-Spieler im `1v2` ohne Verbündeten): **`HQ`**, **`Zentrum`** und **`Gegner`**.
      * Bei vorhandenem Verbündeten (`2v2` / `2v1`): **`HQ`**, **`Team`** (ersetzt `Zentrum`, kein doppelter Topbar-Button; öffnet Team-Logistik für `200`/`500 Fe`, `50`/`100 ³He`, `+40 MW` Kondensator) und **`Verb. HQ`** (ersetzt `Gegner`, fokussiert das verbündete HQ inkl. Planetenwechsel; fällt ohne verbündetes HQ auf `Zentrum` zurück).
-   * **Karten-Werkzeuge & Status (V3.5):** Raster ein-/ausblenden, Zoom-Steuerung, **Vollbild-Toggle & PWA-Unterstützung**, **3D-Orbit-Ansicht**, **eigene Match-Punktzahl (`PKT`)**, **globaler 30-Sekunden-Countdown gegnerischer Basis-Artillerien** (klickbar zum Kamerasprung) sowie **Off-Screen-Gefechtsalarm** mit Sprungbutton.
-2. **Interaktive Minimap & Rekrutierungs-Dock (oben rechts – V1.2A):**
-   * Zeigt das gesamte `$200 \times 150$`-Schlachtfeld mit Fog-of-War, Bergen, 3-Stufen-Erzquellen, Sperrzone, Bauzonen (`$41 \times 41$` & `$12 \times 12$`), eigenen Gebäuden/Einheiten, aufgeklärten Gegnern und dem weißen Rahmen des aktuellen Kamera-Ausschnitts.
+   * **Karten-Werkzeuge & Status (V3.6):** Raster ein-/ausblenden, Zoom-Steuerung, **Vollbild-Toggle & PWA-Unterstützung**, **3D-Orbit-Ansicht**, **eigene Match-Punktzahl (`PKT`)**, **globaler 30-Sekunden-Countdown gegnerischer Superwaffen** (klickbar zum Kamerasprung) sowie **Off-Screen-Gefechtsalarm** mit Sprungbutton.
+2. **Interaktive, einklappbare Minimap & Rekrutierungs-Dock (oben rechts – V3.6):**
+   * Über eine touch-freundliche **Ein-/Ausklapp-Schaltfläche** direkt im Minimap-Kopf lässt sich die Minimap im aktiven Match jederzeit einklappen, um mehr Spielfläche und Platz für das darunterliegende Gebäudemenü freizugeben. Aktive Alarm-/Angriffs- und Superwaffen-Hinweise bleiben sowohl über die HUD-Warnleisten als auch über das pulsierende Alarm-Badge am eingeklappten Minimap-Kopf sichtbar.
+   * Im ausgeklappten Zustand zeigt sie das gesamte Schlachtfeld mit Fog-of-War, Bergen, 3-Stufen-Erzquellen, Sperrzone, Bauzonen (`$41 \times 41$` & `$12 \times 12$`), eigenen Gebäuden/Einheiten, aufgeklärten Gegnern und dem weißen Rahmen des aktuellen Kamera-Ausschnitts.
    * Direkt unter der Minimap sitzen das kompakte **Einheiten-Rekrutierungs-Panel** (mit Top-Down-Einheiten-Icons in Teamfarbe) sowie das separate **Produktions-Warteschlangen-Band** (`max. 6`, Klick bricht ab mit `100 %` `Fe`-Erstattung).
 3. **Untere Aktionsleiste (Auswahl, Kontextaktionen & Abwahl):**
    * **Bei ausgewählten Einheiten:** Name, Anzahl, HP/Status, Konter-Kurzinfo, Transporter-/Mond-Außenposten-Aktionen sowie beim **Orbital-Transporter** auf der Erde **`Fe laden (500 Fe)` ↔ `Fe entladen (500 Fe)`** (bucht `500 Fe` zurück auf `feEarth`, solange gelandet auf der Erde) und **`Auto-³He-Transport: AN / AUS`**.

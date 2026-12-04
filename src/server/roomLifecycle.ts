@@ -40,10 +40,20 @@ export function processSeatLeave(ctx: RoomDisconnectContext, seat: RoomSeat): vo
     seat.ws = null;
     const nowMs = Date.now();
 
+    if (ctx.sim.isOwnerDefeated(seat.slot)) {
+      broadcastToastToRoom(
+        ctx.seats,
+        `${seat.name} (bereits besiegt) hat das Match verlassen.`,
+        'info',
+        seat
+      );
+      return;
+    }
+
     const mateSlot =
       getTeammatesInActiveSlots(seat.slot, ctx.sim.activeSlots).find((m) => {
         const ms = ctx.seats[m];
-        return Boolean(ms && ms.kind === 'human' && ms.connected);
+        return Boolean(ms && ms.kind === 'human' && ms.connected && !ctx.sim!.isOwnerDefeated(m));
       }) ?? null;
     const mateSeat = mateSlot ? ctx.seats[mateSlot] : null;
     if (mateSeat && mateSeat.kind === 'human' && mateSeat.connected) {
@@ -136,7 +146,7 @@ export function syncReconnectedInMatchSeat(
   const nowMs = Date.now();
   const restoredFrom = ctx.sim.restoreReconnectedOwner(seat.slot);
   const allHumansConnected = getHumanSeats(ctx.seats).every(
-    (s) => s.connected || ctx.sim!.delegatedTo.has(s.slot)
+    (s) => s.connected || ctx.sim!.delegatedTo.has(s.slot) || ctx.sim!.isOwnerDefeated(s.slot)
   );
 
   if (ctx.paused && allHumansConnected) {
@@ -198,7 +208,7 @@ export function resolveRoomGraceTimeout(ctx: RoomDisconnectContext, nowMs: numbe
   const teamHasActiveMember = (team: 'teamLeft' | 'teamRight') =>
     TEAM_SLOTS_3V3[team].some((s) => {
       const seat = ctx.seats[s];
-      return Boolean(seat && (seat.kind === 'bot' || seat.connected));
+      return Boolean(seat && !ctx.sim!.isOwnerDefeated(s) && (seat.kind === 'bot' || seat.connected));
     });
 
   const anyHumanConnected = getHumanSeats(ctx.seats).some((s) => s.connected);
@@ -232,11 +242,11 @@ export function resolveRoomGraceTimeout(ctx: RoomDisconnectContext, nowMs: numbe
   }
 
   for (const seat of getHumanSeats(ctx.seats)) {
-    if (seat.connected) continue;
+    if (seat.connected || ctx.sim.isOwnerDefeated(seat.slot)) continue;
     const mateSlot =
       getTeammatesInActiveSlots(seat.slot, ctx.sim.activeSlots).find((m) => {
         const ms = ctx.seats[m];
-        return Boolean(ms && ms.kind === 'human' && ms.connected);
+        return Boolean(ms && ms.kind === 'human' && ms.connected && !ctx.sim!.isOwnerDefeated(m));
       }) ?? null;
     const mateSeat = mateSlot ? ctx.seats[mateSlot] : null;
     if (

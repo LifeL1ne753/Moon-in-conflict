@@ -329,10 +329,22 @@ function mapMatchResultForViewer(
     }
   }
 
+  const reason =
+    result.endCause === 'hq_destroyed'
+      ? won
+        ? mode === '1v1'
+          ? 'Das gegnerische HQ wurde zerstört.'
+          : 'Alle gegnerischen HQs wurden zerstört.'
+        : mode === '1v1'
+          ? 'Dein HQ wurde zerstört.'
+          : 'Alle HQs deines Teams wurden zerstört.'
+      : result.reason;
+
   return {
     winner: won ? 'player' : 'opponent',
     winnerTeam: result.winnerTeam,
-    reason: result.reason,
+    endCause: result.endCause,
+    reason,
     stats: {
       durationSec: result.stats.durationSec,
       unitsBuilt: makeTeamStat(result.stats.unitsBuilt),
@@ -403,6 +415,9 @@ export function buildFilteredSnapshot(
   const earthLow = buildOwnerLowPowerForViewer(sim, viewer, 'earth');
   const moonLow = buildOwnerLowPowerForViewer(sim, viewer, 'moon');
   const ownerScores = buildOwnerScoresForViewer(sim, viewer);
+  const defeatedMapped = Array.from(sim.defeatedOwners).map((o) =>
+    mapOwnerToViewerPerspective(o, viewer)
+  );
 
   return {
     tick,
@@ -422,6 +437,7 @@ export function buildFilteredSnapshot(
     orbitalMissions: alliedMissions,
     revealEnemyMoonHq: revealedMapped.length > 0,
     revealedEnemyMoonOwners: revealedMapped,
+    defeatedOwners: defeatedMapped,
     delegatedTeammateActive: sim.hasDelegatedTeammate(viewer),
     matchResult: sim.matchResult
       ? mapMatchResultForViewer(sim.matchResult, viewer, sim.mode)

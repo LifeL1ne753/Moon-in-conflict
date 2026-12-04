@@ -18,12 +18,14 @@ import { cleanupHarvesterFromDeposits, spawnHarvesterForRefinery, updateHarveste
 import {
   awardBuildingKillScore,
   awardUnitKillScore,
+  eliminateDefeatedOwnerAssets,
   evaluateMatchResult,
+  ownerHasHq,
   type PlanetWorldState
 } from './matchState';
 import { updateOrbitalAndHe3 } from './orbital';
 import { updateStealthDetection } from './stealth';
-import { areEnemies, getActiveOwners, isLocalTeamOwner } from './teams';
+import { areAllies, areEnemies, getActiveOwners, isLocalTeamOwner } from './teams';
 import { formatSupplyCargoLabel, updateTeamSupplyTransporters } from './teamSupply';
 import { updateTransports } from './transport';
 import { rerouteUnitsForRevealedObstacles, updateUnits } from './units';
@@ -41,12 +43,14 @@ export interface SessionStepContext {
   selectedBuildingId: number | null;
   unloadModeTransportId: number | null;
   artilleryTargetBuildingId?: number | null;
+  defeatedOwners?: Set<OwnerId>;
   clearSelectedBuilding: () => void;
   clearUnloadMode: () => void;
   clearArtilleryTargetMode?: () => void;
   syncEconomy: (owner: OwnerId) => void;
   notify: (message: string, variant?: 'info' | 'danger') => void;
   notifyOwner?: (owner: OwnerId, message: string, variant?: 'info' | 'danger') => void;
+  onOwnerDefeated?: (owner: OwnerId) => void;
   onPlanetAlert?: (owner: OwnerId, alert: PlanetAlert) => void;
   onCombatAlarm?: (event: CombatAlarmEvent) => void;
 }
@@ -82,6 +86,7 @@ export function runSessionStep(
   const mode: MatchMode = ctx.matchMode ?? '1v1';
   const activeOwners = getActiveOwners(mode, ctx.activeSlots);
   for (const owner of activeOwners) {
+    if (ctx.defeatedOwners?.has(owner)) continue;
     const econ = ctx.economies[owner];
     const passiveFeGain = (econ.passiveMetalEarthPerSec + econ.passiveMetalMoonPerSec) * dtSec;
     if (ctx.stats.feHarvested && passiveFeGain > 0) {
@@ -103,7 +108,7 @@ export function runSessionStep(
           const unlockHint =
             newLevel === 2
               ? ' · Raumhafen & Gebäude-Stufe 2 freigeschaltet'
-              : ' · Gebäude-Stufe 3 freigeschaltet';
+              : ' · Superwaffe & Gebäude-Stufe 3 freigeschaltet';
           emitNotify(
             b.owner,
             `${BUILDING_DISPLAY_NAMES[b.type]} Stufe ${newLevel} erreicht!${unlockHint}`,
@@ -134,11 +139,11 @@ export function runSessionStep(
         emitNotify(b.owner, `Geschützturm umgebaut → Modus ${modeLabel}`, 'info');
       },
       onBaseArtilleryReady: (b) => {
-        emitNotify(b.owner, 'Basis-Artillerie ist feuerbereit!', 'info');
+        emitNotify(b.owner, 'Superwaffe ist feuerbereit!', 'info');
         const pTag = b.planet === 'earth' ? 'Erde' : 'Mond';
         for (const o of activeOwners) {
           if (areEnemies(o, b.owner)) {
-            emitNotify(o, `Warnung: Feindliche Basis-Artillerie (${pTag}) ist feuerbereit!`, 'danger');
+            emitNotify(o, `Warnung: Feindliche Superwaffe (${pTag}) ist feuerbereit!`, 'danger');
           }
         }
       }
@@ -249,6 +254,7 @@ export function runSessionStep(
   );
 
   for (const bot of ctx.bots) {
+    if (ctx.defeatedOwners?.has(bot.owner)) continue;
     bot.update({
       dtSec,
       simTimeSec,
@@ -360,7 +366,36 @@ export function runSessionStep(
     pruneTimedEffects(world, nowMs);
   }
 
-  return evaluateMatchResult(earth.buildings, moon.buildings, ctx.stats, mode, ctx.activeSlots);
+  const matchResult = evaluateMatchResult(
+    earth.buildings,
+    moon.buildings,
+    ctx.stats,
+    mode,
+    ctx.activeSlots
+  );
+
+  for (const owner of activeOwners) {
+    if (ctx.defeatedOwners?.has(owner)) continue;
+    if (ownerHasHq(owner, earth.buildings, moon.buildings, true)) continue;
+    ctx.defeatedOwners?.add(owner);
+    if (!matchResult) {
+      eliminateDefeatedOwnerAssets(owner, ctx.planets, ctx.orbitalMissions, nowMs, ctx);
+      emitNotify(owner, 'Dein HQ wurde zerstört – du wurdest besiegt!', 'danger');
+      for (const other of activeOwners) {
+        if (other === owner || ctx.defeatedOwners?.has(other)) continue;
+        emitNotify(
+          other,
+          areAllies(other, owner)
+            ? 'Ein Verbündeter wurde besiegt (HQ zerstört)!'
+            : 'Ein Gegner wurde besiegt (HQ zerstört)!',
+          areAllies(other, owner) ? 'danger' : 'info'
+        );
+      }
+      ctx.onOwnerDefeated?.(owner);
+    }
+  }
+
+  return matchResult;
 }
 
 function pruneTimedEffects(world: PlanetWorldState, nowMs: number): void {

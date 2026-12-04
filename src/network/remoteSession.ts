@@ -83,6 +83,7 @@ export class RemoteGameSession implements ISimulationSession {
 
   private readonly notify: ToastNotifier;
   private readonly selectedUnitIds = new Set<number>();
+  private readonly defeatedOwners = new Set<OwnerId>();
   private revealEnemyMoonHq = false;
   private lastKnownDamageMs: Record<PlanetId, number> = { earth: 0, moon: 0 };
   private pendingCombatAlarms: CombatAlarmEvent[] = [];
@@ -477,7 +478,7 @@ export class RemoteGameSession implements ISimulationSession {
   toggleArtilleryTargetMode(buildingId: number): void {
     if (this.artilleryTargetBuildingId === buildingId) {
       this.artilleryTargetBuildingId = null;
-      this.notify('Zielmodus der Basis-Artillerie abgebrochen', 'info');
+      this.notify('Zielmodus der Superwaffe abgebrochen', 'info');
       return;
     }
     const world = this.getActiveWorld();
@@ -487,7 +488,7 @@ export class RemoteGameSession implements ISimulationSession {
     if (!b) return;
     const spec = describeBaseArtillery(b);
     if (!spec?.canFire) {
-      this.notify(spec?.lockedReason ?? 'Basis-Artillerie ist noch nicht feuerbereit', 'danger');
+      this.notify(spec?.lockedReason ?? 'Superwaffe ist noch nicht feuerbereit', 'danger');
       return;
     }
     this.planner.cancel();
@@ -519,6 +520,7 @@ export class RemoteGameSession implements ISimulationSession {
     return out;
   }
   isEnemyMoonHqRevealedToPlayer(): boolean { return this.revealEnemyMoonHq; }
+  isLocalPlayerDefeated(): boolean { return this.defeatedOwners.has('player'); }
 
   applySnapshot(snapshot: FilteredMatchSnapshot, clientNowMs: number): void {
     const timeDeltaMs = clientNowMs - snapshot.serverNowMs;
@@ -537,6 +539,15 @@ export class RemoteGameSession implements ISimulationSession {
     }
     this.revealEnemyMoonHq = snapshot.revealEnemyMoonHq;
     this.delegatedTeammateActive = Boolean(snapshot.delegatedTeammateActive);
+    this.defeatedOwners.clear();
+    if (snapshot.defeatedOwners) {
+      for (const owner of snapshot.defeatedOwners) this.defeatedOwners.add(owner);
+    }
+    if (this.defeatedOwners.has('player')) {
+      this.planner.cancel();
+      this.placementSourceBuildingId = null;
+      this.artilleryTargetBuildingId = null;
+    }
     this.matchResult = snapshot.matchResult;
 
     this.orbitalMissions.length = 0;

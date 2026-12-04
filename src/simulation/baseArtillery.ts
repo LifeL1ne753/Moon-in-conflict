@@ -192,17 +192,17 @@ export function fireBaseArtillery(
   strikes: ArtilleryStrike[]
 ): { ok: boolean; reason: string; strike?: ArtilleryStrike } {
   if (building.type !== 'base_artillery') {
-    return { ok: false, reason: 'Gebäude ist keine Basis-Artillerie' };
+    return { ok: false, reason: 'Gebäude ist keine Superwaffe' };
   }
   if (building.hp <= 0 || building.status !== 'completed') {
-    return { ok: false, reason: 'Basis-Artillerie ist noch nicht fertiggestellt' };
+    return { ok: false, reason: 'Superwaffe ist noch nicht fertiggestellt' };
   }
   if (building.sellingRemainingSec !== null) {
-    return { ok: false, reason: 'Abriss der Basis-Artillerie ist aktiv' };
+    return { ok: false, reason: 'Abriss der Superwaffe ist aktiv' };
   }
   if (building.artilleryPhase !== 'ready' || (building.artilleryTimerSec ?? 0) > 0) {
     const rem = Math.ceil(building.artilleryTimerSec ?? 0);
-    return { ok: false, reason: `Basis-Artillerie lädt noch (${formatTimerMMSS(rem)})` };
+    return { ok: false, reason: `Superwaffe lädt noch (${formatTimerMMSS(rem)})` };
   }
 
   const cfg = getBaseArtilleryConfig();
@@ -233,7 +233,7 @@ export function fireBaseArtillery(
 
   return {
     ok: true,
-    reason: `Basis-Artillerie abgefeuert! Einschlag in ${cfg.flightTimeSec.toFixed(1)}s (4:00 Cooldown)`,
+    reason: `Superwaffe abgefeuert! Einschlag in ${cfg.flightTimeSec.toFixed(1)}s (4:00 Cooldown)`,
     strike
   };
 }

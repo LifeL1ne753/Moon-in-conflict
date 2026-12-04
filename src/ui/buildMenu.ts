@@ -156,7 +156,11 @@ export class BuildMenuController {
       const spikeHint = def.firingEnergySpike
         ? ` · +${def.firingEnergySpike} MW im Feuer`
         : '';
-      btn.title = `${BUILDING_DISPLAY_NAMES[type]} (${def.size[0]}×${def.size[1]})${spikeHint}`;
+      const hqHint =
+        def.requiresHqLevel && def.requiresHqLevel > 1
+          ? ` · Ab HQ Stufe ${def.requiresHqLevel}`
+          : '';
+      btn.title = `${BUILDING_DISPLAY_NAMES[type]} (${def.size[0]}×${def.size[1]})${hqHint}${spikeHint}`;
 
       const costLabel =
         (def.costHe3 ?? 0) > 0
@@ -328,7 +332,8 @@ export class BuildMenuController {
         item.type,
         buildings,
         planet,
-        economy.hqTechLevel
+        economy.hqTechLevel,
+        allBuildings
       );
       const earthRadarCapped =
         planet === 'earth' && item.type === 'radar' && earthRadarCount >= maxEarthRadars;

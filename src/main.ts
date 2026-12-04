@@ -187,6 +187,7 @@ function bootstrap(): void {
     hud.syncPauseState(null, false);
     hud.syncMatchResult(null, 0);
     hud.resetCombatAlarm();
+    hud.setMinimapCollapsed(false);
     lobby.hide();
     syncSelectionHud();
     hud.showToast(`Lokales Gefecht (${matchup}) gestartet`, 'info');
@@ -290,6 +291,7 @@ function bootstrap(): void {
       hud.syncPauseState(null, false);
       hud.syncMatchResult(session.matchResult, session.economies.player.he3TotalHarvested);
       hud.resetCombatAlarm();
+      hud.setMinimapCollapsed(false);
       lobby.hide();
       syncSelectionHud();
     },
@@ -477,7 +479,8 @@ function bootstrap(): void {
       }
       returnToMainMenu();
     },
-    onRetryReconnect: () => wsClient.retryReconnectNow()
+    onRetryReconnect: () => wsClient.retryReconnectNow(),
+    onMinimapCollapsedChange: (collapsed) => battlefield.minimapRenderer.setCollapsed(collapsed)
   });
 
   hud.bindBuildMenuAccordion((expanded) => buildMenu.setExpanded(expanded));
