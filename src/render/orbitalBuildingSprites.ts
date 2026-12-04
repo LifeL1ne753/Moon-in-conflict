@@ -1,5 +1,6 @@
 import { TACTICAL_COLORS, type TeamColorPreset } from '../config/themes';
 import type { BuildingTypeId } from '../config';
+import { drawBaseArtillerySprite } from './artilleryRenderer';
 import { drawHqDualTurret } from './specialBuildingSprites';
 
 /**
@@ -35,6 +36,9 @@ export function drawOrbitalBuildingSprite(
       break;
     case 'moon_miner':
       drawMoonMiner(ctx, x, y, w, h, color, hazardPattern, timeSec);
+      break;
+    case 'base_artillery':
+      drawBaseArtillerySprite(ctx, x, y, w, h, cx, cy, color, hazardPattern, timeSec, turretAngle);
       break;
     default:
       break;

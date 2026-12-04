@@ -10,6 +10,7 @@ import type {
   Vec2,
   WeaponDamageMode
 } from '../types/game';
+import { fireBaseArtillery } from './baseArtillery';
 import { cancelQueuedUnit, enqueueUnitProduction, startOrCancelSellBuilding } from './buildings';
 import { purchaseBuildingExtension, startBuildingUpgrade } from './buildingUpgrades';
 import {
@@ -19,6 +20,7 @@ import {
 } from './combatSystems';
 import { syncMoonHe3Stock } from './economy';
 import { getBuildingCenterPx, issueManualAttackOrder } from './combat';
+import { refreshMoveGroupsForUnits, removeUnitsFromMoveGroups } from './groupMovement';
 import type { PlanetWorldState } from './matchState';
 import { activateReactorOverclock, startTurretModeSwitch } from './reactorAndTurretMechanics';
 import { toggleManualBuildingRepair } from './repairAndHealing';
@@ -90,7 +92,7 @@ export function cmdIssueMove(host: CommandHost, worldPos: Vec2, nowMs: number): 
 
   const selected = host.getSelectedUnits();
   if (selected.length === 0) return;
-  const result = issueMoveOrder(selected, worldPos, world.map, world.pathfinder);
+  const result = issueMoveOrder(selected, worldPos, world.map, world.pathfinder, false, world.units);
 
   if (result.blockedGroundCount > 0 && result.movedCount === 0) {
     world.feedbacks.push({ x: worldPos.x, y: worldPos.y, createdAt: nowMs, durationMs: 650, kind: 'blocked' });
@@ -108,9 +110,10 @@ export function cmdIssueMove(host: CommandHost, worldPos: Vec2, nowMs: number): 
 export function cmdAttackEnemyUnit(host: CommandHost, enemy: UnitEntity, nowMs: number): void {
   const selected = host.getSelectedUnits();
   if (selected.length === 0) return;
-  const res = issueManualAttackOrder(selected, { kind: 'unit', unit: enemy });
+  const world = host.getActiveWorld();
+  const res = issueManualAttackOrder(selected, { kind: 'unit', unit: enemy }, world.units);
   if (res.acceptedCount > 0) {
-    host.getActiveWorld().feedbacks.push({ x: enemy.x, y: enemy.y, createdAt: nowMs, durationMs: 650, kind: 'attack' });
+    world.feedbacks.push({ x: enemy.x, y: enemy.y, createdAt: nowMs, durationMs: 650, kind: 'attack' });
   } else {
     host.notify('Ausgewählte Einheiten können dieses Ziel nicht bekämpfen', 'danger');
   }
@@ -119,8 +122,8 @@ export function cmdAttackEnemyUnit(host: CommandHost, enemy: UnitEntity, nowMs: 
 export function cmdAttackEnemyBuilding(host: CommandHost, enemy: BuildingEntity, nowMs: number): void {
   const selected = host.getSelectedUnits();
   if (selected.length === 0) return;
-  const res = issueManualAttackOrder(selected, { kind: 'building', building: enemy });
   const world = host.getActiveWorld();
+  const res = issueManualAttackOrder(selected, { kind: 'building', building: enemy }, world.units);
   const c = getBuildingCenterPx(enemy, world.map.tileSize);
   if (res.acceptedCount > 0) {
     world.feedbacks.push({ x: c.x, y: c.y, createdAt: nowMs, durationMs: 650, kind: 'attack' });
@@ -135,6 +138,7 @@ export function cmdBoardTransport(host: CommandHost, transport: UnitEntity, nowM
   if (selected.length === 0) return false;
   const res = issueBoardOrder(selected, transport, world.map, world.pathfinder, host.economies.player);
   if (res.boardingCount > 0) {
+    removeUnitsFromMoveGroups(selected, world.units);
     world.feedbacks.push({ x: transport.x, y: transport.y, createdAt: nowMs, durationMs: 550, kind: 'valid' });
     host.notify(`${res.boardingCount} Einheit(en) steigen ein`, 'info');
     if (res.rejectedCount > 0 && res.rejectionReason) {
@@ -366,8 +370,37 @@ export function cmdToggleSelectedUnitsStealth(host: CommandHost, enabled?: boole
   const selected = host.getSelectedUnits();
   if (selected.length === 0) return;
   const res = toggleUnitsStealth(selected, host.economies.player, enabled);
-  if (res.ok) world.fog.player.dirty = true;
+  if (res.ok) {
+    refreshMoveGroupsForUnits(selected, world.units);
+    world.fog.player.dirty = true;
+  }
   host.notify(res.reason, res.ok ? 'info' : 'danger');
+}
+
+export function cmdFireBaseArtillery(
+  host: CommandHost,
+  buildingId: number,
+  targetWorld: Vec2,
+  nowMs: number
+): boolean {
+  const world = host.getActiveWorld();
+  const building = world.buildings.find(
+    (b) => b.id === buildingId && b.owner === 'player' && b.type === 'base_artillery'
+  );
+  if (!building) {
+    host.notify('Basis-Artillerie nicht mehr verfügbar', 'danger');
+    return false;
+  }
+  const res = fireBaseArtillery(building, targetWorld, world.map, world.artilleryStrikes);
+  world.feedbacks.push({
+    x: targetWorld.x,
+    y: targetWorld.y,
+    createdAt: nowMs,
+    durationMs: 750,
+    kind: res.ok ? 'attack' : 'blocked'
+  });
+  host.notify(res.reason, res.ok ? 'info' : 'danger');
+  return res.ok;
 }
 
 export function cmdBuyTechUpgrade(

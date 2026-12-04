@@ -32,6 +32,10 @@ import type {
   Vec2,
   WeaponDamageMode
 } from '../types/game';
+import {
+  describeBaseArtillery,
+  resetArtilleryStrikeIdCounter
+} from './baseArtillery';
 import { SkirmishBotAI } from './botAi';
 import { placeBuilding, resetBuildingIdCounters } from './buildings';
 import { findResponsibleZoneBuilding, isBuildZoneProvider } from './buildingUpgrades';
@@ -54,6 +58,7 @@ import {
   cmdCancelQueue,
   cmdDeployMoonHq,
   cmdEnqueueUnit,
+  cmdFireBaseArtillery,
   cmdIssueMove,
   cmdLaunchOrbital,
   cmdLoadHe3Orbital,
@@ -115,6 +120,7 @@ export class GameSession implements ISimulationSession {
   selectedBuildingId: number | null = null;
   placementSourceBuildingId: number | null = null;
   unloadModeTransportId: number | null = null;
+  artilleryTargetBuildingId: number | null = null;
   matchResult: MatchResult | null = null;
 
   get placementType(): BuildingTypeId | null {
@@ -145,6 +151,7 @@ export class GameSession implements ISimulationSession {
     this.notify = notify;
     resetBuildingIdCounters();
     resetUnitIdCounter();
+    resetArtilleryStrikeIdCounter();
 
     const contInfo = getContinentInfo(continent);
     const effectiveSetups = slotSetups.length >= 2 ? slotSetups : DEFAULT_LOCAL_SLOTS;
@@ -175,6 +182,7 @@ export class GameSession implements ISimulationSession {
     this.placementSourceBuildingId = null;
     this.planner.cancel();
     this.unloadModeTransportId = null;
+    this.artilleryTargetBuildingId = null;
     this.selectedBuildingId = null;
     this.clearUnitSelection(this.planets[this.activePlanet].units);
     this.activePlanet = planet;
@@ -215,6 +223,10 @@ export class GameSession implements ISimulationSession {
   }
 
   deselectAll(): void {
+    if (this.artilleryTargetBuildingId !== null) {
+      this.artilleryTargetBuildingId = null;
+      return;
+    }
     if (this.placementType !== null) {
       this.cancelPlacement();
       return;
@@ -229,6 +241,7 @@ export class GameSession implements ISimulationSession {
     this.placementSourceBuildingId = null;
     this.selectedBuildingId = null;
     this.unloadModeTransportId = null;
+    this.artilleryTargetBuildingId = null;
     for (const u of this.getActiveWorld().units) u.selected = u.id === target.id;
   }
 
@@ -236,6 +249,7 @@ export class GameSession implements ISimulationSession {
     this.placementSourceBuildingId = null;
     this.selectedBuildingId = null;
     this.unloadModeTransportId = null;
+    this.artilleryTargetBuildingId = null;
     const idSet = new Set(targets.map((u) => u.id));
     let count = 0;
     for (const u of this.getActiveWorld().units) {
@@ -252,6 +266,7 @@ export class GameSession implements ISimulationSession {
     this.placementSourceBuildingId = null;
     this.clearUnitSelection();
     this.unloadModeTransportId = null;
+    this.artilleryTargetBuildingId = null;
     this.selectedBuildingId = building.id;
   }
 
@@ -259,6 +274,7 @@ export class GameSession implements ISimulationSession {
     this.placementSourceBuildingId = null;
     this.selectedBuildingId = null;
     this.unloadModeTransportId = null;
+    this.artilleryTargetBuildingId = null;
     let count = 0;
     for (const u of this.getActiveWorld().units) {
       const def = getUnitDefinition(u.type);
@@ -342,6 +358,7 @@ export class GameSession implements ISimulationSession {
     }
 
     const type = this.planner.placementType;
+    const otherWorld = world.planet === 'earth' ? this.planets.moon : this.planets.earth;
     const result = placeBuilding(
       'player',
       type,
@@ -349,13 +366,15 @@ export class GameSession implements ISimulationSession {
       world.map,
       world.buildings,
       world.units,
-      this.economies.player
+      this.economies.player,
+      otherWorld.buildings
     );
     if (!result.building) {
       this.notify(result.reason, 'danger');
       return;
     }
     this.notify(`Bau gestartet: ${BUILDING_DISPLAY_NAMES[type]}`, 'info');
+    if (type === 'base_artillery') this.refreshAllFog();
     const zoneBuilding = findResponsibleZoneBuilding(
       result.building.footprint,
       world.planet,
@@ -371,7 +390,8 @@ export class GameSession implements ISimulationSession {
   }
 
   getPlacementPreview(): PlacementPreviewState | null {
-    return this.planner.getPreview(this.getActiveWorld(), this.economies.player);
+    const allBuildings = [...this.planets.earth.buildings, ...this.planets.moon.buildings];
+    return this.planner.getPreview(this.getActiveWorld(), this.economies.player, allBuildings);
   }
 
   setRallyPoint(worldPos: Vec2, nowMs: number): void { cmdSetRallyPoint(this, worldPos, nowMs); }
@@ -425,6 +445,39 @@ export class GameSession implements ISimulationSession {
     this.notify(res.reason, res.ok ? 'info' : 'danger');
   }
 
+  toggleArtilleryTargetMode(buildingId: number): void {
+    if (this.artilleryTargetBuildingId === buildingId) {
+      this.artilleryTargetBuildingId = null;
+      this.notify('Zielmodus der Basis-Artillerie abgebrochen', 'info');
+      return;
+    }
+    const world = this.getActiveWorld();
+    const b = world.buildings.find(
+      (item) => item.id === buildingId && item.owner === 'player' && item.type === 'base_artillery'
+    );
+    if (!b) return;
+    const spec = describeBaseArtillery(b);
+    if (!spec?.canFire) {
+      this.notify(spec?.lockedReason ?? 'Basis-Artillerie ist noch nicht feuerbereit', 'danger');
+      return;
+    }
+    this.planner.cancel();
+    this.unloadModeTransportId = null;
+    this.artilleryTargetBuildingId = b.id;
+    this.notify('Zielmodus aktiv: Tippe/Klicke Zielposition auf der Karte (Ziehen verschiebt Karte)', 'info');
+  }
+
+  fireBaseArtilleryAt(worldPos: Vec2, nowMs: number): void {
+    if (this.artilleryTargetBuildingId === null) return;
+    const id = this.artilleryTargetBuildingId;
+    this.artilleryTargetBuildingId = null;
+    cmdFireBaseArtillery(this, id, worldPos, nowMs);
+  }
+
+  getPlayerScore(): number {
+    return this.stats.scores.player ?? 0;
+  }
+
   consumeCombatAlarmEvents(): CombatAlarmEvent[] {
     if (this.pendingCombatAlarms.length === 0) return [];
     const copy = this.pendingCombatAlarms;
@@ -457,11 +510,15 @@ export class GameSession implements ISimulationSession {
         activePlanet: this.activePlanet,
         selectedBuildingId: this.selectedBuildingId,
         unloadModeTransportId: this.unloadModeTransportId,
+        artilleryTargetBuildingId: this.artilleryTargetBuildingId,
         clearSelectedBuilding: () => {
           this.selectedBuildingId = null;
         },
         clearUnloadMode: () => {
           this.unloadModeTransportId = null;
+        },
+        clearArtilleryTargetMode: () => {
+          this.artilleryTargetBuildingId = null;
         },
         syncEconomy: (owner) => this.syncEconomy(owner),
         notify: this.notify,

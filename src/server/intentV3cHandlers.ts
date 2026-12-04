@@ -1,12 +1,15 @@
 import { ALL_TECH_UPGRADE_IDS, getUnitDefinition, type TechUpgradeId } from '../config';
 import type { PlayerIntent } from '../network/protocol';
+import { fireBaseArtillery } from '../simulation/baseArtillery';
 import {
   purchaseTechUpgrade,
   startBuildingWeaponModeSwitch,
   startUnitsWeaponModeSwitch
 } from '../simulation/combatSystems';
+import { refreshMoveGroupsForUnits } from '../simulation/groupMovement';
 import { toggleManualBuildingRepair } from '../simulation/repairAndHealing';
 import { toggleUnitsStealth } from '../simulation/stealth';
+import { areEnemies } from '../simulation/teams';
 import type { OwnerId, PlanetId, PlayerEconomy, WeaponDamageMode } from '../types/game';
 import type { IntentExecutionHost, IntentValidationOutcome } from './intentHandlers';
 
@@ -90,6 +93,7 @@ export function handleToggleStealthIntent(
 
   const res = toggleUnitsStealth(owned, economy, intent.enabled);
   if (!res.ok) return { ok: false, reason: res.reason };
+  refreshMoveGroupsForUnits(owned, world.units);
   world.fog[owner].dirty = true;
   host.refreshAllFog();
   host.notifyOwner(owner, res.reason, 'info');
@@ -144,5 +148,43 @@ export function handleToggleRepairBuildingIntent(
   const res = toggleManualBuildingRepair(building, economy, nowMs);
   if (!res.ok) return { ok: false, reason: res.reason };
   host.notifyOwner(owner, res.reason, 'info');
+  return { ok: true };
+}
+
+export function handleFireBaseArtilleryIntent(
+  host: IntentExecutionHost,
+  owner: OwnerId,
+  planet: PlanetId,
+  intent: Extract<PlayerIntent, { type: 'FIRE_BASE_ARTILLERY' }>
+): IntentValidationOutcome {
+  if (!Number.isInteger(intent.buildingId)) {
+    return { ok: false, reason: 'Ungültige Gebäude-ID' };
+  }
+  if (!intent.target || !Number.isFinite(intent.target.x) || !Number.isFinite(intent.target.y)) {
+    return { ok: false, reason: 'Ungültige Zielkoordinaten' };
+  }
+
+  const world = host.planets[planet];
+  const building = world.buildings.find(
+    (b) => b.id === intent.buildingId && b.owner === owner && b.type === 'base_artillery'
+  );
+  if (!building) {
+    return { ok: false, reason: 'Basis-Artillerie nicht gefunden' };
+  }
+
+  const res = fireBaseArtillery(building, intent.target, world.map, world.artilleryStrikes);
+  if (!res.ok) return { ok: false, reason: res.reason };
+
+  host.notifyOwner(owner, res.reason, 'info');
+  const pTag = planet === 'earth' ? 'Erde' : 'Mond';
+  for (const slot of host.activeSlots) {
+    if (areEnemies(slot, owner)) {
+      host.notifyOwner(
+        slot,
+        `ALARM: Feindliche Basis-Artillerie (${pTag}) abgefeuert! Einschlag steht bevor!`,
+        'danger'
+      );
+    }
+  }
   return { ok: true };
 }

@@ -341,3 +341,70 @@
   opacity: 0.85;
   font-variant-numeric: tabular-nums;
 }
+
+/* Best-of-5 Online-Bestenliste im Hauptmenü (Patch 5) */
+.leaderboard-card {
+  grid-column: 1 / -1;
+  gap: 10px;
+  padding: 14px 16px;
+}
+
+.leaderboard-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  gap: 8px;
+}
+
+.leaderboard-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(11, 15, 23, 0.84);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.leaderboard-row.rank-1 {
+  border-color: rgba(250, 204, 21, 0.6);
+  background: rgba(113, 63, 18, 0.22);
+}
+
+.leaderboard-rank {
+  font-weight: 800;
+  color: var(--team-highlight);
+  flex-shrink: 0;
+}
+
+.leaderboard-row.rank-1 .leaderboard-rank {
+  color: #facc15;
+}
+
+.leaderboard-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.leaderboard-score {
+  font-weight: 800;
+  color: #fde68a;
+  flex-shrink: 0;
+}
+
+.leaderboard-empty {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: var(--hud-muted);
+  padding: 6px 2px;
+}

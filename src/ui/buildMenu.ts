@@ -16,9 +16,10 @@ import {
   isBuildingAllowedInRadarOutpost
 } from '../map/zones';
 import { renderBuildingMenuIconUrl } from '../render/buildingSprites';
+import { countBaseArtilleryForOwner, getBaseArtilleryConfig } from '../simulation/baseArtillery';
 import { checkTechRequirements } from '../simulation/buildingPlacement';
 import { isBuildZoneProvider } from '../simulation/buildingUpgrades';
-import { getPlanetMetal } from '../simulation/economy';
+import { canAffordHe3, getPlanetMetal } from '../simulation/economy';
 import type {
   BuildingEntity,
   GameMapData,
@@ -157,6 +158,11 @@ export class BuildMenuController {
         : '';
       btn.title = `${BUILDING_DISPLAY_NAMES[type]} (${def.size[0]}×${def.size[1]})${spikeHint}`;
 
+      const costLabel =
+        (def.costHe3 ?? 0) > 0
+          ? `${def.cost ?? 0} Fe · ${def.costHe3} ³He`
+          : `${def.cost ?? 0} Fe`;
+
       btn.innerHTML = `
         <div class="build-card-icon">
           <img class="build-card-img" src="${iconUrl}" width="36" height="36" alt="" draggable="false" />
@@ -167,7 +173,7 @@ export class BuildMenuController {
             <span class="build-card-size">${def.size[0]}×${def.size[1]}</span>
           </div>
           <div class="build-card-stats">
-            <span class="stat-cost">${def.cost ?? 0} Fe</span>
+            <span class="stat-cost">${costLabel}</span>
             <span class="${energyClass}">${energyText}</span>
             <span class="stat-time">${def.buildTime ?? 0}s</span>
           </div>
@@ -214,7 +220,8 @@ export class BuildMenuController {
     selectedBuilding: BuildingEntity | null,
     placementSourceBuildingId: number | null,
     economy: PlayerEconomy,
-    preview: PlacementPreviewState | null
+    preview: PlacementPreviewState | null,
+    allBuildings: BuildingEntity[] = buildings
   ): void {
     const provider = this.resolveZoneProvider(
       map,
@@ -237,7 +244,15 @@ export class BuildMenuController {
       if (ctxKey !== this.currentContextKey) {
         this.rebuildList(provider, planet);
       }
-      this.syncBuildCards(provider, planet, map, buildings, economy, preview?.buildingType ?? null);
+      this.syncBuildCards(
+        provider,
+        planet,
+        map,
+        buildings,
+        allBuildings,
+        economy,
+        preview?.buildingType ?? null
+      );
     }
 
     this.syncPlacementBar(preview);
@@ -248,6 +263,7 @@ export class BuildMenuController {
     planet: PlanetId,
     map: GameMapData,
     buildings: BuildingEntity[],
+    allBuildings: BuildingEntity[],
     economy: PlayerEconomy,
     activeType: BuildingTypeId | null
   ): void {
@@ -262,6 +278,8 @@ export class BuildMenuController {
     const maxMoonRadars = BUILDINGS_CONFIG.buildingRules.maxMoonRadarsPerPlayer ?? 1;
     const moonMinerCount = planet === 'moon' ? countMoonMiners('player', buildings) : 0;
     const maxMoonMiners = BUILDINGS_CONFIG.buildingRules.maxMoonMinersPerPlayer ?? 2;
+    const baseArtilleryCount = countBaseArtilleryForOwner('player', allBuildings);
+    const maxBaseArtillery = getBaseArtilleryConfig().maxPerPlayer;
 
     let outpostZone: MapZone | null = null;
     let outpostCounts = { turrets: 0, refineries: 0, moonMiners: 0 };
@@ -284,6 +302,7 @@ export class BuildMenuController {
 
     const planetMetal = getPlanetMetal(economy, planet);
     const metalBucket = Math.floor(planetMetal / 10);
+    const he3Bucket = Math.floor((economy.he3Earth + economy.he3Moon) / 10);
     const key = [
       this.currentContextKey,
       completedTypes,
@@ -291,9 +310,11 @@ export class BuildMenuController {
       `r${earthRadarCount}`,
       `mr${moonRadarCount}`,
       `m${moonMinerCount}`,
+      `ba${baseArtilleryCount}`,
       `ot${outpostCounts.turrets}`,
       `or${outpostCounts.refineries}`,
       metalBucket,
+      he3Bucket,
       activeType ?? 'none'
     ].join('|');
 
@@ -315,6 +336,8 @@ export class BuildMenuController {
         planet === 'moon' && item.type === 'radar' && moonRadarCount >= maxMoonRadars;
       const moonMinerCapped =
         planet === 'moon' && item.type === 'moon_miner' && moonMinerCount >= maxMoonMiners;
+      const baseArtilleryCapped =
+        item.type === 'base_artillery' && baseArtilleryCount >= maxBaseArtillery;
       const outpostTurretCapped =
         provider.type === 'radar' &&
         (item.type === 'turret_ground' || item.type === 'turret_aa') &&
@@ -329,9 +352,12 @@ export class BuildMenuController {
         !earthRadarCapped &&
         !moonRadarCapped &&
         !moonMinerCapped &&
+        !baseArtilleryCapped &&
         !outpostTurretCapped &&
         !outpostRefCapped;
-      const affordable = planetMetal >= (def.cost ?? 0);
+      const affordable =
+        planetMetal >= (def.cost ?? 0) &&
+        ((def.costHe3 ?? 0) <= 0 || canAffordHe3(economy, def.costHe3 ?? 0, planet));
 
       item.nameEl.textContent =
         planet === 'earth' && item.type === 'radar'
@@ -340,9 +366,11 @@ export class BuildMenuController {
             ? `${BUILDING_SHORT_NAMES.radar} (${moonRadarCount}/${maxMoonRadars})`
             : planet === 'moon' && item.type === 'moon_miner'
               ? `${BUILDING_SHORT_NAMES.moon_miner} (${moonMinerCount}/${maxMoonMiners})`
-              : provider.type === 'radar' && item.type === 'metal_refinery'
-                ? `${BUILDING_SHORT_NAMES.metal_refinery} (${outpostCounts.refineries}/${maxOutpostRefineries})`
-                : BUILDING_SHORT_NAMES[item.type];
+              : item.type === 'base_artillery'
+                ? `${BUILDING_SHORT_NAMES.base_artillery} (${baseArtilleryCount}/${maxBaseArtillery})`
+                : provider.type === 'radar' && item.type === 'metal_refinery'
+                  ? `${BUILDING_SHORT_NAMES.metal_refinery} (${outpostCounts.refineries}/${maxOutpostRefineries})`
+                  : BUILDING_SHORT_NAMES[item.type];
 
       item.button.classList.toggle('active', activeType === item.type);
       item.button.classList.toggle('locked', !unlocked);
@@ -363,6 +391,9 @@ export class BuildMenuController {
         item.lockEl.classList.remove('hidden');
       } else if (moonMinerCapped) {
         item.lockEl.textContent = `Limit: ${moonMinerCount}/${maxMoonMiners} auf Mond`;
+        item.lockEl.classList.remove('hidden');
+      } else if (baseArtilleryCapped) {
+        item.lockEl.textContent = `Limit: ${baseArtilleryCount}/${maxBaseArtillery} aktiv`;
         item.lockEl.classList.remove('hidden');
       } else if (outpostTurretCapped) {
         item.lockEl.textContent = `Zone voll: ${outpostCounts.turrets}/${maxOutpostTurrets} Türme`;
@@ -412,6 +443,9 @@ export class BuildMenuController {
     this.placementReason.classList.toggle('reason-invalid', !preview.validation.valid);
 
     this.btnConfirm.disabled = !preview.validation.valid;
-    this.btnConfirm.textContent = `Bauen (${def.cost ?? 0} Fe)`;
+    this.btnConfirm.textContent =
+      (def.costHe3 ?? 0) > 0
+        ? `Bauen (${def.cost ?? 0} Fe · ${def.costHe3} ³He)`
+        : `Bauen (${def.cost ?? 0} Fe)`;
   }
 }

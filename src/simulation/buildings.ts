@@ -18,6 +18,11 @@ import type {
   UnitEntity
 } from '../types/game';
 import {
+  getBaseArtilleryConfig,
+  initializeBaseArtilleryOnComplete,
+  updateBaseArtilleryTimers
+} from './baseArtillery';
+import {
   allocateBuildingId,
   cleanupDestroyedBuilding,
   findFreeAdjacentTile,
@@ -35,7 +40,7 @@ import {
   getEffectiveUnitCost,
   hasEnergyShieldsUnlocked
 } from './combatSystems';
-import { refundMetal, spendMetal } from './economy';
+import { canAfford, canAffordHe3, refundMetal, spendHe3, spendMetal } from './economy';
 import { cleanupHarvesterFromDeposits } from './harvesterRouting';
 import { isSwitchableTurret, updateReactorAndTurretTimers } from './reactorAndTurretMechanics';
 import { createUnit, issueMoveOrder, rerouteUnitsBlockedByFootprint } from './units';
@@ -64,10 +69,11 @@ export interface BuildingUpdateCallbacks {
   onEconomyDirty?: (owner: OwnerId) => void;
   onReactorOverclockEnded?: (building: BuildingEntity) => void;
   onTurretModeSwitched?: (building: BuildingEntity, newMode: TurretCombatMode) => void;
+  onBaseArtilleryReady?: (building: BuildingEntity) => void;
 }
 
 /**
- * Platziert ein neues Gebäude (nach vollständiger Validierung), bucht Metall ab und startet die Bauzeit.
+ * Platziert ein neues Gebäude (nach vollständiger Validierung), bucht Fe (und ggf. ³He) ab und startet die Bauzeit.
  */
 export function placeBuilding(
   owner: OwnerId,
@@ -76,8 +82,11 @@ export function placeBuilding(
   map: GameMapData,
   buildings: BuildingEntity[],
   units: UnitEntity[],
-  economy: PlayerEconomy
+  economy: PlayerEconomy,
+  otherPlanetBuildings: BuildingEntity[] = []
 ): { building: BuildingEntity | null; reason: string } {
+  const allBuildings =
+    otherPlanetBuildings.length > 0 ? [...buildings, ...otherPlanetBuildings] : buildings;
   const validation = validateBuildingPlacement(
     owner,
     buildingType,
@@ -86,7 +95,9 @@ export function placeBuilding(
     buildings,
     units,
     economy,
-    true
+    true,
+    false,
+    allBuildings
   );
 
   if (!validation.valid) {
@@ -95,9 +106,23 @@ export function placeBuilding(
 
   const def = getBuildingDefinition(buildingType);
   const cost = def.cost ?? 0;
-  if (!spendMetal(economy, cost, map.planet)) {
+  const costHe3 = def.costHe3 ?? 0;
+  if (!canAfford(economy, cost, map.planet)) {
     const feLabel = map.planet === 'moon' ? 'Mond-Fe' : 'Fe';
     return { building: null, reason: `Nicht genug ${feLabel} (${cost} Fe benötigt)` };
+  }
+  if (costHe3 > 0 && !canAffordHe3(economy, costHe3, map.planet)) {
+    return { building: null, reason: `Nicht genug ³He (${costHe3} ³He benötigt)` };
+  }
+
+  const moonBuildings = map.planet === 'moon' ? buildings : otherPlanetBuildings;
+  if (cost > 0 && !spendMetal(economy, cost, map.planet)) {
+    const feLabel = map.planet === 'moon' ? 'Mond-Fe' : 'Fe';
+    return { building: null, reason: `Nicht genug ${feLabel} (${cost} Fe benötigt)` };
+  }
+  if (costHe3 > 0 && !spendHe3(economy, costHe3, map.planet, moonBuildings)) {
+    if (cost > 0) refundMetal(economy, cost, map.planet);
+    return { building: null, reason: `Nicht genug ³He (${costHe3} ³He benötigt)` };
   }
 
   const [w, h] = def.size;
@@ -160,7 +185,12 @@ export function placeBuilding(
     lastDamagedAtMs: -10000,
     lastAttackerUnitId: null,
     catapultTimerSec: 0,
-    storedHe3: 0
+    storedHe3: 0,
+    artilleryPhase: buildingType === 'base_artillery' ? 'charging' : undefined,
+    artilleryTimerSec:
+      buildingType === 'base_artillery' ? getBaseArtilleryConfig().initialChargeSec : undefined,
+    artilleryTotalSec:
+      buildingType === 'base_artillery' ? getBaseArtilleryConfig().initialChargeSec : undefined
   };
 
   buildings.push(building);
@@ -232,6 +262,10 @@ export function updateBuildings(
           }
         }
 
+        if (b.type === 'base_artillery') {
+          initializeBaseArtilleryOnComplete(b);
+        }
+
         callbacks.onEconomyDirty?.(b.owner);
         callbacks.onBuildingCompleted?.(b);
       }
@@ -250,6 +284,10 @@ export function updateBuildings(
     }
 
     updateReactorAndTurretTimers(b, dtSec, callbacks);
+
+    if (b.type === 'base_artillery') {
+      updateBaseArtilleryTimers(dtSec, [b], callbacks.onBaseArtilleryReady);
+    }
 
     if (b.productionQueue.length > 0) {
       const current = b.productionQueue[0];

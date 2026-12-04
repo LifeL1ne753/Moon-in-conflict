@@ -112,7 +112,11 @@ export class MouseInputHandler {
 
     if (this.leftMode === 'pending') {
       if (dist >= TAP_MAX_MOVE_PX) {
-        if ((this.shiftAtDown || e.shiftKey) && !this.callbacks.isPlacementActive()) {
+        if (
+          (this.shiftAtDown || e.shiftKey) &&
+          !this.callbacks.isPlacementActive() &&
+          !this.callbacks.isArtilleryTargetModeActive?.()
+        ) {
           this.leftMode = 'select';
           this.canvas.style.cursor = 'crosshair';
           this.boxEndWorld = this.camera.screenToWorld(sx, sy);

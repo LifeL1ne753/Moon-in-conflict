@@ -15,10 +15,15 @@ import { cleanupDestroyedBuilding, updateBuildings } from './buildings';
 import { getBuildingCenterPx, updatePlanetCombat } from './combat';
 import { updateEconomy } from './economy';
 import { cleanupHarvesterFromDeposits, spawnHarvesterForRefinery, updateHarvesters } from './harvester';
-import { evaluateMatchResult, type PlanetWorldState } from './matchState';
+import {
+  awardBuildingKillScore,
+  awardUnitKillScore,
+  evaluateMatchResult,
+  type PlanetWorldState
+} from './matchState';
 import { updateOrbitalAndHe3 } from './orbital';
 import { updateStealthDetection } from './stealth';
-import { getActiveOwners, isLocalTeamOwner } from './teams';
+import { areEnemies, getActiveOwners, isLocalTeamOwner } from './teams';
 import { formatSupplyCargoLabel, updateTeamSupplyTransporters } from './teamSupply';
 import { updateTransports } from './transport';
 import { rerouteUnitsForRevealedObstacles, updateUnits } from './units';
@@ -35,8 +40,10 @@ export interface SessionStepContext {
   activePlanet: PlanetId;
   selectedBuildingId: number | null;
   unloadModeTransportId: number | null;
+  artilleryTargetBuildingId?: number | null;
   clearSelectedBuilding: () => void;
   clearUnloadMode: () => void;
+  clearArtilleryTargetMode?: () => void;
   syncEconomy: (owner: OwnerId) => void;
   notify: (message: string, variant?: 'info' | 'danger') => void;
   notifyOwner?: (owner: OwnerId, message: string, variant?: 'info' | 'danger') => void;
@@ -112,6 +119,7 @@ export function runSessionStep(
       },
       onBuildingSold: (b, refund) => {
         if (ctx.selectedBuildingId === b.id) ctx.clearSelectedBuilding();
+        if (ctx.artilleryTargetBuildingId === b.id) ctx.clearArtilleryTargetMode?.();
         emitNotify(b.owner, `${BUILDING_DISPLAY_NAMES[b.type]} abgerissen (+${refund} Fe)`, 'info');
       },
       onUnitSpawned: (unit) => {
@@ -124,6 +132,15 @@ export function runSessionStep(
       onTurretModeSwitched: (b, newMode) => {
         const modeLabel = newMode === 'air' ? 'Luft (Flak)' : 'Boden (Kanone)';
         emitNotify(b.owner, `Geschützturm umgebaut → Modus ${modeLabel}`, 'info');
+      },
+      onBaseArtilleryReady: (b) => {
+        emitNotify(b.owner, 'Basis-Artillerie ist feuerbereit!', 'info');
+        const pTag = b.planet === 'earth' ? 'Erde' : 'Mond';
+        for (const o of activeOwners) {
+          if (areEnemies(o, b.owner)) {
+            emitNotify(o, `Warnung: Feindliche Basis-Artillerie (${pTag}) ist feuerbereit!`, 'danger');
+          }
+        }
       }
     });
   }
@@ -285,8 +302,9 @@ export function runSessionStep(
       world.fog,
       world.pathfinder,
       {
-        onUnitDestroyed: (u) => {
+        onUnitDestroyed: (u, killer) => {
           ctx.stats.unitsLost[u.owner]++;
+          awardUnitKillScore(ctx.stats, killer, u.owner);
           if (u.id === ctx.unloadModeTransportId) ctx.clearUnloadMode();
           if (u.type === 'ore_harvester') {
             cleanupHarvesterFromDeposits(u.id, world.map);
@@ -307,7 +325,9 @@ export function runSessionStep(
         },
         onBuildingDestroyed: (b, killer) => {
           ctx.stats.buildingsDestroyed[killer]++;
+          awardBuildingKillScore(ctx.stats, killer, b);
           if (ctx.selectedBuildingId === b.id) ctx.clearSelectedBuilding();
+          if (ctx.artilleryTargetBuildingId === b.id) ctx.clearArtilleryTargetMode?.();
           cleanupDestroyedBuilding(b, world.map);
           ctx.syncEconomy(b.owner);
           const reactorExploded =
@@ -333,7 +353,8 @@ export function runSessionStep(
           const label = newMode === 'energy' ? 'Energiewaffe (+MW)' : 'Kinetikwaffe';
           emitNotify(b.owner, `Geschützturm umgerüstet → ${label}`, 'info');
         }
-      }
+      },
+      world.artilleryStrikes
     );
 
     pruneTimedEffects(world, nowMs);

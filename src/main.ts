@@ -100,7 +100,8 @@ function bootstrap(): void {
       session.activePlanet,
       hasMoonOutpost,
       allBuildings,
-      nowMs
+      nowMs,
+      session.artilleryTargetBuildingId
     );
   };
 
@@ -451,6 +452,10 @@ function bootstrap(): void {
       session.buyTechUpgrade(upgradeId, buildingId);
       syncSelectionHud();
     },
+    onToggleArtilleryTargetMode: (id) => {
+      session.toggleArtilleryTargetMode(id);
+      syncSelectionHud();
+    },
     onLoadNearbyTransport: (id) => { session.loadNearbyForTransport(id); syncSelectionHud(); },
     onUnloadTransport: (id) => { session.unloadTransport(id); syncSelectionHud(); },
     onLoadMoonHqKit: (id) => { session.loadMoonHqKit(id); syncSelectionHud(); },
@@ -491,10 +496,15 @@ function bootstrap(): void {
     isEnemyMoonHqRevealed: () => session.isEnemyMoonHqRevealedToPlayer(),
     isPlacementActive: () => session.placementType !== null,
     isUnloadModeActive: () => session.unloadModeTransportId !== null,
+    isArtilleryTargetModeActive: () => session.artilleryTargetBuildingId !== null,
     isProductionBuildingSelected: () => session.isProductionBuildingSelected(),
     isInputBlocked: () =>
       !inMatch || lobby.isVisible() || orbitView.openState || pauseState !== null,
     onPlacementTap: (worldPos) => session.setPlacementFromWorldTap(worldPos),
+    onArtilleryTargetTap: (worldPos) => {
+      session.fireBaseArtilleryAt(worldPos, performance.now());
+      syncSelectionHud();
+    },
     onToggleWallBend: () => session.toggleWallBendMode(),
     onConfirmPlacement: () => { session.confirmPlacement(); syncSelectionHud(); },
     onSingleSelectUnit: (u) => { session.selectSingleUnit(u); syncSelectionHud(); },
@@ -553,6 +563,7 @@ function bootstrap(): void {
     hud.setZoomPercent(camera.zoom);
     hud.syncPlanetBar(session.activePlanet, session.planetAlerts, session.orbitalMissions);
     hud.updateEconomy(session.economies.player, session.activePlanet);
+    hud.updateScore(session.getPlayerScore());
     if (inMatch && hasAllyInMatch) {
       hud.syncTeamMenu(
         session.activePlanet,
@@ -566,8 +577,21 @@ function bootstrap(): void {
     }
     if (inMatch) {
       hud.syncCombatAlarm(session.consumeCombatAlarmEvents(), session.activePlanet, camera, nowMs);
+      hud.syncArtilleryHud(
+        session.planets.earth.buildings,
+        session.planets.moon.buildings,
+        session.planets.earth.map.tileSize,
+        session.planets.moon.map.tileSize,
+        session.planets.earth.artilleryStrikes,
+        session.planets.moon.artilleryStrikes,
+        session.artilleryTargetBuildingId !== null
+      );
     }
     hud.syncMatchResult(session.matchResult, session.economies.player.he3TotalHarvested);
+    const allBuildings = [
+      ...session.planets.earth.buildings,
+      ...session.planets.moon.buildings
+    ];
     buildMenu.sync(
       world.planet,
       world.map,
@@ -575,7 +599,8 @@ function bootstrap(): void {
       session.getSelectedBuilding(),
       session.placementSourceBuildingId,
       session.economies.player,
-      session.getPlacementPreview()
+      session.getPlacementPreview(),
+      allBuildings
     );
 
     const hasSelectedUnits = world.units.some((u) => u.selected && u.hp > 0);

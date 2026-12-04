@@ -10,6 +10,7 @@ import {
   DEFAULT_EARTH_CONTINENT,
   type EarthContinentId
 } from '../config/themes';
+import { describeBaseArtillery } from '../simulation/baseArtillery';
 import { findResponsibleZoneBuilding, isBuildZoneProvider } from '../simulation/buildingUpgrades';
 import { getBuildingCenterPx } from '../simulation/combat';
 import { createPlayerEconomy } from '../simulation/economy';
@@ -67,8 +68,10 @@ export class RemoteGameSession implements ISimulationSession {
   selectedBuildingId: number | null = null;
   placementSourceBuildingId: number | null = null;
   unloadModeTransportId: number | null = null;
+  artilleryTargetBuildingId: number | null = null;
   matchResult: MatchResult | null = null;
   delegatedTeammateActive = false;
+  private playerScore = 0;
 
   private readonly planner = new PlacementPlanner();
   private readonly wsClient: GameWsClient;
@@ -121,6 +124,7 @@ export class RemoteGameSession implements ISimulationSession {
     this.placementSourceBuildingId = null;
     this.planner.cancel();
     this.unloadModeTransportId = null;
+    this.artilleryTargetBuildingId = null;
     this.selectedBuildingId = null;
     this.selectedUnitIds.clear();
     for (const u of this.planets[this.activePlanet].units) u.selected = false;
@@ -158,6 +162,10 @@ export class RemoteGameSession implements ISimulationSession {
   }
 
   deselectAll(): void {
+    if (this.artilleryTargetBuildingId !== null) {
+      this.artilleryTargetBuildingId = null;
+      return;
+    }
     if (this.placementType !== null) {
       this.cancelPlacement();
       return;
@@ -173,6 +181,7 @@ export class RemoteGameSession implements ISimulationSession {
     this.placementSourceBuildingId = null;
     this.selectedBuildingId = null;
     this.unloadModeTransportId = null;
+    this.artilleryTargetBuildingId = null;
     this.selectedUnitIds.clear();
     this.selectedUnitIds.add(target.id);
     for (const u of this.getActiveWorld().units) u.selected = u.id === target.id;
@@ -182,6 +191,7 @@ export class RemoteGameSession implements ISimulationSession {
     this.placementSourceBuildingId = null;
     this.selectedBuildingId = null;
     this.unloadModeTransportId = null;
+    this.artilleryTargetBuildingId = null;
     this.selectedUnitIds.clear();
     const idSet = new Set(targets.map((u) => u.id));
     let count = 0;
@@ -203,6 +213,7 @@ export class RemoteGameSession implements ISimulationSession {
     this.selectedUnitIds.clear();
     for (const u of this.getActiveWorld().units) u.selected = false;
     this.unloadModeTransportId = null;
+    this.artilleryTargetBuildingId = null;
     this.selectedBuildingId = building.id;
   }
 
@@ -210,6 +221,7 @@ export class RemoteGameSession implements ISimulationSession {
     this.placementSourceBuildingId = null;
     this.selectedBuildingId = null;
     this.unloadModeTransportId = null;
+    this.artilleryTargetBuildingId = null;
     this.selectedUnitIds.clear();
     let count = 0;
     for (const u of this.getActiveWorld().units) {
@@ -310,7 +322,8 @@ export class RemoteGameSession implements ISimulationSession {
   }
 
   getPlacementPreview(): PlacementPreviewState | null {
-    return this.planner.getPreview(this.getActiveWorld(), this.economies.player);
+    const allBuildings = [...this.planets.earth.buildings, ...this.planets.moon.buildings];
+    return this.planner.getPreview(this.getActiveWorld(), this.economies.player, allBuildings);
   }
 
   setRallyPoint(worldPos: Vec2, nowMs: number): void {
@@ -461,6 +474,44 @@ export class RemoteGameSession implements ISimulationSession {
       amount
     });
   }
+  toggleArtilleryTargetMode(buildingId: number): void {
+    if (this.artilleryTargetBuildingId === buildingId) {
+      this.artilleryTargetBuildingId = null;
+      this.notify('Zielmodus der Basis-Artillerie abgebrochen', 'info');
+      return;
+    }
+    const world = this.getActiveWorld();
+    const b = world.buildings.find(
+      (item) => item.id === buildingId && item.owner === 'player' && item.type === 'base_artillery'
+    );
+    if (!b) return;
+    const spec = describeBaseArtillery(b);
+    if (!spec?.canFire) {
+      this.notify(spec?.lockedReason ?? 'Basis-Artillerie ist noch nicht feuerbereit', 'danger');
+      return;
+    }
+    this.planner.cancel();
+    this.unloadModeTransportId = null;
+    this.artilleryTargetBuildingId = b.id;
+    this.notify('Zielmodus aktiv: Tippe/Klicke Zielposition auf der Karte (Ziehen verschiebt Karte)', 'info');
+  }
+
+  fireBaseArtilleryAt(worldPos: Vec2, nowMs: number): void {
+    if (this.artilleryTargetBuildingId === null) return;
+    const buildingId = this.artilleryTargetBuildingId;
+    this.artilleryTargetBuildingId = null;
+    this.pushFeedback(worldPos.x, worldPos.y, nowMs, 750, 'attack');
+    this.wsClient.sendIntent(this.activePlanet, {
+      type: 'FIRE_BASE_ARTILLERY',
+      buildingId,
+      target: { x: worldPos.x, y: worldPos.y }
+    });
+  }
+
+  getPlayerScore(): number {
+    return this.playerScore;
+  }
+
   consumeCombatAlarmEvents(): CombatAlarmEvent[] {
     if (this.pendingCombatAlarms.length === 0) return [];
     const out = this.pendingCombatAlarms;
@@ -472,6 +523,7 @@ export class RemoteGameSession implements ISimulationSession {
   applySnapshot(snapshot: FilteredMatchSnapshot, clientNowMs: number): void {
     const timeDeltaMs = clientNowMs - snapshot.serverNowMs;
     this.economies.player = snapshot.playerEconomy;
+    this.playerScore = Math.floor(snapshot.playerScore ?? 0);
     if (snapshot.ownerLowPower) {
       for (const p of ['earth', 'moon'] as const) {
         for (const o of ALL_OWNERS) {
@@ -503,6 +555,19 @@ export class RemoteGameSession implements ISimulationSession {
     applyPlanetSnapshotToWorld(this.planets.moon, snapshot.planets.moon, timeDeltaMs, clientNowMs, state);
     this.selectedBuildingId = state.selectedBuildingId;
     this.unloadModeTransportId = state.unloadModeTransportId;
+    if (
+      this.artilleryTargetBuildingId !== null &&
+      !this.getActiveWorld().buildings.some(
+        (b) =>
+          b.id === this.artilleryTargetBuildingId &&
+          b.owner === 'player' &&
+          b.type === 'base_artillery' &&
+          b.hp > 0 &&
+          b.artilleryPhase === 'ready'
+      )
+    ) {
+      this.artilleryTargetBuildingId = null;
+    }
   }
 
   step(dtSec: number, nowMs: number): void {

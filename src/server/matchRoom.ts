@@ -8,6 +8,7 @@ import {
 import {
   DISCONNECT_GRACE_SEC,
   EMPTY_LOBBY_GRACE_SEC,
+  type LeaderboardEntry,
   type LobbyState,
   type PlayerIntent,
   type ServerMessage
@@ -83,10 +84,17 @@ export class MatchRoom {
   private disconnectedSlot: OwnerId | null = null;
   private graceRemainingSec = 0;
   private lastPauseBroadcastSec = -1;
+  private leaderboardRecorded = false;
+  private readonly onMatchCompleted?: (entries: LeaderboardEntry[]) => void;
 
-  constructor(roomCode: string, continent: EarthContinentId = DEFAULT_EARTH_CONTINENT) {
+  constructor(
+    roomCode: string,
+    continent: EarthContinentId = DEFAULT_EARTH_CONTINENT,
+    onMatchCompleted?: (entries: LeaderboardEntry[]) => void
+  ) {
     this.roomCode = roomCode;
     this.continent = EARTH_CONTINENT_THEMES[continent] ? continent : DEFAULT_EARTH_CONTINENT;
+    this.onMatchCompleted = onMatchCompleted;
   }
 
   findFreeJoinSlot(): OwnerId | null {
@@ -417,6 +425,7 @@ export class MatchRoom {
 
     if (this.sim.matchResult) {
       this.status = 'finished';
+      this.recordCompletedMatchToLeaderboard();
       this.broadcastSnapshots(nowMs, true);
       return;
     }
@@ -490,6 +499,7 @@ export class MatchRoom {
     this.emptyLobbySinceMs = null;
     this.lastActivityAt = Date.now();
     this.tickCount = 0;
+    this.leaderboardRecorded = false;
     this.clearPause();
     const humans = getHumanSeats(this.seats);
     for (const seat of humans) seat.fogTracker = { earth: -1, moon: -1 };
@@ -526,6 +536,21 @@ export class MatchRoom {
         this.tickCount,
         nowMs
       );
+    }
+  }
+
+  private recordCompletedMatchToLeaderboard(): void {
+    if (this.leaderboardRecorded || !this.sim || !this.onMatchCompleted) return;
+    this.leaderboardRecorded = true;
+    const entries: LeaderboardEntry[] = [];
+    for (const seat of getHumanSeats(this.seats)) {
+      const score = Math.floor(this.sim.stats.scores[seat.slot] ?? 0);
+      if (score > 0) {
+        entries.push({ name: seat.name, score });
+      }
+    }
+    if (entries.length > 0) {
+      this.onMatchCompleted(entries);
     }
   }
 

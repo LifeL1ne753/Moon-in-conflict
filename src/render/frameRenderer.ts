@@ -6,6 +6,7 @@ import {
 } from '../input/lassoGeometry';
 import type { ISimulationSession } from '../simulation/sessionInterface';
 import { createOwnerRecord } from '../simulation/teams';
+import { drawArtilleryStrikes } from './artilleryRenderer';
 import { CombatRenderer } from './combatRenderer';
 import { FogRenderer } from './fogRenderer';
 import { MinimapRenderer } from './minimapRenderer';
@@ -104,6 +105,18 @@ export class BattlefieldRenderer {
     );
 
     this.fogRenderer.renderWorld(ctx, world.fog.player, world.map);
+
+    if (world.artilleryStrikes.length > 0) {
+      drawArtilleryStrikes(
+        ctx,
+        world.artilleryStrikes,
+        world.map.tileSize,
+        playerColor,
+        opponentColor,
+        timeSec,
+        ownerColors
+      );
+    }
 
     if (params.selectionOverlay) {
       renderSelectionOverlay(

@@ -4,6 +4,7 @@ import { generateGameMap } from '../map/mapGenerator';
 import { generateMoonMapForContinent } from '../map/moonMapGenerator';
 import { AStarPathfinder } from '../pathfinding/astar';
 import type {
+  ArtilleryStrike,
   BuildingEntity,
   CombatProjectile,
   ExplosionEffect,
@@ -22,7 +23,12 @@ import type {
 import { createInitialHqBuildings } from './buildings';
 import { createFogOfWarState } from './fogOfWar';
 import { SpatialUnitSeparator } from './spatialGrid';
-import { createOwnerRecord, getActiveOwners, getTeamOfOwner } from './teams';
+import { areEnemies, createOwnerRecord, getActiveOwners, getTeamOfOwner } from './teams';
+
+/** Ganzzahlige 2×-Punktewertung (vermeidet Kommazahlen): Mauer +1 (0,5×2), Einheit +2 (1,0×2), Gebäude +4 (2,0×2) */
+export const SCORE_POINTS_WALL = 1;
+export const SCORE_POINTS_UNIT = 2;
+export const SCORE_POINTS_BUILDING = 4;
 
 export interface PlanetWorldState {
   planet: PlanetId;
@@ -32,6 +38,7 @@ export interface PlanetWorldState {
   buildings: BuildingEntity[];
   units: UnitEntity[];
   projectiles: CombatProjectile[];
+  artilleryStrikes: ArtilleryStrike[];
   explosions: ExplosionEffect[];
   feedbacks: TargetFeedback[];
   floatingTexts: FloatingText[];
@@ -72,6 +79,7 @@ export function createPlanetWorld(
     buildings,
     units: [],
     projectiles: [],
+    artilleryStrikes: [],
     explosions: [],
     feedbacks: [],
     floatingTexts: [],
@@ -85,8 +93,36 @@ export function createInitialMatchStats(): MatchStats {
     unitsBuilt: createOwnerRecord(() => 0),
     unitsLost: createOwnerRecord(() => 0),
     buildingsDestroyed: createOwnerRecord(() => 0),
-    feHarvested: createOwnerRecord(() => 0)
+    feHarvested: createOwnerRecord(() => 0),
+    scores: createOwnerRecord(() => 0)
   };
+}
+
+/**
+ * Vergibt matchweite Punkte nach 2×-Skalierung ausschließlich für zerstörte gegnerische Ziele:
+ * - Mauer (`wall`): +1 Punkt
+ * - Einheit: +2 Punkte
+ * - Gebäude (außer Mauer): +4 Punkte
+ */
+export function awardUnitKillScore(
+  stats: MatchStats,
+  killer: OwnerId,
+  victimOwner: OwnerId
+): number {
+  if (!areEnemies(killer, victimOwner)) return 0;
+  stats.scores[killer] = (stats.scores[killer] ?? 0) + SCORE_POINTS_UNIT;
+  return SCORE_POINTS_UNIT;
+}
+
+export function awardBuildingKillScore(
+  stats: MatchStats,
+  killer: OwnerId,
+  victimBuilding: Pick<BuildingEntity, 'owner' | 'type'>
+): number {
+  if (!areEnemies(killer, victimBuilding.owner)) return 0;
+  const pts = victimBuilding.type === 'wall' ? SCORE_POINTS_WALL : SCORE_POINTS_BUILDING;
+  stats.scores[killer] = (stats.scores[killer] ?? 0) + pts;
+  return pts;
 }
 
 /**
@@ -171,6 +207,7 @@ function cloneStats(stats: MatchStats): MatchStats {
     unitsBuilt: { ...stats.unitsBuilt },
     unitsLost: { ...stats.unitsLost },
     buildingsDestroyed: { ...stats.buildingsDestroyed },
-    feHarvested: stats.feHarvested ? { ...stats.feHarvested } : createOwnerRecord(() => 0)
+    feHarvested: stats.feHarvested ? { ...stats.feHarvested } : createOwnerRecord(() => 0),
+    scores: stats.scores ? { ...stats.scores } : createOwnerRecord(() => 0)
   };
 }

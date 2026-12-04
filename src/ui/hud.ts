@@ -8,6 +8,7 @@ import {
 import type { PauseStatePayload } from '../network/protocol';
 import { getPlanetHe3, getPlanetMetal, getPlanetMetalIncomeRate } from '../simulation/economy';
 import type {
+  ArtilleryStrike,
   BuildingEntity,
   CombatAlarmEvent,
   MatchMode,
@@ -30,6 +31,7 @@ import {
   type BuildingMenuTabId
 } from './buildingContextActions';
 import { isBuildZoneProvider } from '../simulation/buildingUpgrades';
+import { ArtilleryHudController } from './artilleryHud';
 import { BuildingUpgradePanelController } from './buildingUpgradePanel';
 import { CombatAlarmController } from './combatAlarm';
 import { FullscreenController } from './fullscreen';
@@ -73,6 +75,7 @@ export class HudController {
   private readonly buildingUpgradePanel: BuildingUpgradePanelController;
   private readonly selectedUnitsPanel: SelectedUnitsPanelController;
   private readonly combatAlarm: CombatAlarmController;
+  private readonly artilleryHud: ArtilleryHudController;
   private readonly teamMenu: TeamMenuController;
 
   private readonly btnPlanetEarth = document.getElementById('btn-planet-earth') as HTMLButtonElement;
@@ -96,6 +99,7 @@ export class HudController {
   private readonly otherMetal = document.getElementById('res-other-metal') as HTMLSpanElement;
   private readonly otherHe3 = document.getElementById('res-other-he3') as HTMLSpanElement;
   private readonly orbitalPill = document.getElementById('orbital-transit-pill') as HTMLDivElement;
+  private readonly scoreValue = document.getElementById('res-score-value') as HTMLSpanElement;
 
   private readonly btnOrbitView = document.getElementById('btn-orbit-view') as HTMLButtonElement;
   private readonly btnGrid = document.getElementById('btn-grid-toggle') as HTMLButtonElement;
@@ -124,6 +128,7 @@ export class HudController {
   private hasAllyInMatch = false;
   private lassoPointerId: number | null = null;
   private lastZoomText = '';
+  private lastScoreValue = -1;
   private lastResourceKey = '';
   private lastContextKey = '';
   private activeBuildingTab: BuildingMenuTabId | null = null;
@@ -139,6 +144,10 @@ export class HudController {
     );
     this.selectedUnitsPanel = new SelectedUnitsPanelController((t) => callbacks.onFilterUnitType(t));
     this.combatAlarm = new CombatAlarmController((p, x, y) => callbacks.onJumpToCombat(p, x, y));
+    this.artilleryHud = new ArtilleryHudController(
+      (p, x, y) => callbacks.onJumpToCombat(p, x, y),
+      () => callbacks.onDeselect()
+    );
     this.teamMenu = new TeamMenuController(
       (targetPlayerId, kind, amount) => callbacks.onSendTeamSupply(targetPlayerId, kind, amount),
       this.btnJumpCenter
@@ -270,7 +279,37 @@ export class HudController {
     this.combatAlarm.sync(events, activePlanet, camera, nowMs);
   }
 
-  resetCombatAlarm(): void { this.combatAlarm.reset(); }
+  resetCombatAlarm(): void {
+    this.combatAlarm.reset();
+    this.artilleryHud.reset();
+  }
+
+  updateScore(score: number): void {
+    const clean = Math.max(0, Math.floor(score));
+    if (clean === this.lastScoreValue) return;
+    this.lastScoreValue = clean;
+    this.scoreValue.textContent = clean.toLocaleString('de-DE');
+  }
+
+  syncArtilleryHud(
+    earthBuildings: readonly BuildingEntity[],
+    moonBuildings: readonly BuildingEntity[],
+    earthTileSize: number,
+    moonTileSize: number,
+    earthStrikes: readonly ArtilleryStrike[],
+    moonStrikes: readonly ArtilleryStrike[],
+    targetModeActive: boolean
+  ): void {
+    this.artilleryHud.sync(
+      earthBuildings,
+      moonBuildings,
+      earthTileSize,
+      moonTileSize,
+      earthStrikes,
+      moonStrikes,
+      targetModeActive
+    );
+  }
 
   setZoomPercent(zoom: number): void {
     const text = `${Math.round(zoom * 100)}%`;
@@ -395,11 +434,19 @@ export class HudController {
     activePlanet: PlanetId,
     hasMoonOutpost = false,
     allBuildings: BuildingEntity[] = [],
-    nowMs = performance.now()
+    nowMs = performance.now(),
+    artilleryTargetBuildingId: number | null = null
   ): void {
     if (selectedBuilding) {
       this.selectedUnitsPanel.clear();
-      this.renderBuildingSelection(selectedBuilding, economy, activePlanet, allBuildings, nowMs);
+      this.renderBuildingSelection(
+        selectedBuilding,
+        economy,
+        activePlanet,
+        allBuildings,
+        nowMs,
+        artilleryTargetBuildingId
+      );
       return;
     }
 
@@ -455,7 +502,8 @@ export class HudController {
     economy: PlayerEconomy,
     activePlanet: PlanetId,
     allBuildings: BuildingEntity[],
-    nowMs: number
+    nowMs: number,
+    artilleryTargetBuildingId: number | null
   ): void {
     this.btnDeselect.disabled = false;
     this.selectionCountBadge.classList.add('hidden');
@@ -486,7 +534,13 @@ export class HudController {
     }
 
     this.recruitment.sync(building, economy, this.activeBuildingTab === 'recruit');
-    this.buildingUpgradePanel.sync(building, economy, allBuildings, this.activeBuildingTab);
+    this.buildingUpgradePanel.sync(
+      building,
+      economy,
+      allBuildings,
+      this.activeBuildingTab,
+      artilleryTargetBuildingId
+    );
   }
 
   showToast(message: string, variant: 'info' | 'danger' = 'info'): void {

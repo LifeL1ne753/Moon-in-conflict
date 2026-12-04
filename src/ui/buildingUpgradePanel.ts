@@ -1,4 +1,5 @@
 import type { TechUpgradeId } from '../config';
+import { describeBaseArtillery } from '../simulation/baseArtillery';
 import {
   describeBuildingExtensions,
   describeBuildingUpgrade,
@@ -20,6 +21,7 @@ import {
   type TurretModeSwitchSpec
 } from '../simulation/reactorAndTurretMechanics';
 import type { BuildingEntity, BuildingExtensionId, PlayerEconomy } from '../types/game';
+import { renderBaseArtilleryMenuSection } from './artilleryHud';
 import { applyAccordionExpanded, type BuildingMenuTabId } from './buildingContextActions';
 import { renderTechUpgradesSection, renderTurretWeaponModeSection } from './techUpgradeSection';
 
@@ -30,6 +32,7 @@ export interface BuildingUpgradeCallbacks {
   onSwitchTurretMode: (buildingId: number) => void;
   onSwitchBuildingWeaponMode: (buildingId: number) => void;
   onBuyTechUpgrade: (upgradeId: TechUpgradeId, buildingId?: number) => void;
+  onToggleArtilleryTargetMode: (buildingId: number) => void;
 }
 
 /**
@@ -77,7 +80,8 @@ export class BuildingUpgradePanelController {
     building: BuildingEntity | null,
     economy: PlayerEconomy,
     allBuildings: BuildingEntity[],
-    activeTab: BuildingMenuTabId | null
+    activeTab: BuildingMenuTabId | null,
+    artilleryTargetBuildingId: number | null = null
   ): void {
     if (!building || building.owner !== 'player') {
       this.clear();
@@ -90,6 +94,9 @@ export class BuildingUpgradePanelController {
     const turretSwitch = describeTurretModeSwitch(building);
     const weaponSwitch = describeBuildingWeaponModeSwitch(building, economy);
     const techUpgrades = describeTechUpgradesForBuilding(building, economy);
+    const artillerySpec = describeBaseArtillery(building);
+    const artilleryTargetActive =
+      artillerySpec !== null && artilleryTargetBuildingId === building.id;
 
     const hasExtSection =
       extensions.length > 0 || techUpgrades.length > 0 || Boolean(weaponSwitch?.extensionUnlocked);
@@ -117,6 +124,9 @@ export class BuildingUpgradePanelController {
     const weaponKey = weaponSwitch
       ? `${weaponSwitch.extensionUnlocked ? 1 : 0}:${weaponSwitch.currentMode}:${weaponSwitch.targetMode ?? '-'}:${Math.ceil(weaponSwitch.switchRemainingSec * 5)}:${Math.ceil(weaponSwitch.cooldownRemainingSec)}:${weaponSwitch.canSwitch ? 1 : 0}`
       : '-';
+    const artKey = artillerySpec
+      ? `${artillerySpec.phase}:${Math.ceil(artillerySpec.remainingSec)}:${artillerySpec.canFire ? 1 : 0}:${artilleryTargetActive ? 1 : 0}`
+      : '-';
 
     const key = [
       building.id,
@@ -139,28 +149,46 @@ export class BuildingUpgradePanelController {
       techKey,
       ocKey,
       turretKey,
-      weaponKey
+      weaponKey,
+      artKey
     ].join('|');
 
     if (key === this.lastKey) return;
     this.lastKey = key;
 
-    // Reiter 1: Gebäude-Upgrades (Stufe 1–3, Turm-Modus, Reaktor-Overclocking)
+    // Reiter 1: Gebäude-Upgrades (Stufe 1–3, Basis-Artillerie-Abschuss, Turm-Modus, Reaktor-Overclocking)
     this.upgradePanel.classList.remove('hidden');
     this.upgradeTitle.textContent = isCommandBaseType(building.type)
       ? 'HQ-UPGRADES'
-      : building.type === 'reactor'
-        ? 'REAKTOR-UPGRADES'
-        : turretSwitch
-          ? 'TURM-UPGRADES'
-          : 'GEBÄUDE-UPGRADES';
+      : building.type === 'base_artillery'
+        ? 'BASIS-ARTILLERIE'
+        : building.type === 'reactor'
+          ? 'REAKTOR-UPGRADES'
+          : turretSwitch
+            ? 'TURM-UPGRADES'
+            : 'GEBÄUDE-UPGRADES';
     this.upgradeLevel.textContent =
-      spec.upgradingToLevel !== null
-        ? `→ St.${spec.upgradingToLevel} (${Math.round(spec.upgradeProgressRatio * 100)}%)`
-        : `Stufe ${spec.currentLevel}/${spec.maxLevel}`;
-    this.upgradeLevel.classList.toggle('level-max', spec.currentLevel >= spec.maxLevel);
+      artillerySpec !== null
+        ? artilleryTargetActive
+          ? 'ZIELWAHL'
+          : artillerySpec.statusLabel
+        : spec.upgradingToLevel !== null
+          ? `→ St.${spec.upgradingToLevel} (${Math.round(spec.upgradeProgressRatio * 100)}%)`
+          : `Stufe ${spec.currentLevel}/${spec.maxLevel}`;
+    this.upgradeLevel.classList.toggle(
+      'level-max',
+      artillerySpec ? artillerySpec.canFire : spec.currentLevel >= spec.maxLevel
+    );
 
     this.upgradeBody.innerHTML = '';
+    if (artillerySpec) {
+      renderBaseArtilleryMenuSection(
+        this.upgradeBody,
+        building,
+        artilleryTargetActive,
+        (id) => this.callbacks.onToggleArtilleryTargetMode(id)
+      );
+    }
     if (turretSwitch) this.renderTurretModeSection(building.id, turretSwitch);
     this.renderLevelUpgradeSection(building, spec);
     if (overclock) this.renderOverclockSection(building.id, overclock);

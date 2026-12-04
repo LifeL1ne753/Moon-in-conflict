@@ -2,6 +2,7 @@ import { getUnitDefinition, type UnitTypeId } from '../config';
 import type { AStarPathfinder } from '../pathfinding/astar';
 import type { GameMapData, OwnerId, PlayerEconomy, UnitEntity, Vec2 } from '../types/game';
 import { hasTechUpgrade } from './combatSystems';
+import { removeUnitsFromMoveGroups } from './groupMovement';
 import { findNearestPassableWorldPoint, issueMoveOrder } from './units';
 
 export interface TransportCapacityInfo {
@@ -373,6 +374,7 @@ export function updateTransports(
       u.selected = false;
       u.path = [];
       units.splice(i, 1);
+      removeUnitsFromMoveGroups([u], units);
       transport.cargo.push(u);
     } else if (u.path.length === 0) {
       const pickup = findNearestPassableWorldPoint(

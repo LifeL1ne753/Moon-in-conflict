@@ -1,6 +1,6 @@
 # Moon in Conflict – 03: Gebäudeauflistung, Werte & Details (V0_1)
 
-> **Dokumenten-Status:** Vollständig abgeglichene Fassung `V0_1` + **Version 2.1** (Erd-HQ `$5 \times 5$` mit Sichtweite `$16$`, Raumhafen `$6 \times 6$`, Mond-Außenposten `$3 \times 3$`, Bauquadrat `$41 \times 41$`, Ressource **`Fe`** & Energie in **`MW`**, Radar-Außenposten `$12 \times 12$` auf Erde [max. `3`] & **Mond [max. `1`]**, Energiemangel `-50 %` Abbau/Förderung/Rekrutierung/Turm-Feuerrate & `-25 %` Baurate)
+> **Dokumenten-Status:** Vollständig abgeglichene Fassung `V0_1` + **Patch 5 (Version 3.5)** (inkl. Superwaffe **Basis-Artillerie** `base_artillery` `$4 \times 4$`, `1.200 Fe` + `250 ³He`, `-100 MW`, max. `1`/Spieler nur in HQ-/Mond-Außenposten-Zone, `120 s` Bauzeit + `120 s` Ladephase + `240 s` Cooldown, permanente Fog-of-War-Sichtbarkeit, globaler `30 s`-Warn-Countdown, `5`-Felder-Flächenschaden & `80 %`-HQ-Schadensdeckel)
 
 ---
 
@@ -56,7 +56,8 @@ Alle 14 Gebäude besitzen die Rüstungsklasse `Struktur` und werden rasterbasier
 | **11** | **Metall-Raffinerie** | `$2 \times 2$` | **Nur Erde** | `$300$` | `$18\text{ s}$` | `$900$` | `$-15$` | `$7$` | HQ (in HQ- oder Radar-Außenposten-Bauzone) | **Wird frei in HQ- oder Radar-Außenposten-Bauzone gebaut (nicht auf der Erzader).** Entsendet automatisch **1 unsteuerbaren Erzsammler** (1. gratis; Respawn `$100$` Metall / `$12\text{ s}$` mit Toggle **`Auto-Respawn: AN / AUS`**; Suchradius `$35$` Felder, max. `$3$` Sammler/Quelle). |
 | **12** | **Raumhafen** *(Mond-Ausbaustufe)* | **`$6 \times 6$`** | **Nur Erde** | `$900\text{ Fe}$` | `$40\text{ s}$` | `$1.800$` | `$-60\text{ MW}$` | `$10$` | Flugfeld & Radar | Tor zum Mond: Produziert **Orbital-Transporter**, belädt **Mond-Außenposten-Kits (`$1.000\text{ Fe}$`)**, startet Mond-Missionen und empfängt $^3\text{He}$-Lieferungen. |
 | **13** | **$^3\text{He}$-Extraktor & Frachtkatapult** *(Mond-Ausbaustufe)* | `$3 \times 2$` | **Nur Mond** | `$550$` | `$25\text{ s}$` | `$1.000$` | `$-35$` | `$8$` | Mond-Außenposten (direkt auf $^3\text{He}$-Ader) | Fördert **`$+2,0\ ^3\text{He}/\text{s}$`** aus Mond-Regolith und schießt alle **`$30\text{ s}$`** automatisch eine Frachtkapsel (`$60\ ^3\text{He}$`) per elektromagnetischem Katapult zurück zur Erde. |
-| **14** | **Fusionsreaktor** *(Mond-Ausbaustufe)* | `$2 \times 2$` | **Nur Erde** | `$750$` | `$30\text{ s}$` | `$1.100$` | `$+120$` *(aktiv)* | `$8$` | Raumhafen | Verbraucht **`$1,5\ ^3\text{He}/\text{s}$`** aus dem Erd-Vorrat und aktiviert den **Helium-3-Basisboost** (Energie + Verteidigung auf der Erde). Ohne $^3\text{He}$-Vorrat liefert er `$+20$` Grundenergie ohne Boost. |
+| **14** | **Fusionsreaktor / Labor** *(Mond-Ausbaustufe)* | `$2 \times 2$` | **Nur Erde** | `$750$` | `$30\text{ s}$` | `$1.100$` | `$+120$` *(aktiv)* | `$8$` | Raumhafen | Verbraucht **`$1,5\ ^3\text{He}/\text{s}$`** aus dem Erd-Vorrat und aktiviert den **Helium-3-Basisboost** (Energie + Verteidigung auf der Erde). Ohne $^3\text{He}$-Vorrat liefert er `$+20$` Grundenergie ohne Boost. |
+| **15** | **Basis-Artillerie (`base_artillery`)** *(Superwaffe – Patch 5 / V3.5)* | **`$4 \times 4$`** | Erde & Mond *(nur HQ-/AP-Zone)* | **`$1.200\text{ Fe}$` + `$250\ ^3\text{He}$`** | **`$120\text{ s}$`** | `$1.600$` | **`$-100\text{ MW}$`** | `$10$` | HQ / Mond-Außenp. *(max. `1`/Spieler)* | **Superwaffe mit globaler Reichweite:** Nach `120 s` Bauzeit folgt automatisch eine **`120 s` Ladephase**, nach jedem Schuss **`240 s` Cooldown**. Ab Baubeginn für alle Gegner permanent sichtbar (durchbricht FoW); die letzten **`30 s`** vor Feuerbereitschaft laufen als globaler HUD-Countdown für alle Gegner. Einschlag verursacht **`5`-Felder-Flächenschaden**, gedeckelt auf **max. `80 %` der max. HP eines HQ (`hq`/`moon_outpost`)**. |
 
 ---
 
@@ -78,6 +79,7 @@ Alle Gebäude nutzen metallisch-schiefergraue Dächer (`#2B3544` / `#384457`), d
 12. **Raumhafen:** Massives `$3 \times 3$`-Startpad mit runder, leuchtender Startgrube in der Mitte und 4 symmetrischen Haltearmen.
 13. **$^3\text{He}$-Extraktor & Frachtkatapult:** Linke Seite mit rundem Regolith-Bohrkopf; rechte Seite mit zweispuriger, leuchtender elektromagnetischer Katapult-Schiene und sichtbarer Startkapsel.
 14. **Fusionsreaktor:** Quadratischer Schutzbunker mit doppeltem, leuchtendem Plasmaring und strahlend weiß-farbigem Fusionskern.
+15. **Basis-Artillerie (`base_artillery`, Patch 5 / V3.5):** Massive `$4 \times 4$`-Bunkerplattform mit 4 hydraulischen Eck-Stabilisatoren, Warnstreifen-Rand, leuchtendem Kondensator-Drehring, überschwerem Langstrecken-Rohr und permanentem Minimap-Leuchtmarker.
 
 ---
 
@@ -111,6 +113,7 @@ Start: Hauptquartier (HQ) [41x41 HQ-Bauquadrat; kein 2. Erd-HQ]
     "maxMoonMinersPerPlayer": 2,
     "maxEarthRadarsPerPlayer": 3,
     "maxMoonRadarsPerPlayer": 1,
+    "maxBaseArtilleryPerPlayer": 1,
     "lowPowerKeepsRadarBuildZone": true,
     "wallRequiresMinPassageTiles": 1
   },
@@ -129,7 +132,8 @@ Start: Hauptquartier (HQ) [41x41 HQ-Bauquadrat; kein 2. Erd-HQ]
     "metal_refinery": { "size": [2, 2], "planets": ["earth"], "cost": 300, "buildTime": 18, "hp": 900, "energy": -15, "sight": 7, "sellable": true, "requires": ["hq"], "allowedInOutpostZone": true, "spawnsHarvester": "ore_harvester", "harvesterAutoRespawnDefault": true },
     "spaceport": { "size": [6, 6], "planets": ["earth"], "cost": 900, "buildTime": 40, "hp": 1800, "energy": -60, "sight": 10, "sellable": true, "requires": ["airfield", "radar"], "moonExpansionFeature": true },
     "he3_extractor": { "size": [3, 2], "planets": ["moon"], "cost": 550, "buildTime": 25, "hp": 1000, "energy": -35, "sight": 8, "sellable": true, "requires": ["moon_outpost"], "he3PerSec": 2.0, "catapultIntervalSec": 30, "catapultPayload": 60, "requiresDeposit": "he3", "moonExpansionFeature": true },
-    "fusion_reactor": { "size": [2, 2], "planets": ["earth"], "cost": 750, "buildTime": 30, "hp": 1100, "energy": 120, "energyIdle": 20, "sight": 8, "sellable": true, "requires": ["spaceport"], "he3ConsumePerSec": 1.5, "boostEnergyMult": 1.25, "boostTurretFireRateMult": 1.30, "boostTurretDamageReduction": 0.25, "moonExpansionFeature": true }
+    "fusion_reactor": { "size": [2, 2], "planets": ["earth"], "cost": 750, "buildTime": 30, "hp": 1100, "energy": 120, "energyIdle": 20, "sight": 8, "sellable": true, "requires": ["spaceport"], "he3ConsumePerSec": 1.5, "boostEnergyMult": 1.25, "boostTurretFireRateMult": 1.30, "boostTurretDamageReduction": 0.25, "moonExpansionFeature": true },
+    "base_artillery": { "size": [4, 4], "planets": ["earth", "moon"], "cost": 1200, "costHe3": 250, "buildTime": 120, "hp": 1600, "shield": 350, "energy": -100, "sight": 10, "sellable": true, "requires": ["hq"], "allowedInOutpostZone": false, "maxPerPlayer": 1, "alwaysVisibleToEnemies": true, "initialChargeSec": 120, "fireCooldownSec": 240, "warningThresholdSec": 30, "flightTimeSec": 2.4, "splashRadiusTiles": 5, "baseDamage": 2500, "hqMaxHpDamageRatio": 0.8 }
   }
 }
 ```

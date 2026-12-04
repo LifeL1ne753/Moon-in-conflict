@@ -24,7 +24,8 @@ import type {
   TileCoord,
   UnitEntity
 } from '../types/game';
-import { getPlanetMetal } from './economy';
+import { countBaseArtilleryForOwner, getBaseArtilleryConfig } from './baseArtillery';
+import { canAffordHe3, getPlanetMetal } from './economy';
 import { findNearestOreInRefineryRadius } from './harvesterRouting';
 import {
   validateRadarOutpostBuildingRules,
@@ -121,7 +122,8 @@ export function validateBuildingPlacement(
   units: UnitEntity[],
   economy: PlayerEconomy,
   checkCost = true,
-  skipPassageCheck = false
+  skipPassageCheck = false,
+  allBuildings?: BuildingEntity[]
 ): PlacementValidationResult {
   const def = getBuildingDefinition(buildingType);
   const [w, h] = def.size;
@@ -174,6 +176,14 @@ export function validateBuildingPlacement(
     moonMinerCount = countMoonMiners(owner, buildings);
     if (moonMinerCount >= maxMoonMiners) {
       return fail(`Limit erreicht (max. ${maxMoonMiners} Mond-Erzschürfer gleichzeitig)`);
+    }
+  }
+
+  if (buildingType === 'base_artillery') {
+    const maxArtillery = getBaseArtilleryConfig().maxPerPlayer;
+    const currentArtillery = countBaseArtilleryForOwner(owner, allBuildings ?? buildings);
+    if (currentArtillery >= maxArtillery) {
+      return fail(`Limit erreicht (max. ${maxArtillery} Basis-Artillerie gleichzeitig)`);
     }
   }
 
@@ -289,10 +299,14 @@ export function validateBuildingPlacement(
   }
 
   const cost = def.cost ?? 0;
+  const costHe3 = def.costHe3 ?? 0;
   const availableMetal = getPlanetMetal(economy, map.planet);
   if (checkCost && availableMetal < cost) {
     const planetLabel = map.planet === 'moon' ? 'Mond-Fe' : 'Fe';
     return fail(`Nicht genug ${planetLabel} (${cost} Fe benötigt)`, { isInsideOwnHqZone });
+  }
+  if (checkCost && costHe3 > 0 && !canAffordHe3(economy, costHe3, map.planet)) {
+    return fail(`Nicht genug ³He (${costHe3} ³He benötigt)`, { isInsideOwnHqZone });
   }
 
   return {

@@ -31,8 +31,10 @@ export interface InputCallbacks {
   isEnemyMoonHqRevealed: () => boolean;
   isPlacementActive: () => boolean;
   isUnloadModeActive: () => boolean;
+  isArtilleryTargetModeActive?: () => boolean;
   isProductionBuildingSelected: () => boolean;
   onPlacementTap: (worldPos: Vec2) => void;
+  onArtilleryTargetTap?: (worldPos: Vec2) => void;
   onToggleWallBend?: () => void;
   onConfirmPlacement?: () => void;
   onSingleSelectUnit: (unit: UnitEntity) => void;

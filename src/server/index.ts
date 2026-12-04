@@ -11,11 +11,24 @@ const TICK_MS = 50;
 const roomManager = new RoomManager();
 
 const httpServer = http.createServer((req, res) => {
-  if (req.url === '/health') {
+  const reqPath = (req.url ?? '/').split('?')[0];
+
+  if (reqPath === '/leaderboard') {
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'no-store'
+    });
+    res.end(JSON.stringify({ leaderboard: roomManager.getLeaderboard() }));
+    return;
+  }
+
+  if (reqPath === '/health') {
     const status = roomManager.getServerStatus();
     res.writeHead(200, {
-      'Content-Type': 'application/json',
-      'Access-Control-Allow-Origin': '*'
+      'Content-Type': 'application/json; charset=utf-8',
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'no-store'
     });
     res.end(
       JSON.stringify({
@@ -24,6 +37,7 @@ const httpServer = http.createServer((req, res) => {
         rooms: status.activeRooms,
         activeRooms: status.activeRooms,
         maxRooms: status.maxRooms,
+        leaderboard: status.leaderboard ?? [],
         uptimeSec: Math.floor(process.uptime())
       })
     );

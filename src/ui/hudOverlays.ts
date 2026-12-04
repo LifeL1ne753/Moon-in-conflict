@@ -79,7 +79,9 @@ export class HudOverlayController {
     const durStr = `${mins}:${secs.toString().padStart(2, '0')} min`;
 
     const feCollected = Math.floor(result.stats.feHarvested?.player ?? 0);
+    const playerScore = Math.floor(result.stats.scores?.player ?? 0);
     this.resultStats.innerHTML = `
+      <div class="stat-box"><div class="stat-box-label">Eigene Punktzahl</div><div class="stat-box-value">${playerScore.toLocaleString('de-DE')} Pkt</div></div>
       <div class="stat-box"><div class="stat-box-label">Spieldauer</div><div class="stat-box-value">${durStr}</div></div>
       <div class="stat-box"><div class="stat-box-label">Fe gefördert</div><div class="stat-box-value">${feCollected.toLocaleString('de-DE')} Fe</div></div>
       <div class="stat-box"><div class="stat-box-label">³He gefördert</div><div class="stat-box-value">${Math.floor(playerHe3Harvested)} ³He</div></div>

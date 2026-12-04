@@ -148,6 +148,8 @@ export function syncFogOfWarIfDirty(
     const b = buildings[i];
     if (areAllies(b.owner, owner)) {
       buildingSig += `${b.id}:${b.owner}:${b.status === 'completed' ? 1 : 0};`;
+    } else if (b.type === 'base_artillery' && b.hp > 0) {
+      buildingSig += `art${b.id}:${b.status === 'completed' ? 1 : 0};`;
     } else if (
       map.planet === 'moon' &&
       b.type === 'moon_outpost' &&
@@ -238,6 +240,16 @@ export function recomputeFogOfWar(
     stampPrecomputedCircle(tiles, cols, rows, cx, cy, sightTiles, map.blocked, map.buildingOwner, ownTeamCode, flags);
   }
 
+  // Sonderregel Patch 5: Feindliche Basis-Artillerie durchbricht den Fog of War permanent ab Baubeginn
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    if (!areAllies(b.owner, owner) && b.type === 'base_artillery' && b.hp > 0) {
+      const cx = Math.floor((b.footprint.minX + b.footprint.maxX + 1) * 0.5);
+      const cy = Math.floor((b.footprint.minY + b.footprint.maxY + 1) * 0.5);
+      stampPrecomputedCircle(tiles, cols, rows, cx, cy, 4, map.blocked, map.buildingOwner, ownTeamCode, flags);
+    }
+  }
+
   // Sonderregel docs/01 Abschnitt 3.2: Ist das Erd-HQ eines Gegners zerstört, wird dessen Mond-Außenposten aufgedeckt
   if (map.planet === 'moon') {
     for (let i = 0; i < buildings.length; i++) {
@@ -324,6 +336,9 @@ export function isBuildingVisibleTo(
   map: GameMapData,
   revealEnemyMoonHq: RevealEnemyMoonInput
 ): boolean {
+  if (building.type === 'base_artillery' && building.hp > 0) {
+    return true;
+  }
   if (
     map.planet === 'moon' &&
     building.type === 'moon_outpost' &&

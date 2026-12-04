@@ -196,6 +196,9 @@ export interface UnitEntity {
   selected: boolean;
   /** World-space waypoints in pixels */
   path: Vec2[];
+  /** Verbands-Bewegungs-ID & einheitliches Gruppen-Tempo (Felder/s) bei gemeinsamen MOVE-Befehlen */
+  moveGroupId?: number | null;
+  groupMoveSpeed?: number | null;
   /** Visual bobbing phase for VTOL air units */
   hoverPhase: number;
   /** Kampf-Status */
@@ -300,6 +303,10 @@ export interface BuildingEntity {
   /** Mond ³He-Extraktor & Katapult (oder geliefertes ³He im Mond-Außenposten) */
   catapultTimerSec: number;
   storedHe3: number;
+  /** Superwaffe: Basis-Artillerie Lade-/Cooldown-Zustand */
+  artilleryPhase?: 'charging' | 'cooldown' | 'ready';
+  artilleryTimerSec?: number;
+  artilleryTotalSec?: number;
 }
 
 export interface PlanetEnergyState {
@@ -370,6 +377,21 @@ export interface CombatProjectile {
   maxLifeSec: number;
 }
 
+export interface ArtilleryStrike {
+  id: number;
+  owner: OwnerId;
+  planet: PlanetId;
+  startX: number;
+  startY: number;
+  targetX: number;
+  targetY: number;
+  elapsedSec: number;
+  flightTimeSec: number;
+  splashRadiusTiles: number;
+  baseDamage: number;
+  hqMaxHpDamageRatio: number;
+}
+
 export interface ExplosionEffect {
   x: number;
   y: number;
@@ -377,7 +399,7 @@ export interface ExplosionEffect {
   color: string;
   createdAt: number;
   durationMs: number;
-  kind: 'hit' | 'shield_hit' | 'unit' | 'building' | 'flak' | 'reactor_blast';
+  kind: 'hit' | 'shield_hit' | 'unit' | 'building' | 'flak' | 'reactor_blast' | 'artillery_blast';
 }
 
 export interface PlacementValidationResult {
@@ -465,6 +487,8 @@ export interface MatchStats {
   unitsLost: Record<OwnerId, number>;
   buildingsDestroyed: Record<OwnerId, number>;
   feHarvested?: Record<OwnerId, number>;
+  /** Ganzzahlige 2×-Punktewertung pro Spieler (Mauer +1, Einheit +2, Gebäude +4) */
+  scores: Record<OwnerId, number>;
 }
 
 export interface MatchResult {

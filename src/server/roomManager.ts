@@ -5,9 +5,11 @@ import {
   MAX_ACTIVE_ROOMS as PROTOCOL_MAX_ACTIVE_ROOMS,
   WAITING_LOBBY_IDLE_TIMEOUT_SEC,
   type ClientMessage,
+  type LeaderboardEntry,
   type ServerCapacityStatus,
   type ServerMessage
 } from '../network/protocol';
+import { LeaderboardStore } from './leaderboard';
 import { MatchRoom } from './matchRoom';
 
 export const MAX_ACTIVE_ROOMS = PROTOCOL_MAX_ACTIVE_ROOMS;
@@ -22,6 +24,7 @@ export interface RoomManagerOptions {
   maxActiveRooms?: number;
   emptyLobbyGraceMs?: number;
   waitingLobbyIdleMs?: number;
+  leaderboardFilePath?: string;
 }
 
 export function resolveMaxActiveRooms(
@@ -39,6 +42,7 @@ export class RoomManager {
   private readonly rooms = new Map<string, MatchRoom>();
   private readonly socketToRoom = new Map<WebSocket, MatchRoom>();
   private readonly connectedSockets = new Set<WebSocket>();
+  private readonly leaderboard: LeaderboardStore;
 
   constructor(options: RoomManagerOptions = {}) {
     this.maxActiveRooms =
@@ -47,6 +51,7 @@ export class RoomManager {
         : resolveMaxActiveRooms();
     this.emptyLobbyGraceMs = options.emptyLobbyGraceMs ?? EMPTY_LOBBY_GRACE_MS;
     this.waitingLobbyIdleMs = options.waitingLobbyIdleMs ?? WAITING_LOBBY_IDLE_TIMEOUT_MS;
+    this.leaderboard = new LeaderboardStore(options.leaderboardFilePath);
   }
 
   getRoomCount(): number {
@@ -57,10 +62,15 @@ export class RoomManager {
     return this.maxActiveRooms;
   }
 
+  getLeaderboard(): LeaderboardEntry[] {
+    return this.leaderboard.getTop5();
+  }
+
   getServerStatus(): ServerCapacityStatus {
     return {
       activeRooms: this.rooms.size,
-      maxRooms: this.maxActiveRooms
+      maxRooms: this.maxActiveRooms,
+      leaderboard: this.leaderboard.getTop5()
     };
   }
 
@@ -233,7 +243,11 @@ export class RoomManager {
 
     this.detachSocketFromRoom(ws);
     const code = this.generateUniqueRoomCode();
-    const room = new MatchRoom(code, msg.continent ?? DEFAULT_EARTH_CONTINENT);
+    const room = new MatchRoom(code, msg.continent ?? DEFAULT_EARTH_CONTINENT, (entries) => {
+      if (this.leaderboard.recordCompletedMatchScores(entries)) {
+        this.broadcastServerStatus();
+      }
+    });
     const seat = room.addSeat(ws, 'player', msg.playerName ?? 'Host', true, msg.preferredColor);
 
     this.rooms.set(code, room);
@@ -357,7 +371,8 @@ export class RoomManager {
     return {
       type: 'SERVER_STATUS',
       activeRooms: this.rooms.size,
-      maxRooms: this.maxActiveRooms
+      maxRooms: this.maxActiveRooms,
+      leaderboard: this.leaderboard.getTop5()
     };
   }
 

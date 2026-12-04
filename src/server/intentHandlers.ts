@@ -15,6 +15,7 @@ import {
 } from '../simulation/buildings';
 import { issueManualAttackOrder } from '../simulation/combat';
 import { isBuildingVisibleTo } from '../simulation/fogOfWar';
+import { removeUnitsFromMoveGroups } from '../simulation/groupMovement';
 import { getRevealedEnemyMoonOwners, type PlanetWorldState } from '../simulation/matchState';
 import {
   launchOrbitalMission,
@@ -51,6 +52,7 @@ import {
 } from './intentExtendedHandlers';
 import {
   handleBuyTechUpgradeIntent,
+  handleFireBaseArtilleryIntent,
   handleSwitchBuildingWeaponModeIntent,
   handleSwitchUnitWeaponModeIntent,
   handleToggleRepairBuildingIntent,
@@ -93,7 +95,7 @@ export function executeAuthoritativeIntent(
       if (!isFiniteVec(intent.target)) return { ok: false, reason: 'Ungültige Zielkoordinaten' };
       const owned = selectOwnedControllableUnits(world, owner, intent.unitIds);
       if (owned.length === 0) return { ok: false, reason: 'Keine eigenen Einheiten gewählt' };
-      const res = issueMoveOrder(owned, intent.target, world.map, world.pathfinder);
+      const res = issueMoveOrder(owned, intent.target, world.map, world.pathfinder, false, world.units);
       if (res.blockedGroundCount > 0 && res.movedCount === 0) {
         return { ok: false, reason: 'Blockiertes Feld (Berg / Gebäude)' };
       }
@@ -112,7 +114,7 @@ export function executeAuthoritativeIntent(
         if (!isUnitVisibleAndDetectedTo(target, world.fog[owner], world.map)) {
           return { ok: false, reason: 'Ziel ist verborgen oder getarnt' };
         }
-        const res = issueManualAttackOrder(owned, { kind: 'unit', unit: target });
+        const res = issueManualAttackOrder(owned, { kind: 'unit', unit: target }, world.units);
         return res.acceptedCount > 0
           ? { ok: true }
           : { ok: false, reason: 'Ausgewählte Einheiten können dieses Ziel nicht bekämpfen' };
@@ -132,7 +134,7 @@ export function executeAuthoritativeIntent(
         if (!isBuildingVisibleTo(target, world.fog[owner], world.map, revealedMoonOwners)) {
           return { ok: false, reason: 'Ziel-Gebäude liegt im Nebel des Krieges' };
         }
-        const res = issueManualAttackOrder(owned, { kind: 'building', building: target });
+        const res = issueManualAttackOrder(owned, { kind: 'building', building: target }, world.units);
         return res.acceptedCount > 0
           ? { ok: true }
           : { ok: false, reason: 'Ausgewählte Einheiten können keine Gebäude angreifen' };
@@ -148,6 +150,7 @@ export function executeAuthoritativeIntent(
       if (!Number.isInteger(intent.topLeft?.tx) || !Number.isInteger(intent.topLeft?.ty)) {
         return { ok: false, reason: 'Ungültige Bau-Koordinaten' };
       }
+      const otherWorld = planet === 'earth' ? host.planets.moon : host.planets.earth;
       const res = placeBuilding(
         owner,
         intent.buildingType,
@@ -155,10 +158,23 @@ export function executeAuthoritativeIntent(
         world.map,
         world.buildings,
         world.units,
-        economy
+        economy,
+        otherWorld.buildings
       );
       if (!res.building) return { ok: false, reason: res.reason };
       host.notifyOwner(owner, `Bau gestartet: ${BUILDING_DISPLAY_NAMES[intent.buildingType]}`, 'info');
+      if (intent.buildingType === 'base_artillery') {
+        const pTag = planet === 'earth' ? 'Erde' : 'Mond';
+        for (const slot of host.activeSlots) {
+          if (areEnemies(slot, owner)) {
+            host.notifyOwner(
+              slot,
+              `Warnung: Gegner errichtet Basis-Artillerie (${pTag})!`,
+              'danger'
+            );
+          }
+        }
+      }
       host.refreshAllFog();
       return { ok: true };
     }
@@ -275,6 +291,7 @@ export function executeAuthoritativeIntent(
       if (res.boardingCount <= 0) {
         return { ok: false, reason: res.rejectionReason ?? 'Einheiten passen nicht in diesen Transporter' };
       }
+      removeUnitsFromMoveGroups(owned, world.units);
       host.notifyOwner(owner, `${res.boardingCount} Einheit(en) steigen ein`, 'info');
       if (res.rejectedCount > 0 && res.rejectionReason) {
         host.notifyOwner(owner, res.rejectionReason, 'danger');
@@ -368,6 +385,9 @@ export function executeAuthoritativeIntent(
 
     case 'SEND_TEAM_SUPPLY':
       return handleSendTeamSupplyIntent(host, owner, planet, intent);
+
+    case 'FIRE_BASE_ARTILLERY':
+      return handleFireBaseArtilleryIntent(host, owner, planet, intent);
 
     default:
       return { ok: false, reason: 'Unbekanntes Kommando' };

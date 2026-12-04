@@ -17,6 +17,7 @@ import type {
   TeamId
 } from '../types/game';
 import { LocalLobbyStateManager } from './localLobbyState';
+import { LeaderboardView } from './leaderboardView';
 import { renderRoomLobbyView, type RoomLobbyDomRefs } from './lobbyRoomView';
 import { ServerCapacityView } from './serverCapacityView';
 
@@ -59,6 +60,7 @@ export class LobbyController {
   private readonly callbacks: LobbyCallbacks;
   private readonly localLobby = new LocalLobbyStateManager();
   private readonly capacityView: ServerCapacityView;
+  private readonly leaderboardView: LeaderboardView;
 
   private readonly overlay = document.getElementById('lobby-overlay') as HTMLElement;
   private readonly menuView = document.getElementById('menu-view') as HTMLElement;
@@ -96,6 +98,10 @@ export class LobbyController {
       btnCreateRoom: this.btnCreateRoom,
       btnJoinRoom: this.btnJoinRoom
     });
+    this.leaderboardView = new LeaderboardView({
+      list: document.getElementById('leaderboard-list') as HTMLOListElement,
+      status: document.getElementById('leaderboard-status') as HTMLSpanElement
+    });
 
     this.roomDom = {
       modeBadge: document.getElementById('lobby-mode-badge') as HTMLSpanElement,
@@ -121,7 +127,7 @@ export class LobbyController {
     if (urlRoom) this.mpCodeInput.value = urlRoom.trim().toUpperCase().slice(0, 6);
 
     const versionEl = document.getElementById('lobby-app-version');
-    if (versionEl) versionEl.textContent = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '3.4';
+    if (versionEl) versionEl.textContent = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '3.5';
 
     this.bindEvents();
     this.refreshReconnectBanner();
@@ -140,7 +146,9 @@ export class LobbyController {
     this.roomView.classList.add('hidden');
     this.overlay.classList.remove('hidden');
     this.refreshReconnectBanner();
-    this.callbacks.onMainMenuVisibilityChange?.(true, this.getServerUrl());
+    const wsUrl = this.getServerUrl();
+    this.callbacks.onMainMenuVisibilityChange?.(true, wsUrl);
+    void this.leaderboardView.refreshFromRest(wsUrl);
   }
 
   showLocalLobby(): void {
@@ -202,6 +210,7 @@ export class LobbyController {
     connection: ServerStatusConnection
   ): void {
     this.capacityView.setServerStatus(status, connection);
+    this.leaderboardView.setFromServerStatus(status?.leaderboard, connection);
   }
 
   private renderRoom(): void {
@@ -288,7 +297,9 @@ export class LobbyController {
     });
 
     this.mpServerInput.addEventListener('change', () => {
-      this.callbacks.onServerUrlChange?.(this.getServerUrl());
+      const wsUrl = this.getServerUrl();
+      this.callbacks.onServerUrlChange?.(wsUrl);
+      void this.leaderboardView.refreshFromRest(wsUrl);
     });
 
     this.mpServerInput.addEventListener('input', () => {
@@ -297,7 +308,9 @@ export class LobbyController {
       }
       this.serverInputDebounceTimer = window.setTimeout(() => {
         this.serverInputDebounceTimer = null;
-        this.callbacks.onServerUrlChange?.(this.getServerUrl());
+        const wsUrl = this.getServerUrl();
+        this.callbacks.onServerUrlChange?.(wsUrl);
+        void this.leaderboardView.refreshFromRest(wsUrl);
       }, 450);
     });
 

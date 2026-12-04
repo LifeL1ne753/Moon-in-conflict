@@ -68,7 +68,9 @@ export interface BuildingDefinition {
   deployStartMetalMoon?: number;
   maxPerPlayerOnMoon?: number;
   maxPerPlayerOnEarth?: number;
+  maxPerPlayer?: number;
   cost?: number;
+  costHe3?: number;
   buildTime?: number;
   hp: number;
   shield?: number;
@@ -111,6 +113,14 @@ export interface BuildingDefinition {
   boostTurretFireRateMult?: number;
   boostTurretDamageReduction?: number;
   moonExpansionFeature?: boolean;
+  alwaysVisibleToEnemies?: boolean;
+  initialChargeSec?: number;
+  fireCooldownSec?: number;
+  warningThresholdSec?: number;
+  flightTimeSec?: number;
+  splashRadiusTiles?: number;
+  baseDamage?: number;
+  hqMaxHpDamageRatio?: number;
 }
 
 export const UNITS_CONFIG = unitsRaw;
@@ -177,7 +187,8 @@ export const BUILDING_DISPLAY_NAMES: Record<BuildingTypeId, string> = {
   radar: 'Radar-Station',
   spaceport: 'Raumhafen',
   he3_extractor: '³He-Extraktor',
-  fusion_reactor: 'Labor'
+  fusion_reactor: 'Labor',
+  base_artillery: 'Basis-Artillerie'
 };
 
 export const BUILDING_SHORT_NAMES: Record<BuildingTypeId, string> = {
@@ -195,7 +206,8 @@ export const BUILDING_SHORT_NAMES: Record<BuildingTypeId, string> = {
   radar: 'Radar',
   spaceport: 'Raumhafen',
   he3_extractor: '³He-Extr.',
-  fusion_reactor: 'Labor'
+  fusion_reactor: 'Labor',
+  base_artillery: 'Basis-Art.'
 };
 
 /** Reihenfolge aller auf der Erde baubaren Gebäude aus src/config/buildings.json */
@@ -210,7 +222,8 @@ export const EARTH_BUILDABLE_BUILDINGS: BuildingTypeId[] = [
   'factory',
   'airfield',
   'spaceport',
-  'fusion_reactor'
+  'fusion_reactor',
+  'base_artillery'
 ];
 
 /** Reihenfolge aller auf dem Mond baubaren Gebäude aus src/config/buildings.json */
@@ -224,7 +237,8 @@ export const MOON_BUILDABLE_BUILDINGS: BuildingTypeId[] = [
   'turret_aa',
   'radar',
   'factory',
-  'airfield'
+  'airfield',
+  'base_artillery'
 ];
 
 export const PRODUCTION_BUILDINGS: BuildingTypeId[] = [

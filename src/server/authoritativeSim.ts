@@ -154,7 +154,11 @@ export class AuthoritativeSimulation {
         durationSec: this.stats.durationSec,
         unitsBuilt: { ...this.stats.unitsBuilt },
         unitsLost: { ...this.stats.unitsLost },
-        buildingsDestroyed: { ...this.stats.buildingsDestroyed }
+        buildingsDestroyed: { ...this.stats.buildingsDestroyed },
+        feHarvested: this.stats.feHarvested
+          ? { ...this.stats.feHarvested }
+          : createOwnerRecord(() => 0),
+        scores: { ...this.stats.scores }
       }
     };
     return this.matchResult;

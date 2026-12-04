@@ -120,7 +120,8 @@ export class MinimapRenderer {
     // Fog-of-War-Overlay auf der Minimap
     fogRenderer.renderMinimap(ctx, playerFog, planet, w, h);
 
-    // Gebäude (Gegner nur bei aktiver Sicht oder aufgedecktem Mond-HQ)
+    // Gebäude (Gegner nur bei aktiver Sicht, aufgedecktem Mond-HQ oder permanenter Basis-Artillerie)
+    const nowPulse = 0.55 + 0.45 * Math.sin(performance.now() * 0.008);
     for (const b of buildings) {
       if (
         isEnemyTeamOwner(b.owner) &&
@@ -135,6 +136,19 @@ export class MinimapRenderer {
       const bw = Math.max(2.5, b.widthTiles * sx + 0.8);
       const bh = Math.max(2.5, b.heightTiles * sy + 0.8);
       ctx.fillRect(bx, by, bw, bh);
+
+      if (b.type === 'base_artillery') {
+        const cx = bx + bw * 0.5;
+        const cy = by + bh * 0.5;
+        ctx.save();
+        ctx.strokeStyle = isEnemyTeamOwner(b.owner) ? '#EF4444' : '#FACC15';
+        ctx.globalAlpha = nowPulse;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.max(bw, bh) * 0.95 + 2.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     // Einheiten (Gegner nur bei aktiver Sicht & nicht unenttarnt getarnt)

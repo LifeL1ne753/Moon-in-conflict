@@ -6,6 +6,7 @@ import {
 } from '../config';
 import type { AStarPathfinder } from '../pathfinding/astar';
 import type {
+  ArtilleryStrike,
   BuildingEntity,
   CombatProjectile,
   ExplosionEffect,
@@ -17,6 +18,7 @@ import type {
   UnitEntity,
   WeaponDamageMode
 } from '../types/game';
+import { updateArtilleryStrikes } from './baseArtillery';
 import {
   getEffectiveWeaponMode,
   getUnitFirepowerMultiplier,
@@ -44,6 +46,7 @@ import {
   updateRecruitmentBuildingHealing,
   updateSelfHealingWalls
 } from './repairAndHealing';
+import { removeUnitsFromMoveGroups } from './groupMovement';
 import { getUnitEffectiveSight, revealUnitByCombat } from './stealth';
 import { getTeamOfOwner } from './teams';
 import { rotateToward } from './units';
@@ -64,13 +67,15 @@ export interface CombatCallbacks {
  */
 export function issueManualAttackOrder(
   selectedUnits: UnitEntity[],
-  target: { kind: 'unit'; unit: UnitEntity } | { kind: 'building'; building: BuildingEntity }
+  target: { kind: 'unit'; unit: UnitEntity } | { kind: 'building'; building: BuildingEntity },
+  allUnits?: UnitEntity[]
 ): { acceptedCount: number; incompatibleCount: number } {
   const targetArmor =
     target.kind === 'unit' ? getUnitDefinition(target.unit.type).armor : 'structure';
 
   let acceptedCount = 0;
   let incompatibleCount = 0;
+  const acceptedUnits: UnitEntity[] = [];
 
   for (const unit of selectedUnits) {
     const def = getUnitDefinition(unit.type);
@@ -90,7 +95,12 @@ export function issueManualAttackOrder(
     unit.manualTargetUnitId = target.kind === 'unit' ? target.unit.id : null;
     unit.manualTargetBuildingId = target.kind === 'building' ? target.building.id : null;
     unit.chaseRepathCooldown = 0;
+    acceptedUnits.push(unit);
     acceptedCount++;
+  }
+
+  if (acceptedUnits.length > 0) {
+    removeUnitsFromMoveGroups(acceptedUnits, allUnits);
   }
 
   return { acceptedCount, incompatibleCount };
@@ -112,7 +122,8 @@ export function updatePlanetCombat(
   economies: Record<OwnerId, PlayerEconomy>,
   fogByOwner: Record<OwnerId, FogOfWarState>,
   pathfinder: AStarPathfinder,
-  callbacks: CombatCallbacks
+  callbacks: CombatCallbacks,
+  artilleryStrikes?: ArtilleryStrike[]
 ): void {
   const ts = map.tileSize;
   const he3Cfg = MAP_ECONOMY_CONFIG.economy.he3Boost;
@@ -335,6 +346,21 @@ export function updatePlanetCombat(
         getEffectiveWeaponMode(b)
       );
     }
+  }
+
+  // 2b. Globale Basis-Artillerie-Geschosse & 5-Felder-Flächenschaden (max. 80 % HQ-HP)
+  if (artilleryStrikes && artilleryStrikes.length > 0) {
+    updateArtilleryStrikes(
+      dtSec,
+      nowMs,
+      planet,
+      map,
+      artilleryStrikes,
+      units,
+      buildings,
+      explosions,
+      callbacks.onPlanetUnderAttack
+    );
   }
 
   // 3. Zerstörte Einheiten & Gebäude entfernen (inkl. iterativer Reaktor-Explosion ohne Rekursion)

@@ -1,6 +1,6 @@
 # Moon in Conflict – 01: Grundlegendes Spielkonzept & Rahmenbedingungen (V0_1)
 
-> **Dokumenten-Status:** Abgeglichene Gesamtfassung `V0_1` + **Version 2.1** (Spielfeld `$200 \times 150$`, HQ `$5 \times 5$` mit Sichtweite `$16$`, Raumhafen `$6 \times 6$`, HQ-Bauquadrat `$41 \times 41$`, Radar-Außenposten `$12 \times 12$` auf Erde [max. 3] & Mond [max. 1], Zentrums-Sperrzone `$20 \times 20$`, Ressource **`Fe`** & Energie in **`MW`**, einheitliche 4-Slot-Lobby lokal & online ab 2 Slots mit 3 Bot-Schwierigkeitsgraden)
+> **Dokumenten-Status:** Abgeglichene Gesamtfassung `V0_1` + **Patch 5 (Version 3.5)** (Spielfeld `$200 \times 150$` bis `$300 \times 300$`, HQ `$5 \times 5$` mit Sichtweite `$16$`, Raumhafen `$6 \times 6$`, HQ-Bauquadrat `$41 \times 41$`, Radar-Außenposten `$12 \times 12$` auf Erde [max. 3] & Mond [max. 1], Zentrums-Sperrzone `$20 \times 20$`, Ressource **`Fe`** & Energie in **`MW`**, Gruppengeschwindigkeit im Verband, `2×`-Punktesystem, Best-of-5-Online-Bestenliste & Superwaffe **Basis-Artillerie**)
 > **Zugehörige Dokumente der V0_1-Suite:**
 > * `01_Spielkonzept_und_Rahmenbedingungen_V0_1.md` *(dieses Dokument)*
 > * `02_Truppenauflistung_und_Werte_V0_1.md`
@@ -56,8 +56,13 @@ Da die **irdischen** Energieressourcen nahezu erschöpft sind, entbrennt ein glo
 * **Spielerfarben:** Jeder besetzte Slot erhält eine exklusive Farbe aus **4 festen Farb-Presets** (*Taktik-Cyan*, *Signal-Karmesin*, *Solar-Amber*, *Plasma-Violett*) – jede Farbe ist pro Match nur **einmal** wählbar.
 * **Startbedingungen:** Alle Teilnehmer starten mit `$30$` Feldern Randabstand, `$1.000\text{ Fe}$` auf der Erde und identischem Laufweg zu ihrer nahen Startquelle.
 
-### 3.2 Siegbedingung
-* Ein Spieler bzw. im **`2v2` ein Team** gewinnt das Match, sobald **alle Hauptquartiere (`hq`), Mond-Außenposten (`moon_outpost`) und Produktionsgebäude** der gesamten Gegenseite zerstört wurden.
+### 3.2 Siegbedingung, Punktesystem & Best-of-5-Dashboard (Patch 5 / V3.5)
+* Ein Spieler bzw. ein Team gewinnt das Match, sobald **alle Hauptquartiere (`hq`), Mond-Außenposten (`moon_outpost`) und Produktionsgebäude** der gesamten Gegenseite zerstört wurden.
+* **Matchweite Punktewertung (`2×`-Ganzzahlskalierung):**
+  * Zerstörte gegnerische **Mauer (`wall`)**: **`1` Punkt** (`0,5` Basis)
+  * Zerstörte gegnerische **Einheit**: **`2` Punkte** (`1,0` Basis)
+  * Zerstörtes gegnerisches **Gebäude** (außer Mauer): **`4` Punkte** (`2,0` Basis)
+* **Best-of-5-Online-Bestenliste:** Der Server speichert dauerhaft die Top 5 abgeschlossener Online-Matches (keine lokalen Bot-Partien, keine abgebrochenen Partien) strikt als `{ name, score }` (Name getrimmt, max. `16` Zeichen, ohne IPs/Zeitstempel) und zeigt sie im Hauptmenü an.
 * **Auf der Erde:** Auf der Erde kann **kein zweites HQ** gebaut werden. Beide HQs (`hq` & `moon_outpost`) verfügen über integrierte Boden-/Luft-Geschütztürme (V2A).
 * **Mond-Schauplatz:** Maximal **1 Mond-Außenposten (`moon_outpost`) gleichzeitig** pro Spieler (`+250` Start-Mond-Metall, max. `2` Mond-Erzschürfer `moon_miner`). Verliert ein Gegner sein Erd-HQ, wird dessen Mond-Außenposten automatisch aufgedeckt.
 

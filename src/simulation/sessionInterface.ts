@@ -37,6 +37,7 @@ export interface ISimulationSession {
   placementType: BuildingTypeId | null;
   placementTile: TileCoord | null;
   unloadModeTransportId: number | null;
+  artilleryTargetBuildingId: number | null;
   matchResult: MatchResult | null;
 
   getActiveWorld(): PlanetWorldState;
@@ -85,6 +86,9 @@ export interface ISimulationSession {
   toggleSelectedUnitsStealth(enabled?: boolean): void;
   buyTechUpgrade(upgradeId: TechUpgradeId, buildingId?: number): void;
   sendTeamSupply?(targetPlayerId: OwnerId, cargoKind: SupplyCargoKind, amount: number): void;
+  toggleArtilleryTargetMode(buildingId: number): void;
+  fireBaseArtilleryAt(worldPos: Vec2, nowMs: number): void;
+  getPlayerScore(): number;
 
   consumeCombatAlarmEvents(): CombatAlarmEvent[];
   isEnemyMoonHqRevealedToPlayer(): boolean;

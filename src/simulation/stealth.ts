@@ -8,6 +8,7 @@ import type {
   UnitEntity
 } from '../types/game';
 import { isUnitVisibleTo } from './fogOfWar';
+import { getUnitIndividualSpeed } from './groupMovement';
 import { areAllies, areEnemies } from './teams';
 import { hasStealthUnlocked } from './techUpgrades';
 
@@ -22,9 +23,11 @@ export function getUnitEffectiveSight(unit: UnitEntity): number {
 }
 
 export function getUnitEffectiveSpeed(unit: UnitEntity): number {
-  const def = getUnitDefinition(unit.type);
-  if (!unit.stealthed || !def.canStealth) return def.speed;
-  return def.speed * (def.stealthSpeedMult ?? UNITS_CONFIG.stealthRules.defaultSpeedMult);
+  const baseSpeed = getUnitIndividualSpeed(unit);
+  if (typeof unit.groupMoveSpeed === 'number' && unit.groupMoveSpeed > 0) {
+    return Math.min(baseSpeed, unit.groupMoveSpeed);
+  }
+  return baseSpeed;
 }
 
 export function toggleUnitsStealth(

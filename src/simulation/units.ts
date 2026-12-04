@@ -1,6 +1,11 @@
 import { getUnitDefinition, type UnitTypeId } from '../config';
 import type { AStarPathfinder } from '../pathfinding/astar';
 import type { GameMapData, OwnerId, PlanetId, UnitEntity, Vec2 } from '../types/game';
+import {
+  assignMoveGroup,
+  removeUnitsFromMoveGroups,
+  resetMoveGroupIdCounter
+} from './groupMovement';
 import { getUnitEffectiveSpeed } from './stealth';
 import { findNearestPassableWorldPoint } from './unitReroute';
 
@@ -19,6 +24,7 @@ export interface MoveCommandResult {
 
 export function resetUnitIdCounter(): void {
   nextUnitId = 1;
+  resetMoveGroupIdCounter();
 }
 
 export function createUnit(
@@ -56,6 +62,8 @@ export function createUnit(
     detectedByScout: false,
     selected: false,
     path: [],
+    moveGroupId: null,
+    groupMoveSpeed: null,
     hoverPhase: Math.random() * Math.PI * 2,
     attackCooldownSec: 0,
     manualTargetUnitId: null,
@@ -94,7 +102,8 @@ export function issueMoveOrder(
   targetWorld: Vec2,
   map: GameMapData,
   pathfinder: AStarPathfinder,
-  preserveCombatTargets = false
+  preserveCombatTargets = false,
+  allUnits?: UnitEntity[]
 ): MoveCommandResult {
   const clampedTarget: Vec2 = {
     x: Math.max(map.tileSize * 0.5, Math.min(map.worldWidth - map.tileSize * 0.5, targetWorld.x)),
@@ -126,6 +135,7 @@ export function issueMoveOrder(
 
   let movedCount = 0;
   let blockedGroundCount = 0;
+  const movingFormationUnits: UnitEntity[] = [];
 
   const airOffsets = computeFormationOffsets(airUnits.length, map.tileSize * 1.2);
   airUnits.forEach((unit, idx) => {
@@ -136,6 +146,7 @@ export function issueMoveOrder(
     };
     unit.path = [dest];
     if (!preserveCombatTargets) unit.anchorPos = { x: dest.x, y: dest.y };
+    movingFormationUnits.push(unit);
     movedCount++;
   });
 
@@ -160,6 +171,7 @@ export function issueMoveOrder(
           unit.owner
         );
         if (!preserveCombatTargets) unit.anchorPos = { x: resolvedGoal.x, y: resolvedGoal.y };
+        movingFormationUnits.push(unit);
         movedCount++;
 
         pathfinder.enqueueRequest({
@@ -172,6 +184,14 @@ export function issueMoveOrder(
           }
         });
       });
+    }
+  }
+
+  if (movingFormationUnits.length > 0) {
+    if (!preserveCombatTargets) {
+      assignMoveGroup(movingFormationUnits, allUnits);
+    } else {
+      removeUnitsFromMoveGroups(movingFormationUnits, allUnits);
     }
   }
 
@@ -250,8 +270,11 @@ export function updateUnits(
       }
     }
 
-    if (unit.returningToAnchor && unit.path.length === 0) {
-      unit.returningToAnchor = false;
+    if (unit.path.length === 0) {
+      if (unit.returningToAnchor) unit.returningToAnchor = false;
+      if (typeof unit.moveGroupId === 'number' && unit.moveGroupId > 0) {
+        removeUnitsFromMoveGroups([unit], units);
+      }
     }
   }
 }

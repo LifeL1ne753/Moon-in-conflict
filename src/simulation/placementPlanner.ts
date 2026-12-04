@@ -1,5 +1,6 @@
 import { getBuildingDefinition, type BuildingTypeId } from '../config';
 import type {
+  BuildingEntity,
   PlacementPreviewState,
   PlayerEconomy,
   TileCoord,
@@ -87,7 +88,11 @@ export class PlacementPlanner {
     return { start: { ...start }, end: { ...end }, bendMode: this.wallBendMode };
   }
 
-  getPreview(world: PlanetWorldState, economy: PlayerEconomy): PlacementPreviewState | null {
+  getPreview(
+    world: PlanetWorldState,
+    economy: PlayerEconomy,
+    allBuildings?: BuildingEntity[]
+  ): PlacementPreviewState | null {
     if (!this.placementType || !this.placementTile) return null;
 
     if (this.placementType === 'wall') {
@@ -127,7 +132,9 @@ export class PlacementPlanner {
         world.buildings,
         world.units,
         economy,
-        true
+        true,
+        false,
+        allBuildings
       )
     };
   }

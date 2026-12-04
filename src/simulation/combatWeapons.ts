@@ -29,6 +29,7 @@ import {
   getTurretModeWeaponSpec,
   isSwitchableTurret
 } from './reactorAndTurretMechanics';
+import { removeUnitsFromMoveGroups } from './groupMovement';
 import { getTeamOfOwner } from './teams';
 
 export interface BuildingWeaponEngagement {
@@ -296,6 +297,7 @@ export function resolveDestroyedEntities(
         kind: 'unit'
       });
       units.splice(i, 1);
+      removeUnitsFromMoveGroups([u], units);
       const fallbackKiller: OwnerId = getTeamOfOwner(u.owner) === 'teamLeft' ? 'opponent' : 'player';
       callbacks.onUnitDestroyed(u, u.lastAttackerOwner ?? fallbackKiller);
     }

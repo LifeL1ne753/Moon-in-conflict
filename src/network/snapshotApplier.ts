@@ -139,6 +139,7 @@ export function applyPlanetSnapshotToWorld(
     ...p,
     createdAtMs: p.createdAtMs + timeDeltaMs
   }));
+  world.artilleryStrikes = (snap.artilleryStrikes ?? []).map((s) => ({ ...s }));
   world.explosions = snap.explosions.map((ex) => ({
     ...ex,
     createdAt: ex.createdAt + timeDeltaMs
@@ -167,6 +168,14 @@ export function stepRemotePlanetVisuals(
       p.x = p.startX + (p.targetX - p.startX) * ratio;
       p.y = p.startY + (p.targetY - p.startY) * ratio;
       if (p.lifeSec >= p.maxLifeSec) world.projectiles.splice(i, 1);
+    }
+
+    for (let i = world.artilleryStrikes.length - 1; i >= 0; i--) {
+      const s = world.artilleryStrikes[i];
+      s.elapsedSec += dtSec;
+      if (s.elapsedSec >= s.flightTimeSec + 0.25) {
+        world.artilleryStrikes.splice(i, 1);
+      }
     }
 
     pruneByAge(world.feedbacks, nowMs);

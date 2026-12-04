@@ -6,6 +6,7 @@ import {
   type TechUpgradeId,
   type UnitTypeId
 } from '../config';
+import { describeBaseArtillery } from '../simulation/baseArtillery';
 import { getBuildingTotalInvestedFe } from '../simulation/buildingUpgrades';
 import {
   getEffectiveWeaponMode,
@@ -176,6 +177,11 @@ export function formatBuildingSelectionMeta(
       : (def.passiveMetalPerSec ?? 10);
     return `${hpText} · ${energyLabel} · +${effRate} Mond-Fe/s${pEnergy.isLowPower ? ' (-50 % Mangel)' : ''} (passiv · max. 2)`;
   }
+  if (building.type === 'base_artillery') {
+    const spec = describeBaseArtillery(building);
+    const statusText = spec ? spec.statusLabel : 'Lade...';
+    return `${hpText} · ${energyLabel} · ${statusText} · Globale Reichweite (5F Flächenschaden · max. 80 % HQ-HP)`;
+  }
   return `${hpText} · ${energyLabel} · Sicht ${def.sight}F`;
 }
 
@@ -222,6 +228,7 @@ export interface BuildingContextCallbacks {
   onSwitchTurretMode: (buildingId: number) => void;
   onSwitchBuildingWeaponMode: (buildingId: number) => void;
   onBuyTechUpgrade: (upgradeId: TechUpgradeId, buildingId?: number) => void;
+  onToggleArtilleryTargetMode: (buildingId: number) => void;
 }
 
 /**

@@ -66,6 +66,10 @@
               <span id="res-other-he3" class="res-other-val res-other-he3">0 ³He</span>
             </button>
             <div id="orbital-transit-pill" class="orbital-pill hidden"></div>
+            <div id="res-score-pill" class="res-pill res-score" title="Aktuelle Match-Punktzahl (Mauer +1 · Einheit +2 · Gebäude +4)">
+              <span class="res-label">PKT</span>
+              <span id="res-score-value" class="res-value">0</span>
+            </div>
           </div>
         </div>
 
@@ -227,6 +231,18 @@
         </div>
       </div>
 
+      <!-- Globaler 30-Sekunden-Countdown gegnerischer Basis-Artillerien -->
+      <div id="artillery-warning-banner" class="artillery-warning-banner hidden" role="alert" aria-live="assertive"></div>
+
+      <!-- Aktive Zielwahl-Leiste für eigene Basis-Artillerie -->
+      <div id="artillery-target-bar" class="hud-panel artillery-target-bar hidden">
+        <div class="placement-status">
+          <div class="placement-title">☢ BASIS-ARTILLERIE · ZIELWAHL AKTIV</div>
+          <div class="placement-reason reason-valid">Kurzes Tippen/Klicken feuert global (5F Flächenschaden) · Ziehen verschiebt Karte</div>
+        </div>
+        <button id="btn-artillery-target-cancel" class="hud-btn btn-deselect" type="button">Abbrechen</button>
+      </div>
+
       <!-- Toast Feedback -->
       <div id="toast-container" aria-live="polite"></div>
 
@@ -358,7 +374,7 @@
                   id="mp-name-input"
                   class="lobby-input"
                   type="text"
-                  maxlength="20"
+                  maxlength="16"
                   placeholder="z. B. Commander Nova"
                 />
               </div>
@@ -396,6 +412,14 @@
                   aria-label="WebSocket-Server-URL"
                 />
               </details>
+            </div>
+
+            <div id="leaderboard-card" class="lobby-card leaderboard-card" aria-label="Best-of-5 Online-Bestenliste">
+              <div class="lobby-card-header">
+                <h2 class="lobby-card-title">Best-of-5 · Online-Bestenliste</h2>
+                <span id="leaderboard-status" class="mode-tag">Verbinde...</span>
+              </div>
+              <ol id="leaderboard-list" class="leaderboard-list"></ol>
             </div>
           </div>
 
@@ -451,7 +475,7 @@
           </div>
 
           <footer class="lobby-version-footer" aria-label="Spielversion">
-            Version <span id="lobby-app-version">3.4</span>
+            Version <span id="lobby-app-version">3.5</span>
           </footer>
         </div>
       </section>

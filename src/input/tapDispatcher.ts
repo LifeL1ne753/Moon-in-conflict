@@ -30,6 +30,11 @@ export function dispatchShortTap(
     return;
   }
 
+  if (callbacks.isArtilleryTargetModeActive?.()) {
+    callbacks.onArtilleryTargetTap?.(worldPos);
+    return;
+  }
+
   if (callbacks.isUnloadModeActive()) {
     callbacks.onMoveCommand(worldPos);
     return;

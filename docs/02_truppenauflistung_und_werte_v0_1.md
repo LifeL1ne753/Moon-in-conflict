@@ -1,7 +1,8 @@
 # Moon in Conflict – 02: Truppenauflistung & Balancing-Werte (V0_1)
 
-> **Dokumenten-Status:** Vollständig abgeglichene Fassung `V0_1` (**9 steuerbare Kampfeinheiten** + **1 autonomer Erzsammler**, Schere-Stein-Papier-Werte und TTK rechnerisch geprüft)
+> **Dokumenten-Status:** Vollständig abgeglichene Fassung `V0_1` + **Patch 5 (Version 3.5)** (inkl. Gruppengeschwindigkeit im Verband bei gemeinsamen `MOVE`-Befehlen)
 > **Bewegungsregel:** Alle Einheiten bewegen sich **frei und rasterunabhängig** auf der 2D-Karte. Bodeneinheiten umfahren unpassierbare Berge und Gebäude per A*-Wegfindung; **alle 4 Lufteinheiten sind VTOL-schwebefähig** (können auf der Stelle schweben) und überfliegen Berge direkt.
+> **Gruppengeschwindigkeit im Verband (Patch 5 / V3.5):** Erhalten mehrere Einheiten gemeinsam einen Bewegungsbefehl (`MOVE`), marschiert der gesamte Verband einheitlich mit dem minimalen effektiven Bewegungstempo (`speed`, inkl. aktiver Modifikatoren wie Tarnmodus) seiner Mitglieder. Sobald einzelne Einheiten aus dem Verband herausgezogen werden, einen neuen Einzelbefehl erhalten, den Tarnmodus umschalten oder zerstört werden, wird die Tempo-Deckelung für die betroffenen Einheiten sofort aktualisiert bzw. aufgehoben.
 > **Sichtweiten & Fog of War:** Jede Einheit – **einschließlich des autonomen Erzsammlers** – besitzt eine eigene Sichtweite und deckt den 2-Stufen-Nebel-des-Krieges rund um ihre Position aktiv auf.
 
 ---

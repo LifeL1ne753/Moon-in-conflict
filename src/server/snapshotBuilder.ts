@@ -3,6 +3,7 @@ import {
   type FilteredMatchSnapshot,
   type FilteredPlanetSnapshot
 } from '../network/protocol';
+import { getBaseArtilleryConfig } from '../simulation/baseArtillery';
 import {
   isBuildingVisibleTo,
   isTileActivelyVisible
@@ -64,6 +65,8 @@ function cloneUnitForViewer(unit: UnitEntity, viewer: OwnerId): UnitEntity {
     weaponSwitchCooldownSec: isAllied ? unit.weaponSwitchCooldownSec : 0,
     anchorPos: { x: unit.anchorPos.x, y: unit.anchorPos.y },
     path: isAllied ? unit.path.map((p) => ({ x: p.x, y: p.y })) : [],
+    moveGroupId: isAllied ? unit.moveGroupId : undefined,
+    groupMoveSpeed: isAllied ? unit.groupMoveSpeed : undefined,
     cargo: isOwn ? unit.cargo.map((c) => cloneUnitForViewer(c, viewer)) : [],
     harvester: unit.harvester ? { ...unit.harvester } : undefined,
     orbital: unit.orbital
@@ -87,6 +90,25 @@ function cloneUnitForViewer(unit: UnitEntity, viewer: OwnerId): UnitEntity {
 function cloneBuildingForViewer(building: BuildingEntity, viewer: OwnerId): BuildingEntity {
   const isOwn = building.owner === viewer;
   const isAllied = areAllies(building.owner, viewer);
+  let artilleryPhase = building.artilleryPhase;
+  let artilleryTimerSec = building.artilleryTimerSec;
+  let artilleryTotalSec = building.artilleryTotalSec;
+
+  if (!isAllied && building.type === 'base_artillery') {
+    const warnSec = getBaseArtilleryConfig().warningThresholdSec;
+    const isFinalWindow =
+      building.status === 'completed' &&
+      (building.artilleryPhase === 'ready' ||
+        (typeof building.artilleryTimerSec === 'number' &&
+          building.artilleryTimerSec > 0 &&
+          building.artilleryTimerSec <= warnSec));
+    if (!isFinalWindow) {
+      artilleryPhase = building.status === 'completed' ? 'charging' : undefined;
+      artilleryTimerSec = undefined;
+      artilleryTotalSec = undefined;
+    }
+  }
+
   return {
     ...building,
     owner: mapOwnerToViewerPerspective(building.owner, viewer),
@@ -97,6 +119,9 @@ function cloneBuildingForViewer(building: BuildingEntity, viewer: OwnerId): Buil
     overclockCooldownSec: isAllied ? building.overclockCooldownSec : 0,
     turretSwitchCooldownSec: isAllied ? building.turretSwitchCooldownSec : 0,
     weaponSwitchCooldownSec: isAllied ? building.weaponSwitchCooldownSec : 0,
+    artilleryPhase,
+    artilleryTimerSec,
+    artilleryTotalSec,
     productionQueue: isOwn ? building.productionQueue.map((q) => ({ ...q })) : [],
     rallyPoint: isOwn && building.rallyPoint ? { ...building.rallyPoint } : null
   };
@@ -153,15 +178,25 @@ function buildPlanetSnapshot(
     }
   }
 
-  // 4. Explosionen nur an aktiv sichtbaren Positionen
+  // 4. Explosionen an aktiv sichtbaren Positionen (Superwaffen-Einschläge immer sichtbar)
   const visibleExplosions: ExplosionEffect[] = [];
   for (const ex of world.explosions) {
+    if (ex.kind === 'artillery_blast') {
+      visibleExplosions.push({ ...ex });
+      continue;
+    }
     const tx = Math.floor(ex.x / map.tileSize);
     const ty = Math.floor(ex.y / map.tileSize);
     if (isTileActivelyVisible(viewerFog, tx, ty)) {
       visibleExplosions.push({ ...ex });
     }
   }
+
+  // 4b. Fliegende globale Basis-Artillerie-Geschosse (für alle sichtbar)
+  const visibleStrikes = world.artilleryStrikes.map((s) => ({
+    ...s,
+    owner: mapOwnerToViewerPerspective(s.owner, viewer)
+  }));
 
   // 5. Schwebetexte nur für eigene Erträge / eigene erhaltene Team-Lieferungen
   const visibleFloatingTexts: FloatingText[] = [];
@@ -238,6 +273,7 @@ function buildPlanetSnapshot(
     buildings: visibleBuildings,
     units: visibleUnits,
     projectiles: visibleProjectiles,
+    artilleryStrikes: visibleStrikes,
     explosions: visibleExplosions,
     floatingTexts: visibleFloatingTexts,
     zones: visibleZones,
@@ -285,6 +321,14 @@ function mapMatchResultForViewer(
     return out;
   };
 
+  const mappedScores = createOwnerRecord(() => 0);
+  if (result.stats.scores) {
+    for (const rawOwner of ALL_OWNERS) {
+      const mapped = mapOwnerToViewerPerspective(rawOwner, viewer);
+      mappedScores[mapped] = result.stats.scores[rawOwner] ?? 0;
+    }
+  }
+
   return {
     winner: won ? 'player' : 'opponent',
     winnerTeam: result.winnerTeam,
@@ -294,9 +338,22 @@ function mapMatchResultForViewer(
       unitsBuilt: makeTeamStat(result.stats.unitsBuilt),
       unitsLost: makeTeamStat(result.stats.unitsLost),
       buildingsDestroyed: makeTeamStat(result.stats.buildingsDestroyed),
-      feHarvested: makeTeamStat(result.stats.feHarvested)
+      feHarvested: makeTeamStat(result.stats.feHarvested),
+      scores: mappedScores
     }
   };
+}
+
+function buildOwnerScoresForViewer(
+  sim: AuthoritativeSimulation,
+  viewer: OwnerId
+): Record<OwnerId, number> {
+  const out = createOwnerRecord(() => 0);
+  for (const rawOwner of ALL_OWNERS) {
+    const mapped = mapOwnerToViewerPerspective(rawOwner, viewer);
+    out[mapped] = Math.floor(sim.stats.scores[rawOwner] ?? 0);
+  }
+  return out;
 }
 
 function buildOwnerLowPowerForViewer(
@@ -345,12 +402,15 @@ export function buildFilteredSnapshot(
 
   const earthLow = buildOwnerLowPowerForViewer(sim, viewer, 'earth');
   const moonLow = buildOwnerLowPowerForViewer(sim, viewer, 'moon');
+  const ownerScores = buildOwnerScoresForViewer(sim, viewer);
 
   return {
     tick,
     serverNowMs,
     simTimeSec: sim.simTimeSec,
     playerEconomy: mapEconomyForViewer(sim.economies[viewer]),
+    playerScore: ownerScores.player,
+    ownerScores,
     opponentLowPower: {
       earth: earthLow.opponent || earthLow.opponent2 || earthLow.opponent3,
       moon: moonLow.opponent || moonLow.opponent2 || moonLow.opponent3

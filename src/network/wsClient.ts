@@ -252,7 +252,8 @@ export class GameWsClient {
       case 'SERVER_STATUS':
         this.callbacks.onServerStatus?.({
           activeRooms: msg.activeRooms,
-          maxRooms: msg.maxRooms
+          maxRooms: msg.maxRooms,
+          leaderboard: msg.leaderboard
         });
         break;
 

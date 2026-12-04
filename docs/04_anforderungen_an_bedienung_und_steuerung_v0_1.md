@@ -19,6 +19,7 @@
 | **Basisbau & einheitliche Vorschau (V1.2B)** | Gebäude im Baumenü wählen, Position tippen & über **„Bauen“** bestätigen | Gebäude im Baumenü wählen, Position klicken & über **„Bauen“** (`Enter`) bestätigen | **Jedes** baubare Gebäude auf Erde und Mond zeigt vor der Bestätigung eine klare Raster-Vorschau (Grün = gültig, Rot = blockiert) inkl. Bauzonen- und Reichweiten-Indikatoren (Turm-Reichweite, Radar-Sicht/Einheitenradius, ³He-Adern, Raffinerie-Erzlinie `0/3`–`3/3`). **Schutzmauer (L-Winkel):** 1. Tippen = Startpunkt, 2. Tippen = Endpunkt für lückenlose Linie / L-Winkel inkl. Knick-Toggle (`H→V` / `V→H`, Taste `R`), Gesamtkosten (`40 M × gültige Segmente`) und gemeinsamer BFS-Durchgangsprüfung. |
 | **Planetenwechsel (Erde ↔ Mond)** *(Mond-Ausbaustufe)* | Prominenter Toggle-Button oder Slider am Bildschirmrand | Toggle-Button / Slider *(optional Hotkey `TAB`)* | Sofortiger Wechsel zwischen Erdkarte und Mondkarte ohne Ladezeit. |
 | **Truppentransporter (Buggy / Dropship / Orbital)** | Infanterie/Truppen wählen & kurz auf eigenen Transporter tippen (Einsteigen); Ausladen-Button im HUD + Zielpunkt tippen | Identisch per Linksklick | Klares Icon am Transporter zeigt aktuelle Belegung (z. B. `4/4`). |
+| **Basis-Artillerie Zielwahl (Patch 5 / V3.5)** | Basis-Artillerie wählen → im Gebäudemenü unter der Minimap **„Ziel wählen & Abfeuern“** antippen → kurzes Tippen auf globales Ziel | Identisch per kurzem Linksklick | Ziehen mit Finger oder linker Maustaste verschiebt die Karte weiterhin konfliktfrei; `ESC` oder „Abbrechen“ beendet den Zielmodus. |
 
 ---
 
@@ -50,7 +51,7 @@
    * **Minimap-Schnellsprung-Buttons & Team-Menü (V2.1):**
      * Im reinen `1v1` (und beim Solo-Spieler im `1v2` ohne Verbündeten): **`HQ`**, **`Zentrum`** und **`Gegner`**.
      * Bei vorhandenem Verbündeten (`2v2` / `2v1`): **`HQ`**, **`Team`** (ersetzt `Zentrum`, kein doppelter Topbar-Button; öffnet Team-Logistik für `200`/`500 Fe`, `50`/`100 ³He`, `+40 MW` Kondensator) und **`Verb. HQ`** (ersetzt `Gegner`, fokussiert das verbündete HQ inkl. Planetenwechsel; fällt ohne verbündetes HQ auf `Zentrum` zurück).
-   * **Karten-Werkzeuge:** Raster ein-/ausblenden, Zoom-Steuerung, **Vollbild-Toggle & PWA-Unterstützung**, **3D-Orbit-Ansicht** sowie **Off-Screen-Gefechtsalarm** mit Sprungbutton (V2A).
+   * **Karten-Werkzeuge & Status (V3.5):** Raster ein-/ausblenden, Zoom-Steuerung, **Vollbild-Toggle & PWA-Unterstützung**, **3D-Orbit-Ansicht**, **eigene Match-Punktzahl (`PKT`)**, **globaler 30-Sekunden-Countdown gegnerischer Basis-Artillerien** (klickbar zum Kamerasprung) sowie **Off-Screen-Gefechtsalarm** mit Sprungbutton.
 2. **Interaktive Minimap & Rekrutierungs-Dock (oben rechts – V1.2A):**
    * Zeigt das gesamte `$200 \times 150$`-Schlachtfeld mit Fog-of-War, Bergen, 3-Stufen-Erzquellen, Sperrzone, Bauzonen (`$41 \times 41$` & `$12 \times 12$`), eigenen Gebäuden/Einheiten, aufgeklärten Gegnern und dem weißen Rahmen des aktuellen Kamera-Ausschnitts.
    * Direkt unter der Minimap sitzen das kompakte **Einheiten-Rekrutierungs-Panel** (mit Top-Down-Einheiten-Icons in Teamfarbe) sowie das separate **Produktions-Warteschlangen-Band** (`max. 6`, Klick bricht ab mit `100 %` `Fe`-Erstattung).

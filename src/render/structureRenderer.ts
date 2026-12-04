@@ -9,6 +9,7 @@ import {
   isSwitchableTurret
 } from '../simulation/reactorAndTurretMechanics';
 import type { BuildingEntity, GameMapData, PlacementPreviewState, PlayerEconomy } from '../types/game';
+import { drawBaseArtilleryOverlay } from './artilleryRenderer';
 import {
   drawBuildingProgressBar,
   drawLevelRankBars,
@@ -126,6 +127,11 @@ export class StructureRenderer {
     if (building.type === 'he3_extractor' && building.status === 'completed') {
       const ratio = Math.min(1, building.catapultTimerSec / 30);
       drawBuildingProgressBar(ctx, x + 6, y + h + 3, w - 12, 5, ratio, '#22D3EE');
+    }
+
+    // Basis-Artillerie: Lade-/Cooldown-Anzeige & Feuerbereit-Warnring
+    if (building.type === 'base_artillery' && building.status === 'completed') {
+      drawBaseArtilleryOverlay(ctx, building, x, y, w, h, timeSec);
     }
 
     if (building.status === 'constructing') {

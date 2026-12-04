@@ -399,6 +399,6 @@ export function buildViewerColorAndNameMaps(
 }
 
 function sanitizePlayerName(raw: string | undefined, fallback: string): string {
-  const cleaned = (raw ?? '').trim().replace(/\s+/g, ' ').slice(0, 20);
+  const cleaned = (raw ?? '').trim().replace(/\s+/g, ' ').slice(0, 16);
   return cleaned.length > 0 ? cleaned : fallback;
 }

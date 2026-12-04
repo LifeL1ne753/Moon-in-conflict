@@ -1,9 +1,50 @@
-import type { ServerCapacityStatus, ServerMessage } from './protocol';
+import type { LeaderboardEntry, ServerCapacityStatus, ServerMessage } from './protocol';
 import { getDefaultWsUrl } from './reconnectStorage';
 
 export type ServerStatusConnection = 'connecting' | 'online' | 'offline';
 
 const RETRY_DELAY_MS = 4000;
+
+export function wsUrlToHttpEndpoint(wsUrl: string, path: string): string | null {
+  try {
+    const trimmed = wsUrl.trim();
+    if (!trimmed.startsWith('ws://') && !trimmed.startsWith('wss://')) return null;
+    const httpBase = trimmed.replace(/^wss:/i, 'https:').replace(/^ws:/i, 'http:');
+    const url = new URL(httpBase);
+    url.pathname = path;
+    url.search = '';
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchServerLeaderboard(wsUrl: string): Promise<LeaderboardEntry[] | null> {
+  const endpoint = wsUrlToHttpEndpoint(wsUrl, '/leaderboard');
+  if (!endpoint) return null;
+  try {
+    const res = await fetch(endpoint, { method: 'GET', cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { leaderboard?: unknown };
+    if (!Array.isArray(data.leaderboard)) return null;
+    return data.leaderboard
+      .filter(
+        (item): item is LeaderboardEntry =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          typeof (item as LeaderboardEntry).name === 'string' &&
+          typeof (item as LeaderboardEntry).score === 'number' &&
+          Number.isFinite((item as LeaderboardEntry).score)
+      )
+      .slice(0, 5)
+      .map((item) => ({
+        name: item.name.trim().slice(0, 16),
+        score: Math.max(0, Math.floor(item.score))
+      }));
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Passiver WebSocket-Status-Client für das Hauptmenü:
@@ -87,7 +128,11 @@ export class ServerStatusClient {
         const msg = JSON.parse(String(event.data)) as ServerMessage;
         if (msg.type === 'SERVER_STATUS') {
           this.onStatus(
-            { activeRooms: msg.activeRooms, maxRooms: msg.maxRooms },
+            {
+              activeRooms: msg.activeRooms,
+              maxRooms: msg.maxRooms,
+              leaderboard: msg.leaderboard
+            },
             'online'
           );
         }

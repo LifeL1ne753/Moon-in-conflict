@@ -45,6 +45,10 @@ body,
   cursor: default;
 }
 
+#game-canvas.artillery-target-cursor {
+  cursor: crosshair;
+}
+
 .hud-panel {
   position: fixed;
   background: var(--hud-bg);
@@ -146,6 +150,15 @@ body,
 
 .res-metal .res-value {
   color: #fde68a;
+}
+
+.res-score {
+  border-color: rgba(250, 204, 21, 0.55);
+  background: rgba(30, 24, 12, 0.82);
+}
+
+.res-score .res-value {
+  color: #facc15;
 }
 
 .res-energy.low-power .res-value {

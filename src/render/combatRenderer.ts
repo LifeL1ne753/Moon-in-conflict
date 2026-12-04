@@ -186,26 +186,27 @@ export class CombatRenderer {
         ctx.beginPath();
         ctx.arc(ex.x, ex.y, ex.radius * 0.45 * (1 - t), 0, Math.PI * 2);
         ctx.fill();
-      } else if (ex.kind === 'reactor_blast') {
-        // Reaktor-Kernexplosion (exakter 3-Felder-Schadensradius + Schockwelle)
+      } else if (ex.kind === 'reactor_blast' || ex.kind === 'artillery_blast') {
+        // Reaktor-Kernexplosion (3F) oder Basis-Artillerie-Superwaffeneinschlag (5F)
+        const isArtillery = ex.kind === 'artillery_blast';
         const waveR = ex.radius * Math.min(1, 0.2 + t * 0.92);
-        ctx.globalAlpha = alpha * 0.24;
-        ctx.fillStyle = '#F97316';
+        ctx.globalAlpha = alpha * (isArtillery ? 0.32 : 0.24);
+        ctx.fillStyle = isArtillery ? '#EF4444' : '#F97316';
         ctx.beginPath();
         ctx.arc(ex.x, ex.y, waveR, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.globalAlpha = alpha * 0.85;
-        ctx.strokeStyle = '#FDE047';
-        ctx.lineWidth = 4.5;
+        ctx.globalAlpha = alpha * 0.9;
+        ctx.strokeStyle = isArtillery ? '#FEF08A' : '#FDE047';
+        ctx.lineWidth = isArtillery ? 6 : 4.5;
         ctx.beginPath();
         ctx.arc(ex.x, ex.y, waveR, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.globalAlpha = alpha * 0.55;
-        ctx.strokeStyle = '#FB923C';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([8, 6]);
+        ctx.globalAlpha = alpha * 0.65;
+        ctx.strokeStyle = isArtillery ? '#EF4444' : '#FB923C';
+        ctx.lineWidth = isArtillery ? 3 : 2;
+        ctx.setLineDash([10, 6]);
         ctx.beginPath();
         ctx.arc(ex.x, ex.y, ex.radius, 0, Math.PI * 2);
         ctx.stroke();
@@ -214,7 +215,7 @@ export class CombatRenderer {
         ctx.globalAlpha = alpha;
         ctx.fillStyle = '#FEF9C3';
         ctx.beginPath();
-        ctx.arc(ex.x, ex.y, ex.radius * 0.32 * (1 - t * 0.65), 0, Math.PI * 2);
+        ctx.arc(ex.x, ex.y, ex.radius * (isArtillery ? 0.42 : 0.32) * (1 - t * 0.65), 0, Math.PI * 2);
         ctx.fill();
       } else {
         // Einheiten- oder Gebäude-Zerstörung (Tactical Shockwave + Core)

@@ -1,6 +1,7 @@
 import type { BuildingTypeId, TechUpgradeId, UnitTypeId } from '../config';
 import type { EarthContinentId } from '../config/themes';
 import type {
+  ArtilleryStrike,
   BotDifficulty,
   BuildingEntity,
   BuildingExtensionId,
@@ -31,9 +32,15 @@ export const WAITING_LOBBY_IDLE_TIMEOUT_SEC = 300;
 export const MAX_ACTIVE_ROOMS = 2;
 export const DEFAULT_WS_PORT = 8080;
 
+export interface LeaderboardEntry {
+  name: string;
+  score: number;
+}
+
 export interface ServerCapacityStatus {
   activeRooms: number;
   maxRooms: number;
+  leaderboard?: LeaderboardEntry[];
 }
 
 export interface LobbyPlayerInfo {
@@ -92,6 +99,11 @@ export type PlayerIntent =
       targetPlayerId: OwnerId;
       cargoKind: SupplyCargoKind;
       amount: number;
+    }
+  | {
+      type: 'FIRE_BASE_ARTILLERY';
+      buildingId: number;
+      target: Vec2;
     };
 
 export type ClientMessage =
@@ -126,6 +138,7 @@ export interface FilteredPlanetSnapshot {
   buildings: BuildingEntity[];
   units: UnitEntity[];
   projectiles: CombatProjectile[];
+  artilleryStrikes?: ArtilleryStrike[];
   explosions: ExplosionEffect[];
   floatingTexts: FloatingText[];
   zones: MapZone[];
@@ -141,6 +154,8 @@ export interface FilteredMatchSnapshot {
   serverNowMs: number;
   simTimeSec: number;
   playerEconomy: PlayerEconomy;
+  playerScore: number;
+  ownerScores?: Record<OwnerId, number>;
   opponentLowPower: Record<PlanetId, boolean>;
   ownerLowPower?: Record<PlanetId, Record<OwnerId, boolean>>;
   orbitalMissions: OrbitalTransitMission[];
@@ -184,7 +199,7 @@ export type ServerMessage =
     }
   | { type: 'STATE_SNAPSHOT'; snapshot: FilteredMatchSnapshot }
   | { type: 'PAUSE_STATE'; pause: PauseStatePayload }
-  | { type: 'SERVER_STATUS'; activeRooms: number; maxRooms: number }
+  | { type: 'SERVER_STATUS'; activeRooms: number; maxRooms: number; leaderboard?: LeaderboardEntry[] }
   | { type: 'ROOM_CLOSED'; reason: string }
   | { type: 'TOAST'; message: string; variant: 'info' | 'danger' }
   | { type: 'COMMAND_REJECTED'; reason: string }
