@@ -32,6 +32,7 @@ export interface RoomSeat {
   color: TeamColorId;
   ready: boolean;
   connected: boolean;
+  disconnectedAtMs: number | null;
   isHost: boolean;
   ws: WebSocket | null;
   fogTracker: SnapshotFogTracker;
@@ -196,6 +197,7 @@ export function createRoomSeat(
     color,
     ready: false,
     connected: true,
+    disconnectedAtMs: null,
     isHost,
     ws,
     fogTracker: { earth: -1, moon: -1 }
@@ -223,6 +225,7 @@ export function createBotSeat(
     color,
     ready: true,
     connected: true,
+    disconnectedAtMs: null,
     isHost: false,
     ws: null,
     fogTracker: { earth: -1, moon: -1 }

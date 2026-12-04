@@ -1,18 +1,72 @@
 import { WebSocket } from 'ws';
 import { DEFAULT_EARTH_CONTINENT } from '../config/themes';
-import type { ClientMessage, ServerMessage } from '../network/protocol';
+import {
+  EMPTY_LOBBY_GRACE_SEC,
+  MAX_ACTIVE_ROOMS as PROTOCOL_MAX_ACTIVE_ROOMS,
+  WAITING_LOBBY_IDLE_TIMEOUT_SEC,
+  type ClientMessage,
+  type ServerCapacityStatus,
+  type ServerMessage
+} from '../network/protocol';
 import { MatchRoom } from './matchRoom';
+
+export const MAX_ACTIVE_ROOMS = PROTOCOL_MAX_ACTIVE_ROOMS;
+export const EMPTY_LOBBY_GRACE_MS = EMPTY_LOBBY_GRACE_SEC * 1000;
+export const WAITING_LOBBY_IDLE_TIMEOUT_MS = WAITING_LOBBY_IDLE_TIMEOUT_SEC * 1000;
 
 const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOM_CODE_LENGTH = 5;
 const ROOM_IDLE_CLEANUP_MS = 10 * 60 * 1000;
 
+export interface RoomManagerOptions {
+  maxActiveRooms?: number;
+  emptyLobbyGraceMs?: number;
+  waitingLobbyIdleMs?: number;
+}
+
+export function resolveMaxActiveRooms(
+  envValue: string | undefined = process.env.MAX_ROOMS
+): number {
+  if (!envValue) return MAX_ACTIVE_ROOMS;
+  const parsed = Number.parseInt(envValue.trim(), 10);
+  return Number.isFinite(parsed) && parsed >= 1 ? parsed : MAX_ACTIVE_ROOMS;
+}
+
 export class RoomManager {
+  private readonly maxActiveRooms: number;
+  private readonly emptyLobbyGraceMs: number;
+  private readonly waitingLobbyIdleMs: number;
   private readonly rooms = new Map<string, MatchRoom>();
   private readonly socketToRoom = new Map<WebSocket, MatchRoom>();
+  private readonly connectedSockets = new Set<WebSocket>();
+
+  constructor(options: RoomManagerOptions = {}) {
+    this.maxActiveRooms =
+      options.maxActiveRooms !== undefined && options.maxActiveRooms >= 1
+        ? Math.floor(options.maxActiveRooms)
+        : resolveMaxActiveRooms();
+    this.emptyLobbyGraceMs = options.emptyLobbyGraceMs ?? EMPTY_LOBBY_GRACE_MS;
+    this.waitingLobbyIdleMs = options.waitingLobbyIdleMs ?? WAITING_LOBBY_IDLE_TIMEOUT_MS;
+  }
 
   getRoomCount(): number {
     return this.rooms.size;
+  }
+
+  getMaxRooms(): number {
+    return this.maxActiveRooms;
+  }
+
+  getServerStatus(): ServerCapacityStatus {
+    return {
+      activeRooms: this.rooms.size,
+      maxRooms: this.maxActiveRooms
+    };
+  }
+
+  handleConnect(ws: WebSocket): void {
+    this.connectedSockets.add(ws);
+    this.sendServerStatus(ws);
   }
 
   handleMessage(ws: WebSocket, raw: string): void {
@@ -112,8 +166,12 @@ export class RoomManager {
         if (!ctx) return;
         this.socketToRoom.delete(ws);
         ctx.room.handleLeave(ctx.seat);
-        if (ctx.room.isEmpty() && ctx.room.status !== 'in_match') {
-          this.rooms.delete(ctx.room.roomCode);
+        if (ctx.room.status === 'finished' && ctx.room.isEmpty()) {
+          this.closeRoom(ctx.room);
+        } else if (ctx.room.isWaitingLobby() && !ctx.room.hasAnyHumanSeat()) {
+          this.closeRoom(ctx.room);
+        } else {
+          this.sendServerStatus(ws);
         }
         return;
       }
@@ -131,22 +189,31 @@ export class RoomManager {
   }
 
   handleDisconnect(ws: WebSocket): void {
-    const room = this.socketToRoom.get(ws);
-    if (!room) return;
-    this.socketToRoom.delete(ws);
-    room.handleDisconnect(ws);
-    if (room.isEmpty() && room.status !== 'in_match') {
-      this.rooms.delete(room.roomCode);
-    }
+    this.connectedSockets.delete(ws);
+    this.detachSocketFromRoom(ws);
   }
 
   tickAll(dtSec: number, nowMs: number): void {
-    for (const [code, room] of this.rooms) {
-      room.tick(dtSec, nowMs);
-      if (room.isEmpty() && nowMs - room.lastActivityAt > ROOM_IDLE_CLEANUP_MS) {
-        this.rooms.delete(code);
-      } else if (room.status === 'finished' && room.isEmpty() && nowMs - room.lastActivityAt > 30_000) {
-        this.rooms.delete(code);
+    for (const room of [...this.rooms.values()]) {
+      room.tick(dtSec, nowMs, this.emptyLobbyGraceMs);
+
+      if (room.status === 'finished' && room.isEmpty()) {
+        this.closeRoom(room);
+      } else if (room.isEmptyLobbyGraceExpired(nowMs, this.emptyLobbyGraceMs)) {
+        this.closeRoom(room);
+      } else if (room.isWaitingLobbyIdleExpired(nowMs, this.waitingLobbyIdleMs)) {
+        this.closeRoom(room, 'Lobby wurde nach 5 Minuten Inaktivität automatisch geschlossen.');
+      } else if (room.isEmpty() && nowMs - room.lastActivityAt > ROOM_IDLE_CLEANUP_MS) {
+        this.closeRoom(room);
+      }
+    }
+  }
+
+  broadcastServerStatus(): void {
+    const msg = this.buildServerStatusMessage();
+    for (const ws of this.connectedSockets) {
+      if (!this.socketToRoom.has(ws)) {
+        this.send(ws, msg);
       }
     }
   }
@@ -155,7 +222,16 @@ export class RoomManager {
     ws: WebSocket,
     msg: Extract<ClientMessage, { type: 'CREATE_ROOM' }>
   ): void {
-    this.detachExistingSocket(ws);
+    if (this.rooms.size >= this.maxActiveRooms) {
+      this.sendServerStatus(ws);
+      this.sendError(
+        ws,
+        `Server-Limit erreicht: Es sind bereits ${this.rooms.size} von ${this.maxActiveRooms} Lobbys/Matches aktiv.`
+      );
+      return;
+    }
+
+    this.detachSocketFromRoom(ws);
     const code = this.generateUniqueRoomCode();
     const room = new MatchRoom(code, msg.continent ?? DEFAULT_EARTH_CONTINENT);
     const seat = room.addSeat(ws, 'player', msg.playerName ?? 'Host', true, msg.preferredColor);
@@ -170,6 +246,7 @@ export class RoomManager {
       slot: seat.slot,
       lobby: room.getLobbyState()
     });
+    this.broadcastServerStatus();
   }
 
   private onJoinRoom(
@@ -182,7 +259,7 @@ export class RoomManager {
       this.sendError(ws, `Raum "${code}" wurde nicht gefunden`);
       return;
     }
-    if (room.status !== 'waiting' && room.status !== 'countdown') {
+    if (!room.isWaitingLobby()) {
       this.sendError(ws, 'Dieses Match läuft bereits oder ist beendet');
       return;
     }
@@ -192,7 +269,7 @@ export class RoomManager {
       return;
     }
 
-    this.detachExistingSocket(ws);
+    this.detachSocketFromRoom(ws);
     const seat = room.addSeat(ws, freeSlot, msg.playerName ?? 'Gast', false);
     this.socketToRoom.set(ws, room);
 
@@ -224,10 +301,31 @@ export class RoomManager {
     this.socketToRoom.set(ws, room);
   }
 
-  private detachExistingSocket(ws: WebSocket): void {
-    if (this.socketToRoom.has(ws)) {
-      this.handleDisconnect(ws);
+  private detachSocketFromRoom(ws: WebSocket): void {
+    const room = this.socketToRoom.get(ws);
+    if (!room) return;
+    this.socketToRoom.delete(ws);
+    room.handleDisconnect(ws);
+    if (room.status === 'finished' && room.isEmpty()) {
+      this.closeRoom(room);
     }
+  }
+
+  private closeRoom(room: MatchRoom, reason?: string): void {
+    if (!this.rooms.has(room.roomCode)) return;
+    if (reason) {
+      room.notifyRoomClosed(reason);
+    }
+    for (const sock of room.getConnectedSockets()) {
+      this.socketToRoom.delete(sock);
+    }
+    for (const [sock, mappedRoom] of this.socketToRoom) {
+      if (mappedRoom === room) {
+        this.socketToRoom.delete(sock);
+      }
+    }
+    this.rooms.delete(room.roomCode);
+    this.broadcastServerStatus();
   }
 
   private requireSeated(ws: WebSocket) {
@@ -253,6 +351,18 @@ export class RoomManager {
       if (!this.rooms.has(code)) return code;
     }
     return `${Date.now().toString(36).slice(-5).toUpperCase()}`;
+  }
+
+  private buildServerStatusMessage(): ServerMessage {
+    return {
+      type: 'SERVER_STATUS',
+      activeRooms: this.rooms.size,
+      maxRooms: this.maxActiveRooms
+    };
+  }
+
+  private sendServerStatus(ws: WebSocket): void {
+    this.send(ws, this.buildServerStatusMessage());
   }
 
   private send(ws: WebSocket, msg: ServerMessage): void {

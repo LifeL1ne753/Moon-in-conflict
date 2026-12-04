@@ -1,10 +1,6 @@
-import {
-  DEFAULT_EARTH_CONTINENT,
-  getMaxSlotsForContinent,
-  TEAM_COLOR_LIST,
-  type EarthContinentId
-} from '../config/themes';
-import type { LobbyPlayerInfo, LobbyState } from '../network/protocol';
+import type { EarthContinentId } from '../config/themes';
+import type { LobbyState, ServerCapacityStatus } from '../network/protocol';
+import type { ServerStatusConnection } from '../network/serverStatusClient';
 import {
   clearStoredReconnectInfo,
   getDefaultWsUrl,
@@ -12,13 +8,6 @@ import {
   type ConnectionState,
   type StoredReconnectInfo
 } from '../network/wsClient';
-import {
-  ALL_OWNERS,
-  createOwnerRecord,
-  deriveMatchModeFromSlots,
-  getAllowedSlotsForContinent,
-  getTeamOfOwner
-} from '../simulation/teams';
 import type {
   BotDifficulty,
   MatchSlotSetup,
@@ -27,7 +16,9 @@ import type {
   TeamColorId,
   TeamId
 } from '../types/game';
+import { LocalLobbyStateManager } from './localLobbyState';
 import { renderRoomLobbyView, type RoomLobbyDomRefs } from './lobbyRoomView';
+import { ServerCapacityView } from './serverCapacityView';
 
 export interface LobbyCallbacks {
   onStartLocalMatch: (slots: MatchSlotSetup[], continent: EarthContinentId) => void;
@@ -52,23 +43,22 @@ export interface LobbyCallbacks {
   onToggleReady: (ready: boolean) => void;
   onHostStartMatch: () => void;
   onLeaveLobby: () => void;
+  onServerUrlChange?: (wsUrl: string) => void;
+  onMainMenuVisibilityChange?: (visible: boolean, wsUrl: string) => void;
   onToast: (message: string, variant?: 'info' | 'danger') => void;
 }
 
-const BOT_LABELS: Record<BotDifficulty, string> = {
-  easy: 'Leicht',
-  medium: 'Mittel',
-  hard: 'Schwer'
-};
-
 /**
- * Steuert das Startmenü sowie die dynamische 2-/4-/6-Slot-Lobby (lokal & online):
+ * Steuert das Startmenü (inkl. Live-Server-Kapazität) sowie die dynamische 2-/4-/6-Slot-Lobby
+ * (lokal & online):
  * - Slot-Limit richtet sich automatisch nach dem gewählten Erdkontinent
  *   (Groß 300×300: 6 Slots / 3v3 · Mittel 250×200: 4 Slots / 2v2 · Klein 200×150: 2 Slots / 1v1).
  * - Exklusive 6-Farben-Wahl inkl. Smaragd-Grün & Polar-Weiß.
  */
 export class LobbyController {
   private readonly callbacks: LobbyCallbacks;
+  private readonly localLobby = new LocalLobbyStateManager();
+  private readonly capacityView: ServerCapacityView;
 
   private readonly overlay = document.getElementById('lobby-overlay') as HTMLElement;
   private readonly menuView = document.getElementById('menu-view') as HTMLElement;
@@ -92,15 +82,21 @@ export class LobbyController {
   private readonly roomDom: RoomLobbyDomRefs;
 
   private isLocalLobby = false;
-  private isBusy = false;
-  private localContinent: EarthContinentId = DEFAULT_EARTH_CONTINENT;
-  private localSlots: Record<OwnerId, LobbyPlayerInfo | null> = this.createDefaultLocalSlots();
   private currentLobby: LobbyState | null = null;
   private selfSlot: OwnerId | null = null;
   private storedReconnect: StoredReconnectInfo | null = null;
+  private serverInputDebounceTimer: number | null = null;
 
   constructor(callbacks: LobbyCallbacks) {
     this.callbacks = callbacks;
+    this.capacityView = new ServerCapacityView({
+      pill: document.getElementById('mp-server-capacity') as HTMLDivElement,
+      text: document.getElementById('mp-server-capacity-text') as HTMLSpanElement,
+      limitHint: document.getElementById('mp-capacity-limit-hint') as HTMLParagraphElement,
+      btnCreateRoom: this.btnCreateRoom,
+      btnJoinRoom: this.btnJoinRoom
+    });
+
     this.roomDom = {
       modeBadge: document.getElementById('lobby-mode-badge') as HTMLSpanElement,
       roomCodeBox: document.getElementById('lobby-room-code-box') as HTMLDivElement,
@@ -125,61 +121,14 @@ export class LobbyController {
     if (urlRoom) this.mpCodeInput.value = urlRoom.trim().toUpperCase().slice(0, 6);
 
     const versionEl = document.getElementById('lobby-app-version');
-    if (versionEl) versionEl.textContent = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '3.3';
+    if (versionEl) versionEl.textContent = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '3.4';
 
     this.bindEvents();
     this.refreshReconnectBanner();
   }
 
-  private createDefaultLocalSlots(): Record<OwnerId, LobbyPlayerInfo | null> {
-    const slots = createOwnerRecord<LobbyPlayerInfo | null>(() => null);
-    slots.player = {
-      slot: 'player',
-      team: 'teamLeft',
-      kind: 'human',
-      name: 'Du',
-      color: 'cyan',
-      ready: true,
-      connected: true,
-      isHost: true
-    };
-    slots.opponent = {
-      slot: 'opponent',
-      team: 'teamRight',
-      kind: 'bot',
-      botDifficulty: 'medium',
-      name: 'Bot (Mittel)',
-      color: 'crimson',
-      ready: true,
-      connected: true,
-      isHost: false
-    };
-    return slots;
-  }
-
-  private buildLocalLobbyState(): LobbyState {
-    const allowed = getAllowedSlotsForContinent(this.localContinent);
-    const players = allowed
-      .map((s) => this.localSlots[s])
-      .filter((p): p is LobbyPlayerInfo => p !== null);
-    return {
-      roomCode: 'LOCAL',
-      mode: deriveMatchModeFromSlots(players.map((p) => p.slot)),
-      continent: this.localContinent,
-      maxSlots: getMaxSlotsForContinent(this.localContinent),
-      status: 'waiting',
-      countdownSec: null,
-      players
-    };
-  }
-
-  private pruneLocalSlotsForContinent(continent: EarthContinentId): void {
-    const allowed = getAllowedSlotsForContinent(continent);
-    for (const slot of ALL_OWNERS) {
-      if (!allowed.includes(slot)) {
-        this.localSlots[slot] = null;
-      }
-    }
+  getServerUrl(): string {
+    return this.mpServerInput.value.trim() || getDefaultWsUrl();
   }
 
   showMainMenu(): void {
@@ -191,17 +140,19 @@ export class LobbyController {
     this.roomView.classList.add('hidden');
     this.overlay.classList.remove('hidden');
     this.refreshReconnectBanner();
+    this.callbacks.onMainMenuVisibilityChange?.(true, this.getServerUrl());
   }
 
   showLocalLobby(): void {
     this.isLocalLobby = true;
     this.selfSlot = 'player';
-    this.pruneLocalSlotsForContinent(this.localContinent);
-    this.currentLobby = this.buildLocalLobbyState();
+    this.localLobby.pruneSlotsForContinent(this.localLobby.continent);
+    this.currentLobby = this.localLobby.buildLobbyState();
     this.clearError();
     this.menuView.classList.add('hidden');
     this.roomView.classList.remove('hidden');
     this.overlay.classList.remove('hidden');
+    this.callbacks.onMainMenuVisibilityChange?.(false, this.getServerUrl());
     this.renderRoom();
   }
 
@@ -213,6 +164,7 @@ export class LobbyController {
     this.menuView.classList.add('hidden');
     this.roomView.classList.remove('hidden');
     this.overlay.classList.remove('hidden');
+    this.callbacks.onMainMenuVisibilityChange?.(false, this.getServerUrl());
     this.renderRoom();
   }
 
@@ -222,8 +174,14 @@ export class LobbyController {
     if (!this.roomView.classList.contains('hidden')) this.renderRoom();
   }
 
-  hide(): void { this.overlay.classList.add('hidden'); }
-  isVisible(): boolean { return !this.overlay.classList.contains('hidden'); }
+  hide(): void {
+    this.overlay.classList.add('hidden');
+    this.callbacks.onMainMenuVisibilityChange?.(false, this.getServerUrl());
+  }
+
+  isVisible(): boolean {
+    return !this.overlay.classList.contains('hidden');
+  }
 
   showError(message: string): void {
     this.errorBox.textContent = message;
@@ -236,10 +194,14 @@ export class LobbyController {
   }
 
   setConnectionBusy(state: ConnectionState): void {
-    this.isBusy = state === 'connecting';
-    this.btnCreateRoom.disabled = this.isBusy;
-    this.btnJoinRoom.disabled = this.isBusy;
-    this.btnCreateRoom.textContent = this.isBusy ? 'Verbinde...' : 'Online-Raum erstellen';
+    this.capacityView.setBusy(state === 'connecting');
+  }
+
+  setServerStatus(
+    status: ServerCapacityStatus | null,
+    connection: ServerStatusConnection
+  ): void {
+    this.capacityView.setServerStatus(status, connection);
   }
 
   private renderRoom(): void {
@@ -247,11 +209,8 @@ export class LobbyController {
     renderRoomLobbyView(this.roomDom, this.currentLobby, this.selfSlot, this.isLocalLobby, {
       onSelectColor: (color) => {
         if (this.isLocalLobby) {
-          const allowed = getAllowedSlotsForContinent(this.localContinent);
-          const taken = allowed.some((s) => s !== 'player' && this.localSlots[s]?.color === color);
-          if (taken) return;
-          if (this.localSlots.player) this.localSlots.player.color = color;
-          this.currentLobby = this.buildLocalLobbyState();
+          if (!this.localLobby.selectPlayerColor(color)) return;
+          this.currentLobby = this.localLobby.buildLobbyState();
           this.renderRoom();
         } else {
           this.callbacks.onSelectOnlineColor(color);
@@ -265,16 +224,17 @@ export class LobbyController {
       },
       onConfigureSlot: (slot, kind, botDifficulty, color) => {
         if (this.isLocalLobby) {
-          this.configureLocalSlot(slot, kind, botDifficulty ?? 'medium', color);
+          this.localLobby.configureSlot(slot, kind, botDifficulty ?? 'medium', color);
+          this.currentLobby = this.localLobby.buildLobbyState();
+          this.renderRoom();
         } else {
           this.callbacks.onConfigureOnlineSlot(slot, kind, botDifficulty, color);
         }
       },
       onSelectContinent: (continent) => {
         if (this.isLocalLobby) {
-          this.localContinent = continent;
-          this.pruneLocalSlotsForContinent(continent);
-          this.currentLobby = this.buildLocalLobbyState();
+          this.localLobby.selectContinent(continent);
+          this.currentLobby = this.localLobby.buildLobbyState();
           this.renderRoom();
         } else {
           this.callbacks.onSelectOnlineContinent(continent);
@@ -283,63 +243,13 @@ export class LobbyController {
     });
   }
 
-  private configureLocalSlot(
-    slot: OwnerId,
-    kind: SlotKind,
-    difficulty: BotDifficulty,
-    preferredColor?: TeamColorId
-  ): void {
-    if (slot === 'player') return;
-    const allowed = getAllowedSlotsForContinent(this.localContinent);
-    if (!allowed.includes(slot)) return;
-
-    if (kind === 'empty') {
-      this.localSlots[slot] = null;
-    } else if (kind === 'bot') {
-      const taken = new Set<TeamColorId>();
-      for (const s of allowed) {
-        if (s !== slot && this.localSlots[s]) taken.add(this.localSlots[s]!.color);
-      }
-      const existing = this.localSlots[slot];
-      const chosenColor =
-        preferredColor && !taken.has(preferredColor)
-          ? preferredColor
-          : existing && !taken.has(existing.color)
-            ? existing.color
-            : TEAM_COLOR_LIST.find((c) => !taken.has(c.id))?.id ?? 'crimson';
-
-      this.localSlots[slot] = {
-        slot,
-        team: getTeamOfOwner(slot),
-        kind: 'bot',
-        botDifficulty: difficulty,
-        name: `Bot (${BOT_LABELS[difficulty]})`,
-        color: chosenColor,
-        ready: true,
-        connected: true,
-        isHost: false
-      };
-    }
-    this.currentLobby = this.buildLocalLobbyState();
-    this.renderRoom();
-  }
-
   private startLocalConfiguredMatch(): void {
-    const lobby = this.buildLocalLobbyState();
-    const leftCount = lobby.players.filter((p) => p.team === 'teamLeft').length;
-    const rightCount = lobby.players.filter((p) => p.team === 'teamRight').length;
-    if (lobby.players.length < 2 || leftCount === 0 || rightCount === 0) {
-      this.showError('Beide Teams benötigen mindestens 1 besetzten Slot (mind. 2 Slots gesamt).');
+    const config = this.localLobby.buildMatchStartConfig();
+    if (!config.ok) {
+      this.showError(config.error);
       return;
     }
-    const setups: MatchSlotSetup[] = lobby.players.map((p) => ({
-      slot: p.slot,
-      kind: p.kind,
-      name: p.name,
-      color: p.color,
-      botDifficulty: p.botDifficulty
-    }));
-    this.callbacks.onStartLocalMatch(setups, this.localContinent);
+    this.callbacks.onStartLocalMatch(config.setups, this.localLobby.continent);
   }
 
   private bindEvents(): void {
@@ -349,11 +259,16 @@ export class LobbyController {
     });
 
     this.btnCreateRoom.addEventListener('click', () => {
+      if (this.capacityView.isAtCapacity()) return;
       this.clearError();
-      const wsUrl = this.mpServerInput.value.trim() || getDefaultWsUrl();
+      const wsUrl = this.getServerUrl();
       const name = this.mpNameInput.value.trim() || 'Host';
-      const preferredColor = this.localSlots.player?.color ?? 'cyan';
-      this.callbacks.onCreateOnlineRoom(wsUrl, name, preferredColor, this.localContinent);
+      this.callbacks.onCreateOnlineRoom(
+        wsUrl,
+        name,
+        this.localLobby.getPlayerPreferredColor(),
+        this.localLobby.continent
+      );
     });
 
     this.btnJoinRoom.addEventListener('click', () => {
@@ -363,13 +278,27 @@ export class LobbyController {
         this.showError('Bitte einen gültigen Raum-Code eingeben (z. B. A7K9M).');
         return;
       }
-      const wsUrl = this.mpServerInput.value.trim() || getDefaultWsUrl();
+      const wsUrl = this.getServerUrl();
       const name = this.mpNameInput.value.trim() || 'Gast';
       this.callbacks.onJoinOnlineRoom(wsUrl, code, name);
     });
 
     this.mpCodeInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') this.btnJoinRoom.click();
+    });
+
+    this.mpServerInput.addEventListener('change', () => {
+      this.callbacks.onServerUrlChange?.(this.getServerUrl());
+    });
+
+    this.mpServerInput.addEventListener('input', () => {
+      if (this.serverInputDebounceTimer !== null) {
+        window.clearTimeout(this.serverInputDebounceTimer);
+      }
+      this.serverInputDebounceTimer = window.setTimeout(() => {
+        this.serverInputDebounceTimer = null;
+        this.callbacks.onServerUrlChange?.(this.getServerUrl());
+      }, 450);
     });
 
     this.btnResumeMatch.addEventListener('click', () => {

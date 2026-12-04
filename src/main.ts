@@ -4,6 +4,7 @@ import './ui/buildMenu.css';
 import './ui/overlays.css';
 import './ui/combatAlarm.css';
 import './ui/lobby.css';
+import './ui/lobbySelectors.css';
 import './ui/lobbyRoom.css';
 import './ui/teamMenu.css';
 
@@ -25,6 +26,7 @@ import {
 import { InputController } from './input/inputController';
 import type { PauseStatePayload } from './network/protocol';
 import { RemoteGameSession } from './network/remoteSession';
+import { ServerStatusClient } from './network/serverStatusClient';
 import { GameWsClient, type ConnectionState } from './network/wsClient';
 import { BattlefieldRenderer } from './render/frameRenderer';
 import { OrbitView3D } from './render/orbitView3d';
@@ -202,6 +204,10 @@ function bootstrap(): void {
     lobby.showMainMenu();
   };
 
+  const statusClient = new ServerStatusClient((status, conn) => {
+    lobby.setServerStatus(status, conn);
+  });
+
   const wsClient = new GameWsClient({
     onConnectionChange: (state) => {
       wsConnState = state;
@@ -210,11 +216,16 @@ function bootstrap(): void {
         hud.syncPauseState(pauseState, state === 'reconnecting');
       }
     },
+    onServerStatus: (status) => lobby.setServerStatus(status, 'online'),
     onRoomJoined: (_roomCode, slot, lobbyState) => {
       localSlot = slot;
       lobby.showRoomLobby(slot, lobbyState);
     },
     onLobbyUpdate: (lobbyState) => lobby.updateLobby(lobbyState),
+    onRoomClosed: (reason) => {
+      lobby.showMainMenu();
+      lobby.showError(reason);
+    },
     onMatchStarted: (payload) => {
       localSlot = payload.slot;
       const activeSlots: OwnerId[] =
@@ -321,6 +332,11 @@ function bootstrap(): void {
     onLeaveLobby: () => {
       wsClient.leaveRoomOrMatch();
       lobby.showMainMenu();
+    },
+    onServerUrlChange: (wsUrl) => statusClient.setServerUrl(wsUrl),
+    onMainMenuVisibilityChange: (visible, wsUrl) => {
+      if (visible) statusClient.start(wsUrl);
+      else statusClient.stop();
     },
     onToast: (msg, variant) => hud.showToast(msg, variant)
   });

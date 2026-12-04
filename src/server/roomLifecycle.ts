@@ -1,8 +1,14 @@
+import type { EarthContinentId } from '../config/themes';
 import { DISCONNECT_GRACE_SEC } from '../network/protocol';
 import { getEnemyTeam, getTeammatesInActiveSlots, TEAM_SLOTS_3V3 } from '../simulation/teams';
 import type { MatchMode, OwnerId } from '../types/game';
 import type { AuthoritativeSimulation } from './authoritativeSim';
-import { broadcastToastToRoom, sendRoomJoinedToSeat } from './roomMessaging';
+import {
+  broadcastToastToRoom,
+  sendMatchStartedToSeat,
+  sendPauseStateToSeat,
+  sendRoomJoinedToSeat
+} from './roomMessaging';
 import { getHumanSeats, type RoomSeat } from './roomSeats';
 
 export interface RoomDisconnectContext {
@@ -70,25 +76,114 @@ export function processSeatLeave(ctx: RoomDisconnectContext, seat: RoomSeat): vo
     return;
   }
 
+  if (ctx.status === 'finished') {
+    ctx.seats[seat.slot] = null;
+    return;
+  }
+
   ctx.seats[seat.slot] = null;
   ctx.cancelCountdown();
 
   if (seat.isHost) {
     const remainingHumans = getHumanSeats(ctx.seats);
-    if (remainingHumans.length > 0) {
-      const promoted = remainingHumans[0];
+    const promoted = remainingHumans.find((h) => h.connected) ?? remainingHumans[0];
+    if (promoted) {
       promoted.isHost = true;
       promoted.ready = false;
-      sendRoomJoinedToSeat(ctx.roomCode, promoted, ctx.getLobbyState());
-      ctx.sendToSeat(promoted, {
-        type: 'TOAST',
-        message: 'Host hat den Raum verlassen – du bist jetzt der neue Host',
-        variant: 'info'
-      });
+      if (promoted.connected) {
+        sendRoomJoinedToSeat(ctx.roomCode, promoted, ctx.getLobbyState());
+        ctx.sendToSeat(promoted, {
+          type: 'TOAST',
+          message: 'Host hat den Raum verlassen – du bist jetzt der neue Host',
+          variant: 'info'
+        });
+      }
     }
   }
 
   ctx.broadcastLobby();
+}
+
+/**
+ * Entfernt getrennte Spieler aus einer offenen Warte-Lobby nach Ablauf der 15s-Gnadenfrist,
+ * solange noch mindestens ein anderer Spieler verbunden ist.
+ */
+export function pruneDisconnectedWaitingSeats(
+  ctx: RoomDisconnectContext,
+  nowMs: number,
+  graceMs: number
+): void {
+  if (ctx.status !== 'waiting' && ctx.status !== 'countdown') return;
+  const expired = getHumanSeats(ctx.seats).filter(
+    (s) => !s.connected && s.disconnectedAtMs !== null && nowMs - s.disconnectedAtMs >= graceMs
+  );
+  for (const seat of expired) {
+    processSeatLeave(ctx, seat);
+  }
+}
+
+/**
+ * Synchronisiert einen wiederverbundenen Spieler in einem laufenden oder beendeten Match
+ * inkl. Aufhebung der Disconnect-Pause und Rückgabe delegierter Einheiten/Gebäude.
+ */
+export function syncReconnectedInMatchSeat(
+  ctx: RoomDisconnectContext,
+  seat: RoomSeat,
+  continent: EarthContinentId,
+  tickCount: number
+): void {
+  if (!ctx.sim) return;
+  const nowMs = Date.now();
+  const restoredFrom = ctx.sim.restoreReconnectedOwner(seat.slot);
+  const allHumansConnected = getHumanSeats(ctx.seats).every(
+    (s) => s.connected || ctx.sim!.delegatedTo.has(s.slot)
+  );
+
+  if (ctx.paused && allHumansConnected) {
+    ctx.clearPause();
+    ctx.broadcastPauseState();
+    broadcastToastToRoom(
+      ctx.seats,
+      `${seat.name} ist wieder verbunden – Match wird fortgesetzt!`,
+      'info',
+      seat
+    );
+  } else if (restoredFrom) {
+    broadcastToastToRoom(
+      ctx.seats,
+      `${seat.name} ist wieder verbunden – Einheiten & Gebäude zurückgegeben!`,
+      'info',
+      seat
+    );
+  }
+
+  sendMatchStartedToSeat(
+    ctx.sim,
+    ctx.roomCode,
+    ctx.mode,
+    continent,
+    seat,
+    ctx.seats,
+    tickCount,
+    nowMs
+  );
+  ctx.sendToSeat(seat, {
+    type: 'TOAST',
+    message: 'Verbindung wiederhergestellt – Spielstand synchronisiert',
+    variant: 'info'
+  });
+  if (ctx.paused && !allHumansConnected) {
+    const dcName = ctx.disconnectedSlot ? ctx.seats[ctx.disconnectedSlot]?.name ?? null : null;
+    sendPauseStateToSeat(
+      seat,
+      ctx.paused,
+      ctx.disconnectedSlot,
+      dcName,
+      ctx.graceRemainingSec,
+      ctx.mode
+    );
+  }
+  if (restoredFrom) ctx.broadcastSnapshots(nowMs, true);
 }
 
 /**

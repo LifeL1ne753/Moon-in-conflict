@@ -347,6 +347,11 @@
                 Erstelle eine dynamische 2-/4-/6-Slot-Lobby (1v1, 2v2 &amp; 3v3, inkl. Bots Leicht/Mittel/Schwer &amp; 6 Farben) oder tritt per Raum-Code/Link bei.
               </p>
 
+              <div id="mp-server-capacity" class="server-capacity-pill status-offline" role="status" aria-live="polite">
+                <span class="server-capacity-dot" aria-hidden="true"></span>
+                <span id="mp-server-capacity-text" class="server-capacity-text">Server-Kapazität: Verbinde...</span>
+              </div>
+
               <div>
                 <label class="field-label" for="mp-name-input"><span>Kommandanten-Name (optional)</span></label>
                 <input
@@ -361,6 +366,9 @@
               <button id="btn-create-room" class="lobby-primary-btn" type="button">
                 Online-Raum erstellen
               </button>
+              <p id="mp-capacity-limit-hint" class="capacity-limit-hint hidden">
+                Maximal 2 Lobbys/Matches aktiv – Beitreten per Raum-Code weiterhin möglich
+              </p>
 
               <div class="lobby-divider">oder Raum beitreten</div>
 
@@ -443,7 +451,7 @@
           </div>
 
           <footer class="lobby-version-footer" aria-label="Spielversion">
-            Version <span id="lobby-app-version">3.3</span>
+            Version <span id="lobby-app-version">3.4</span>
           </footer>
         </div>
       </section>

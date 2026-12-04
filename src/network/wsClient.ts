@@ -8,75 +8,43 @@ import type {
   TeamColorId,
   TeamId
 } from '../types/game';
-import {
-  DEFAULT_WS_PORT,
-  type ClientMessage,
-  type FilteredMatchSnapshot,
-  type LobbyState,
-  type PauseStatePayload,
-  type PlayerIntent,
-  type ServerMessage
+import type {
+  ClientMessage,
+  FilteredMatchSnapshot,
+  LobbyState,
+  PauseStatePayload,
+  PlayerIntent,
+  ServerCapacityStatus,
+  ServerMessage
 } from './protocol';
+import {
+  clearStoredReconnectInfo,
+  getDefaultWsUrl,
+  loadStoredReconnectInfo,
+  saveStoredReconnectInfo,
+  type StoredReconnectInfo
+} from './reconnectStorage';
 
-const STORAGE_KEY = 'moon_in_conflict_reconnect_v1';
-
-export interface StoredReconnectInfo {
-  wsUrl: string;
-  roomCode: string;
-  sessionToken: string;
-  slot: OwnerId;
-  savedAtMs: number;
-}
+export {
+  clearStoredReconnectInfo,
+  getDefaultWsUrl,
+  loadStoredReconnectInfo,
+  type StoredReconnectInfo
+};
 
 export type ConnectionState = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';
 
 export interface WsClientCallbacks {
   onConnectionChange: (state: ConnectionState) => void;
+  onServerStatus?: (status: ServerCapacityStatus) => void;
   onRoomJoined: (roomCode: string, slot: OwnerId, lobby: LobbyState) => void;
   onLobbyUpdate: (lobby: LobbyState) => void;
+  onRoomClosed?: (reason: string) => void;
   onMatchStarted: (payload: Extract<ServerMessage, { type: 'MATCH_STARTED' }>) => void;
   onSnapshot: (snapshot: FilteredMatchSnapshot) => void;
   onPauseState: (pause: PauseStatePayload) => void;
   onToast: (message: string, variant: 'info' | 'danger') => void;
   onError: (message: string) => void;
-}
-
-export function getDefaultWsUrl(): string {
-  const params = new URLSearchParams(window.location.search);
-  const override = params.get('ws');
-  if (override && (override.startsWith('ws://') || override.startsWith('wss://'))) {
-    return override;
-  }
-  if (window.location.protocol === 'https:') {
-    return `wss://${window.location.host}/ws`;
-  }
-  const host = window.location.hostname || 'localhost';
-  return `ws://${host}:${DEFAULT_WS_PORT}`;
-}
-
-export function loadStoredReconnectInfo(): StoredReconnectInfo | null {
-  try {
-    const raw = sessionStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as StoredReconnectInfo;
-    if (!parsed.roomCode || !parsed.sessionToken || !parsed.wsUrl) return null;
-    // Älter als 15 Minuten verwerfen
-    if (Date.now() - parsed.savedAtMs > 15 * 60 * 1000) {
-      sessionStorage.removeItem(STORAGE_KEY);
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-export function clearStoredReconnectInfo(): void {
-  try {
-    sessionStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // ignore storage errors
-  }
 }
 
 /**
@@ -281,6 +249,13 @@ export class GameWsClient {
     }
 
     switch (msg.type) {
+      case 'SERVER_STATUS':
+        this.callbacks.onServerStatus?.({
+          activeRooms: msg.activeRooms,
+          maxRooms: msg.maxRooms
+        });
+        break;
+
       case 'ROOM_JOINED':
         this.roomCode = msg.roomCode;
         this.sessionToken = msg.sessionToken;
@@ -291,6 +266,19 @@ export class GameWsClient {
 
       case 'LOBBY_UPDATE':
         this.callbacks.onLobbyUpdate(msg.lobby);
+        break;
+
+      case 'ROOM_CLOSED':
+        this.inActiveMatch = false;
+        this.intentionalClose = true;
+        this.clearReconnectTimer();
+        this.roomCode = null;
+        this.sessionToken = null;
+        this.slot = null;
+        clearStoredReconnectInfo();
+        this.closeSocketOnly();
+        this.setState('disconnected');
+        this.callbacks.onRoomClosed?.(msg.reason);
         break;
 
       case 'MATCH_STARTED':
@@ -326,6 +314,11 @@ export class GameWsClient {
           this.inActiveMatch = false;
           clearStoredReconnectInfo();
         }
+        if (!this.roomCode && !this.inActiveMatch) {
+          this.intentionalClose = true;
+          this.closeSocketOnly();
+          this.setState('disconnected');
+        }
         this.callbacks.onError(msg.message);
         break;
 
@@ -353,18 +346,13 @@ export class GameWsClient {
 
   private saveReconnectInfo(): void {
     if (!this.roomCode || !this.sessionToken || !this.slot) return;
-    const data: StoredReconnectInfo = {
+    saveStoredReconnectInfo({
       wsUrl: this.wsUrl,
       roomCode: this.roomCode,
       sessionToken: this.sessionToken,
       slot: this.slot,
       savedAtMs: Date.now()
-    };
-    try {
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-    } catch {
-      // ignore storage errors
-    }
+    });
   }
 
   private send(msg: ClientMessage): void {

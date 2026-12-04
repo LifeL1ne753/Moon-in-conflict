@@ -26,7 +26,15 @@ import type {
 } from '../types/game';
 
 export const DISCONNECT_GRACE_SEC = 30;
+export const EMPTY_LOBBY_GRACE_SEC = 15;
+export const WAITING_LOBBY_IDLE_TIMEOUT_SEC = 300;
+export const MAX_ACTIVE_ROOMS = 2;
 export const DEFAULT_WS_PORT = 8080;
+
+export interface ServerCapacityStatus {
+  activeRooms: number;
+  maxRooms: number;
+}
 
 export interface LobbyPlayerInfo {
   slot: OwnerId;
@@ -176,6 +184,8 @@ export type ServerMessage =
     }
   | { type: 'STATE_SNAPSHOT'; snapshot: FilteredMatchSnapshot }
   | { type: 'PAUSE_STATE'; pause: PauseStatePayload }
+  | { type: 'SERVER_STATUS'; activeRooms: number; maxRooms: number }
+  | { type: 'ROOM_CLOSED'; reason: string }
   | { type: 'TOAST'; message: string; variant: 'info' | 'danger' }
   | { type: 'COMMAND_REJECTED'; reason: string }
   | { type: 'ERROR'; message: string }

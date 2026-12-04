@@ -7,6 +7,7 @@ import {
 } from '../config/themes';
 import {
   DISCONNECT_GRACE_SEC,
+  EMPTY_LOBBY_GRACE_SEC,
   type LobbyState,
   type PlayerIntent,
   type ServerMessage
@@ -28,7 +29,9 @@ import type {
 import { AuthoritativeSimulation } from './authoritativeSim';
 import {
   processSeatLeave,
+  pruneDisconnectedWaitingSeats,
   resolveRoomGraceTimeout,
+  syncReconnectedInMatchSeat,
   type RoomDisconnectContext
 } from './roomLifecycle';
 import {
@@ -36,7 +39,6 @@ import {
   broadcastRoomSnapshots,
   broadcastToastToRoom,
   sendMatchStartedToSeat,
-  sendPauseStateToSeat,
   sendRoomJoinedToSeat,
   sendToSeat
 } from './roomMessaging';
@@ -71,6 +73,7 @@ export class MatchRoom {
   status: LobbyState['status'] = 'waiting';
   countdownSec: number | null = null;
   lastActivityAt = Date.now();
+  emptyLobbySinceMs: number | null = null;
 
   private sim: AuthoritativeSimulation | null = null;
   private tickCount = 0;
@@ -107,6 +110,7 @@ export class MatchRoom {
     );
     this.seats[slot] = seat;
     this.syncModeFromSeats();
+    this.emptyLobbySinceMs = null;
     this.lastActivityAt = Date.now();
     return seat;
   }
@@ -119,8 +123,44 @@ export class MatchRoom {
     return getHumanSeats(this.seats).find((s) => s.sessionToken === token) ?? null;
   }
 
+  hasAnyHumanSeat(): boolean {
+    return getHumanSeats(this.seats).length > 0;
+  }
+
+  isWaitingLobby(): boolean {
+    return this.status === 'waiting' || this.status === 'countdown';
+  }
+
   isEmpty(): boolean {
     return getHumanSeats(this.seats).every((s) => !s.connected);
+  }
+
+  getConnectedSockets(): WebSocket[] {
+    const out: WebSocket[] = [];
+    for (const seat of getHumanSeats(this.seats)) {
+      if (seat.connected && seat.ws) out.push(seat.ws);
+    }
+    return out;
+  }
+
+  isEmptyLobbyGraceExpired(nowMs: number, graceMs: number): boolean {
+    return (
+      this.isWaitingLobby() &&
+      this.isEmpty() &&
+      this.emptyLobbySinceMs !== null &&
+      nowMs - this.emptyLobbySinceMs >= graceMs
+    );
+  }
+
+  isWaitingLobbyIdleExpired(nowMs: number, idleMs: number): boolean {
+    return this.isWaitingLobby() && nowMs - this.lastActivityAt >= idleMs;
+  }
+
+  notifyRoomClosed(reason: string): void {
+    const msg: ServerMessage = { type: 'ROOM_CLOSED', reason };
+    for (const seat of getHumanSeats(this.seats)) {
+      if (seat.connected) this.sendToSeat(seat, msg);
+    }
   }
 
   getLobbyState(): LobbyState {
@@ -263,19 +303,29 @@ export class MatchRoom {
   }
 
   handleLeave(seat: RoomSeat): void {
-    this.lastActivityAt = Date.now();
+    const nowMs = Date.now();
+    this.lastActivityAt = nowMs;
     processSeatLeave(this.createLifecycleContext(), seat);
+    if (this.isWaitingLobby() && this.hasAnyHumanSeat() && this.isEmpty()) {
+      if (this.emptyLobbySinceMs === null) this.emptyLobbySinceMs = nowMs;
+    }
   }
 
-  handleDisconnect(ws: WebSocket): void {
+  handleDisconnect(ws: WebSocket, nowMs = Date.now()): void {
     const seat = this.findSeatBySocket(ws);
     if (!seat) return;
     seat.ws = null;
     seat.connected = false;
-    this.lastActivityAt = Date.now();
+    seat.disconnectedAtMs = nowMs;
+    this.lastActivityAt = nowMs;
 
-    if (this.status === 'waiting' || this.status === 'countdown') {
-      this.handleLeave(seat);
+    if (this.isWaitingLobby()) {
+      this.cancelCountdown();
+      if (this.isEmpty()) {
+        if (this.emptyLobbySinceMs === null) this.emptyLobbySinceMs = nowMs;
+      } else {
+        this.broadcastLobby();
+      }
       return;
     }
 
@@ -306,73 +356,33 @@ export class MatchRoom {
 
     seat.ws = ws;
     seat.connected = true;
+    seat.disconnectedAtMs = null;
     seat.fogTracker = { earth: -1, moon: -1 };
+    this.emptyLobbySinceMs = null;
     this.lastActivityAt = Date.now();
 
-    if (this.status === 'waiting' || this.status === 'countdown') {
+    if (this.isWaitingLobby()) {
       sendRoomJoinedToSeat(this.roomCode, seat, this.getLobbyState());
       this.broadcastLobby();
       return seat;
     }
 
     if ((this.status === 'in_match' || this.status === 'finished') && this.sim) {
-      const nowMs = Date.now();
-      const restoredFrom = this.sim.restoreReconnectedOwner(seat.slot);
-      const allHumansConnected = getHumanSeats(this.seats).every(
-        (s) => s.connected || this.sim!.delegatedTo.has(s.slot)
-      );
-
-      if (this.paused && allHumansConnected) {
-        this.clearPause();
-        this.broadcastPauseState();
-        broadcastToastToRoom(
-          this.seats,
-          `${seat.name} ist wieder verbunden – Match wird fortgesetzt!`,
-          'info',
-          seat
-        );
-      } else if (restoredFrom) {
-        broadcastToastToRoom(
-          this.seats,
-          `${seat.name} ist wieder verbunden – Einheiten & Gebäude zurückgegeben!`,
-          'info',
-          seat
-        );
-      }
-
-      sendMatchStartedToSeat(
-        this.sim,
-        this.roomCode,
-        this.mode,
-        this.continent,
-        seat,
-        this.seats,
-        this.tickCount,
-        nowMs
-      );
-      this.sendToSeat(seat, {
-        type: 'TOAST',
-        message: 'Verbindung wiederhergestellt – Spielstand synchronisiert',
-        variant: 'info'
-      });
-      if (this.paused) {
-        const dcName = this.disconnectedSlot ? this.seats[this.disconnectedSlot]?.name ?? null : null;
-        sendPauseStateToSeat(
-          seat,
-          this.paused,
-          this.disconnectedSlot,
-          dcName,
-          this.graceRemainingSec,
-          this.mode
-        );
-      }
-      if (restoredFrom) this.broadcastSnapshots(nowMs, true);
+      syncReconnectedInMatchSeat(this.createLifecycleContext(), seat, this.continent, this.tickCount);
     }
 
     return seat;
   }
 
-  tick(dtSec: number, nowMs: number): void {
+  tick(
+    dtSec: number,
+    nowMs: number,
+    emptyLobbyGraceMs = EMPTY_LOBBY_GRACE_SEC * 1000
+  ): void {
+    if (this.isWaitingLobby() && !this.isEmpty()) {
+      pruneDisconnectedWaitingSeats(this.createLifecycleContext(), nowMs, emptyLobbyGraceMs);
+    }
+
     if (this.status === 'countdown') {
       this.countdownAccumSec += dtSec;
       if (this.countdownAccumSec >= 1.0) {
@@ -477,6 +487,8 @@ export class MatchRoom {
     this.mode = deriveMatchModeFromSlots(activeSlots);
     this.status = 'in_match';
     this.countdownSec = null;
+    this.emptyLobbySinceMs = null;
+    this.lastActivityAt = Date.now();
     this.tickCount = 0;
     this.clearPause();
     const humans = getHumanSeats(this.seats);

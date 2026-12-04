@@ -12,6 +12,7 @@ const roomManager = new RoomManager();
 
 const httpServer = http.createServer((req, res) => {
   if (req.url === '/health') {
+    const status = roomManager.getServerStatus();
     res.writeHead(200, {
       'Content-Type': 'application/json',
       'Access-Control-Allow-Origin': '*'
@@ -20,7 +21,9 @@ const httpServer = http.createServer((req, res) => {
       JSON.stringify({
         ok: true,
         service: 'moon-in-conflict-server',
-        rooms: roomManager.getRoomCount(),
+        rooms: status.activeRooms,
+        activeRooms: status.activeRooms,
+        maxRooms: status.maxRooms,
         uptimeSec: Math.floor(process.uptime())
       })
     );
@@ -28,12 +31,14 @@ const httpServer = http.createServer((req, res) => {
   }
 
   res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-  res.end('Moon in Conflict – Autoritativer 1v1 & 2v2 WebSocket-Server aktiv.\n');
+  res.end('Moon in Conflict – Autoritativer 1v1, 2v2 & 3v3 WebSocket-Server aktiv.\n');
 });
 
 const wss = new WebSocketServer({ server: httpServer });
 
 wss.on('connection', (ws) => {
+  roomManager.handleConnect(ws);
+
   ws.on('message', (data) => {
     roomManager.handleMessage(ws, data.toString('utf8'));
   });
@@ -70,7 +75,9 @@ function getLanAddresses(): string[] {
 }
 
 httpServer.listen(PORT, HOST, () => {
-  console.log(`[Moon in Conflict Server] Autoritativer WebSocket-Server läuft auf ws://localhost:${PORT}`);
+  console.log(
+    `[Moon in Conflict Server] Autoritativer WebSocket-Server läuft auf ws://localhost:${PORT} (Limit: max. ${roomManager.getMaxRooms()} Lobbys/Matches)`
+  );
   for (const ip of getLanAddresses()) {
     console.log(`[Moon in Conflict Server] WLAN / LAN erreichbar unter ws://${ip}:${PORT}`);
   }
